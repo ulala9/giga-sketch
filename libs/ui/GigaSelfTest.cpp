@@ -278,7 +278,8 @@ void testToolIcons(KisMainWindow *w)
     Q_UNUSED(w);
     const char *prefix = KisIconUtils::useDarkIcons() ? "dark_" : "light_";
     int same = 0, total = 0;
-    for (const char *name : {"krita_tool_freehand", "krita_tool_color_fill", "krita_tool_gradient", "calligraphy"}) {
+    for (const char *name : {"krita_tool_freehand", "krita_tool_color_fill", "krita_tool_gradient", "calligraphy",
+                             "tool_rect_selection", "krita_tool_move", "tool_crop", "krita_tool_color_sampler"}) {
         const QImage a = KisIconUtils::loadIcon(QLatin1String(name)).pixmap(32, 32).toImage();
         const QImage b = QIcon(QStringLiteral(":/giga-icons/") + QLatin1String(prefix) + QLatin1String(name)
                                + QStringLiteral(".svg")).pixmap(32, 32).toImage();
