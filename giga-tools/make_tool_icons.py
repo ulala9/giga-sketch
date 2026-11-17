@@ -141,7 +141,7 @@ ICONS = {
         p('M11.4 1.2l.75 2.25 2.25.75-2.25.75-.75 2.25-.75-2.25-2.25-.75 2.25-.75z', F),
         p('M14.6 8.2v1.6M13.8 9h1.6M6.4 2v1.6M5.6 2.8h1.6'),
     ],
-    # Similar colour selection: four swatches, the two alike ones picked
+    # Similar color selection: four swatches, the two alike ones picked
     'tool_similar_selection': [
         '<rect style="%s" x="2" y="2" width="5" height="5" rx="1"/>' % F,
         '<rect style="%s" x="9" y="9" width="5" height="5" rx="1"/>' % F,
@@ -172,7 +172,7 @@ ICONS = {
         p('M1.2 4.4h10.4v10.4'),
         p('M4.4 4.4h7.2v7.2H4.4z', T.replace('0.35', '0.2')),
     ],
-    # Colour sampler (eyedropper): bulb, collar, glass tube, a sampled drop
+    # Color sampler (eyedropper): bulb, collar, glass tube, a sampled drop
     'krita_tool_color_sampler': [
         p('M10.4 2.4a2.1 2.1 0 0 1 3.2 3.2l-1.6 1.6-3.2-3.2z', F),
         p('M7.6 3.8l4.6 4.6'),
