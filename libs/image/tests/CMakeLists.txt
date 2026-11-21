@@ -161,3 +161,10 @@ if(APPLE)
 
     macos_test_fixrpath(KisRandomGenerator2DDemo)
 endif()
+
+# Giga Sketch: Blob Brush maths + stroke reshaping
+kis_add_test(
+    TestGigaBlobRenderer.cpp
+    TEST_NAME TestGigaBlobRenderer
+    LINK_LIBRARIES kritaimage kritatestsdk
+    )

@@ -110,6 +110,8 @@ private:
                       bool hasIndirectPainting,
                       const QString &indirectPaintingCompositeOp);
     void deletePainters();
+    // Giga Sketch: the brush has Blob on (see GigaBlobStroke) and can use it
+    bool gigaBlobWanted() const;
     inline int timedID(const QString &id){
         return int(qHash(id));
     }

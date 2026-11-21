@@ -1,6 +1,9 @@
 install( FILES
 a\)_Eraser_Circle.kpp
 b\)_Basic-5_Size_default.kpp
+Blob_Clean.kpp
+Blob_Gooey.kpp
+Blob_Textured.kpp
 j\)_WaterC_Basic_Lines-Dry.kpp
 j\)_WaterC_Basic_Lines-Wet.kpp
 j\)_WaterC_Basic_Lines-Wet-Pattern.kpp

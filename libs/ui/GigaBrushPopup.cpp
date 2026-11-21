@@ -37,6 +37,8 @@
 #include <QCursor>
 #include "kis_slider_spin_box.h"
 #include "tool/kis_smoothing_options.h"
+#include "GigaBlobStroke.h"
+#include "kis_paintop_preset.h"
 #include "tool/kis_tool.h"
 #include "widgets/kis_paintop_presets_chooser_popup.h"
 
@@ -193,6 +195,7 @@ GigaBrushPopup::GigaBrushPopup(KisCanvas2 *canvas, QWidget *parent)
     layout->addLayout(sliders);
 
     buildSmoothingSection(layout);
+    buildBlobSection(layout);
 
     // Recently used brushes: a row of small thumbnails, newest first.
     m_recentRow = new QWidget(this);
@@ -244,6 +247,7 @@ void GigaBrushPopup::popup(const QPoint &position)
 {
     syncFromCanvas();
     syncSmoothing();
+    syncBlob();
     rebuildRecentRow();
     show();
     raise();
@@ -353,6 +357,9 @@ void GigaBrushPopup::slotCanvasResourceChanged(int key, const QVariant &)
     // e.g. [ and ] while the popup is open, or a brush picked elsewhere.
     if (key == KoCanvasResource::Size || key == KoCanvasResource::Fade || key == KoCanvasResource::CurrentPaintOpPreset) {
         syncFromCanvas();
+    }
+    if (key == KoCanvasResource::CurrentPaintOpPreset) {
+        syncBlob(); // the new brush's Blob setting
     }
 }
 
@@ -724,6 +731,9 @@ void GigaBrushPopup::fitHeight()
     if (m_smoothingSection->isVisibleTo(this)) {
         h += m_smoothingSection->sizeHint().height() + (layout() ? layout()->spacing() : 0);
     }
+    if (m_blobSection && m_blobSection->isVisibleTo(this)) {
+        h += m_blobSection->sizeHint().height() + (layout() ? layout()->spacing() : 0);
+    }
     if (h == height()) return;
     const QPoint topLeft = pos();
     resize(width(), h);
@@ -735,4 +745,124 @@ void GigaBrushPopup::fitHeight()
         if (r.top() < fit.top()) r.moveTop(fit.top());
         move(r.topLeft());
     }
+}
+
+// --- Blob section ---------------------------------------------------------------
+
+void GigaBrushPopup::buildBlobSection(QLayout *layout)
+{
+    m_blobSection = new QWidget(this);
+    m_blobSection->setObjectName(QStringLiteral("GigaBrushPopupBlob"));
+    QVBoxLayout *v = new QVBoxLayout(m_blobSection);
+    v->setContentsMargins(0, 2, 0, 0);
+    v->setSpacing(6);
+    QWidget *section = m_blobSection;
+
+    m_blobOn = new QCheckBox(i18nc("Blob Brush on/off", "Blob"), section);
+    m_blobOn->setObjectName(QStringLiteral("GigaBrushPopupBlobOn"));
+    m_blobOn->setToolTip(i18n("Blob Brush: when you lift the pen, the stroke becomes one solid shape "
+                              "and joins nearby paint on the layer with rounded necks, like drops of ink. "
+                              "Saved in the brush preset."));
+    v->addWidget(m_blobOn);
+
+    m_blobRows = new QWidget(section);
+    QVBoxLayout *rows = new QVBoxLayout(m_blobRows);
+    rows->setContentsMargins(0, 0, 0, 0);
+    rows->setSpacing(6);
+
+    m_blobDistance = new KisDoubleSliderSpinBox(m_blobRows);
+    m_blobDistance->setObjectName(QStringLiteral("GigaBrushPopupBlobDistance"));
+    m_blobDistance->setRange(0, GigaBlobRenderer::MaxMergeDistance, 0);
+    m_blobDistance->setSingleStep(1);
+    m_blobDistance->setExponentRatio(2.0);
+    m_blobDistance->setSuffix(i18n(" px"));
+    m_blobDistance->setToolTip(i18n("Gaps up to this size between the stroke and nearby paint fill in. "
+                                    "0 = only touching paint joins."));
+    rows->addWidget(makeRow(m_blobRows, new QLabel(i18n("Merge Distance:")), m_blobDistance));
+
+    m_blobSoftness = new KisDoubleSliderSpinBox(m_blobRows);
+    m_blobSoftness->setRange(0.5, 10.0, 1);
+    m_blobSoftness->setSingleStep(0.5);
+    m_blobSoftness->setSuffix(i18n(" px"));
+    m_blobSoftness->setToolTip(i18n("Width of the blob's anti-aliased edge. 1 = crisp."));
+    rows->addWidget(makeRow(m_blobRows, new QLabel(i18n("Edge Softness:")), m_blobSoftness));
+
+    m_blobAmount = new KisSliderSpinBox(m_blobRows);
+    m_blobAmount->setRange(0, 100);
+    m_blobAmount->setSuffix(i18n("%"));
+    m_blobAmount->setToolTip(i18n("Higher = fatter, rounder blobs: more of a soft brush's edge becomes solid."));
+    rows->addWidget(makeRow(m_blobRows, new QLabel(i18n("Blob Amount:")), m_blobAmount));
+
+    m_blobColor = new KisSliderSpinBox(m_blobRows);
+    m_blobColor->setRange(0, 100);
+    m_blobColor->setSuffix(i18n("%"));
+    m_blobColor->setToolTip(i18n("How wide the color blend is where the stroke joins paint of another color."));
+    rows->addWidget(makeRow(m_blobRows, new QLabel(i18n("Color Blend:")), m_blobColor));
+
+    v->addWidget(m_blobRows);
+    layout->addWidget(m_blobSection);
+
+    connect(m_blobOn, &QCheckBox::toggled, this, [this](bool on) {
+        m_blobRows->setVisible(on);
+        if (!m_syncing) writeBlob();
+        fitHeight();
+    });
+    connect(m_blobDistance, qOverload<double>(&KisDoubleSliderSpinBox::valueChanged), this, [this](double) {
+        if (!m_syncing) writeBlob();
+    });
+    connect(m_blobSoftness, qOverload<double>(&KisDoubleSliderSpinBox::valueChanged), this, [this](double) {
+        if (!m_syncing) writeBlob();
+    });
+    connect(m_blobAmount, qOverload<int>(&KisSliderSpinBox::valueChanged), this, [this](int) {
+        if (!m_syncing) writeBlob();
+    });
+    connect(m_blobColor, qOverload<int>(&KisSliderSpinBox::valueChanged), this, [this](int) {
+        if (!m_syncing) writeBlob();
+    });
+}
+
+void GigaBrushPopup::syncBlob()
+{
+    KisPaintOpPresetSP preset = m_canvas
+        ? m_canvas->resourceManager()->resource(KoCanvasResource::CurrentPaintOpPreset).value<KisPaintOpPresetSP>()
+        : KisPaintOpPresetSP();
+    // Same tools as the Stabilizer section: those paint freehand strokes.
+    const bool show = preset && preset->settings() && smoothing() != nullptr;
+    m_blobSection->setVisible(show);
+    if (show) {
+        GigaBlobStroke::Options o = GigaBlobStroke::read(preset->settings().data());
+        if (!o.enabled) {
+            // never switched on: offer the defaults, not zeros
+            const GigaBlobStroke::Options d = GigaBlobStroke::defaults();
+            const bool stored = preset->settings()->hasProperty(QStringLiteral("GigaBlob/MergeDistance"));
+            if (!stored) o.settings = d.settings;
+        }
+        m_syncing = true;
+        m_blobOn->setChecked(o.enabled);
+        m_blobRows->setVisible(o.enabled);
+        m_blobDistance->setValue(o.settings.mergeDistance);
+        m_blobSoftness->setValue(o.settings.edgeSoftness);
+        m_blobAmount->setValue(qRound(o.settings.blobAmount * 100));
+        m_blobColor->setValue(qRound(o.settings.colorBlend * 100));
+        m_syncing = false;
+    }
+    fitHeight();
+}
+
+void GigaBrushPopup::writeBlob()
+{
+    if (!m_canvas) return;
+    KisPaintOpPresetSP preset =
+        m_canvas->resourceManager()->resource(KoCanvasResource::CurrentPaintOpPreset).value<KisPaintOpPresetSP>();
+    if (!preset || !preset->settings()) return;
+
+    GigaBlobStroke::Options o;
+    o.enabled = m_blobOn->isChecked();
+    o.settings.mergeDistance = float(m_blobDistance->value());
+    o.settings.edgeSoftness = float(m_blobSoftness->value());
+    o.settings.blobAmount = m_blobAmount->value() / 100.0f;
+    o.settings.colorBlend = m_blobColor->value() / 100.0f;
+    // Like changing the size: the brush becomes "modified" (reload/overwrite in the
+    // brush editor) and the next stroke uses it.
+    GigaBlobStroke::write(preset->settings().data(), o);
 }

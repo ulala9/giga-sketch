@@ -37,6 +37,9 @@
 #include <KisStrokeCompatibilityInfo.h>
 #include "KisAnimAutoKey.h"
 
+#include "GigaBlobStroke.h"
+#include <KoCompositeOpRegistry.h>
+
 
 KisPainterBasedStrokeStrategy::KisPainterBasedStrokeStrategy(const QLatin1String &id,
                                                              const KUndo2MagicString &name,
@@ -268,7 +271,10 @@ void KisPainterBasedStrokeStrategy::initStrokeCallback()
         KisPaintDeviceSP paintDevice = node->paintDevice();
         KisPaintDeviceSP targetDevice = paintDevice;
         KisSelectionSP selection =  m_resources->activeSelection();
-        bool hasIndirectPainting = supportsIndirectPainting() && m_resources->needsIndirectPainting();
+        // Giga Sketch: a Blob brush always paints into a temporary device, because
+        // the stroke is reshaped there on pen lift (see finishStrokeCallback()).
+        bool hasIndirectPainting = supportsIndirectPainting() &&
+            (m_resources->needsIndirectPainting() || gigaBlobWanted());
         const QString indirectCompositeOp = m_resources->indirectPaintingCompositeOp();
 
         if (hasIndirectPainting) {
@@ -425,29 +431,83 @@ void KisPainterBasedStrokeStrategy::finishStrokeCallback()
         m_transaction.reset();
         deletePainters();
 
+        // Giga Sketch: the merge is scheduled by a function, so the Blob brush can
+        // schedule it later, after reshaping the stroke.
+        auto scheduleMerge = [node, indirect, parentCommand, undoAdapter] (QVector<KisRunnableStrokeJobData*> &jobs) {
+            indirect->mergeToLayerThreaded(node,
+                                   parentCommand.data(),
+                                   KUndo2MagicString(),
+                                   -1,
+                                   &jobs);
+
+            KritaUtils::addJobBarrier(jobs,
+                [parentCommand, undoAdapter] () {
+                    parentCommand->redo();
+
+                    if (undoAdapter) {
+                        undoAdapter->addCommand(parentCommand);
+                    }
+                });
+
+            /// When the transaction is reset to zero, cancel job does nothing.
+            /// Therefore, we should ensure that the merging jobs are never
+            /// cancelled.
+
+            Q_FOREACH (KisRunnableStrokeJobData *job, jobs) {
+                job->setCancellable(false);
+            }
+        };
+
         QVector<KisRunnableStrokeJobData*> jobs;
 
-        indirect->mergeToLayerThreaded(node,
-                               parentCommand.data(),
-                               KUndo2MagicString(),
-                               -1,
-                               &jobs);
+        if (!gigaBlobWanted()) {
+            scheduleMerge(jobs);
+        } else {
+            /**
+             * Giga Sketch: Blob brush. Reshape the stroke into a new device in
+             * parallel tile jobs (reading the stroke and the layer's old paint, both
+             * unchanged at this point), then swap it in as the temporary target and
+             * do Krita's normal merge, so opacity, blending, selection, alpha lock
+             * and the single undo step all work as for any stroke.
+             */
+            KisPaintDeviceSP stroke = indirect->temporaryTarget();
+            KisPaintDeviceSP layerDevice = node->paintDevice();
+            const int lod = layerDevice->defaultBounds()->currentLevelOfDetail();
+            const GigaBlobRenderer::Settings settings = GigaBlobRenderer::scaledForLevelOfDetail(
+                GigaBlobStroke::read(m_resources->currentPaintOpPreset()->settings().data()).settings, lod);
 
-        KritaUtils::addJobBarrier(jobs,
-            [parentCommand, undoAdapter] () {
-                parentCommand->redo();
+            KisPaintDeviceSP result = layerDevice->createCompositionSourceDevice();
+            result->setParentNode(node);
 
-                if (undoAdapter) {
-                    undoAdapter->addCommand(parentCommand);
-                }
+            Q_FOREACH (const QRect &tile, GigaBlobStroke::tilesFor(stroke, settings)) {
+                KritaUtils::addJobConcurrent(jobs, [layerDevice, stroke, result, tile, settings] () {
+                    GigaBlobStroke::processTile(layerDevice, stroke, result, tile, settings);
+                });
+            }
+
+            const QRect changed = stroke->extent() | GigaBlobStroke::affectedRect(stroke, settings);
+
+            KritaUtils::addJobBarrier(jobs, [this, node, indirect, result, changed, scheduleMerge] () mutable {
+                QVector<KisRunnableStrokeJobData*> mergeJobs;
+
+                // Swap under the write lock: update jobs read the temporary target
+                // under the read lock. Never held past this job (no deadlock with
+                // update jobs, see mergeToLayerThreaded()).
+                indirect->lockTemporaryTargetForWrite();
+                const bool suspended = !indirect->hasTemporaryTarget();
+                indirect->setTemporaryTarget(result);
+                m_targetDevice = result; // resumeStrokeCallback() restores this one
+                scheduleMerge(mergeJobs); // takes the target now, merges it later
+                if (suspended) indirect->setTemporaryTarget(nullptr);
+                indirect->unlockTemporaryTarget();
+
+                node->setDirty(changed);
+                runnableJobsInterface()->addRunnableJobs(mergeJobs);
             });
 
-        /// When the transaction is reset to zero, cancel job does nothing.
-        /// Therefore, we should ensure that the merging jobs are never
-        /// cancelled.
-
-        Q_FOREACH (KisRunnableStrokeJobData *job, jobs) {
-            job->setCancellable(false);
+            Q_FOREACH (KisRunnableStrokeJobData *job, jobs) {
+                job->setCancellable(false);
+            }
         }
 
         runnableJobsInterface()->addRunnableJobs(jobs);
@@ -466,6 +526,22 @@ void KisPainterBasedStrokeStrategy::finishStrokeCallback()
 
     }
 
+}
+
+bool KisPainterBasedStrokeStrategy::gigaBlobWanted() const
+{
+    KisPaintOpPresetSP preset = m_resources->currentPaintOpPreset();
+    if (!preset || !preset->settings()) return false;
+    if (!GigaBlobStroke::read(preset->settings().data()).enabled) return false;
+
+    // Erasing reshapes nothing; a locked alpha or locked channels can't grow necks.
+    if (m_resources->compositeOpId() == COMPOSITE_ERASE) return false;
+    if (!m_resources->channelLockFlags().isEmpty()) return false;
+
+    // Brushes that keep data between strokes can't paint into a temporary device.
+    std::unique_ptr<KisInterstrokeDataFactory> interstroke(
+        KisPaintOpRegistry::instance()->createInterstrokeDataFactory(preset));
+    return !interstroke;
 }
 
 void KisPainterBasedStrokeStrategy::cancelStrokeCallback()

@@ -976,3 +976,32 @@ Judge text work by "no new failures": `ctest -R "[Tt]ext|[Ff]ont|[Ss]vg"`.
 - `plugins/dockers/gigareferenceboard/GigaReferenceBoardView.{h,cpp}`: rubber-band selection on empty space, selection
   set kept in the view; group move/scale each one undo command (helpers in `libs/ui/GigaReferenceBoard.{h,cpp}`).
 - Scale handles: four corners of the selection frame; anchor = opposite corner (Alt = center); GigaNote items only move.
+
+## Blob Brush (feature/blob-brush, 2026-11-21; replaces the Blob *layer* of `archive/blob-layer`, user decision)
+- A brush setting, not a layer: preset properties `GigaBlob/Enabled|MergeDistance|EdgeSoftness|Amount|ColorBlend`
+  (saved in .kpp, stock Krita ignores them). Read/write + the pass: `libs/image/GigaBlobStroke.{h,cpp}`; maths:
+  `libs/image/GigaBlobRenderer.{h,cpp}` (unchanged from the layer: threshold + morphological closing via distance
+  transforms + color blurs; see its header).
+- Hook (`libs/ui/tool/strokes/kis_painter_based_stroke_strategy.cpp`, marked "Giga Sketch"): `gigaBlobWanted()`
+  (Blob on, not erasing, no channel/alpha lock, paintop without interstroke data) forces indirect painting. In
+  `finishStrokeCallback()` the merge is a lambda `scheduleMerge`; with Blob: concurrent tile jobs (256 px, 64-aligned,
+  only tiles near the stroke's region) compute a new stroke device from the temporary target + the layer's old paint,
+  then a barrier swaps it in as the temporary target (under the indirect write lock, never held past the job;
+  `m_targetDevice` updated for suspend/resume; handles a suspended LoD stroke), setDirty, and queues Krita's normal
+  merge from inside the job (`addRunnableJobs` = mutated jobs, inserted next). So opacity, blending mode, selection,
+  alpha lock and the single undo step are Krita's own. All these jobs are non-cancellable (like the merge).
+- New stroke per pixel: the stroke's own shape (`render(stroke)`: even tone, its own parts joined, its own color),
+  plus necks: `render(stroke over old)` coverage above (stroke over old) within `nearRadius` (≈ Merge distance) of
+  stroke pixels, alpha chosen so neck-over-old = joined coverage, color = blended neighbors. Old paint is never
+  changed or copied; far-away old blobs are not joined.
+- LoD (Instant Preview): settings scaled with `scaledForLevelOfDetail`, lod read from the layer device.
+- Live preview while the pen is down is the normal stroke; the blob shape appears on lift (no catch-up of the shape).
+- UI: brush popup (right-click) "Blob" section under Stabilizer (same tools): checkbox + Merge Distance, Edge Softness,
+  Blob Amount, Color Blend; writes the current preset's settings (preset shows as modified, like size changes).
+  Presets `Blob_Clean/Gooey/Textured.kpp` = the layer-era presets + GigaBlob params (8/30/12 px), made by rewriting
+  the zTXt "preset" chunk.
+- Tests: unit `TestGigaBlobRenderer` (maths + `GigaBlobStroke` join/keep-old/even-tone/options), self-test `blobbrush`
+  (popup → preset, neck on lift, one undo step, Blob off = no neck, presets). Upstream `FreehandStrokeTest` has 4
+  image-compare failures with or without this change (pre-existing).
+- Headless self-test gotcha: the test document's background is the layer's *default pixel* (clear() keeps it white;
+  set a transparent default pixel), and no node is active until `slotNonUiActivatedNode`/`setCurrentNode`.
