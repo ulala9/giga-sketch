@@ -552,6 +552,23 @@ GeneralTab::GeneralTab(QWidget *_parent, const char *_name)
         toolsForm->getWidgetPosition(m_cmbGigaRightClick, &row, &role);
         toolsForm->insertRow(row + 1, i18n("Brush size:"), m_chkGigaRoundBrushSize);
     }
+
+    // Giga Sketch: what E (eraser mode) does. "Selected brush" = Krita's
+    // behavior: the brush you have stays and just erases. "Separate eraser
+    // brush" swaps to a brush of its own (KisPaintopBox::gigaSwapEraserBrush).
+    m_cmbGigaEraserMode = new QComboBox(this);
+    m_cmbGigaEraserMode->setObjectName(QStringLiteral("GigaEraserMode"));
+    m_cmbGigaEraserMode->addItem(i18n("Erase with the selected brush"), false);
+    m_cmbGigaEraserMode->addItem(i18n("Switch to a separate eraser brush"), true);
+    m_cmbGigaEraserMode->setToolTip(i18n("What the eraser toggle (E) does. With a separate eraser brush, the brush you pick "
+                                         "while erasing becomes the eraser, and turning erasing off goes back to the painting brush."));
+    m_cmbGigaEraserMode->setCurrentIndex(cfg.readEntry<bool>("gigaSeparateEraser", false) ? 1 : 0);
+    if (QFormLayout *toolsForm = qobject_cast<QFormLayout*>(m_chkGigaRoundBrushSize->parentWidget()->layout())) {
+        int row = -1;
+        QFormLayout::ItemRole role;
+        toolsForm->getWidgetPosition(m_chkGigaRoundBrushSize, &row, &role);
+        toolsForm->insertRow(row + 1, i18n("Eraser (E):"), m_cmbGigaEraserMode);
+    }
     cmbTouchPainting->addItem(
         KoPointerEvent::tabletInputReceived() ? i18nc("touch painting", "Auto (Disabled)")
                                               : i18nc("touch painting", "Auto (Enabled)"));
@@ -1024,6 +1041,7 @@ void GeneralTab::setDefault()
     m_chkSwitchSelectionCtrlAlt->setChecked(cfg.switchSelectionCtrlAlt(true));
     if (m_cmbGigaRightClick) m_cmbGigaRightClick->setCurrentIndex(0); // Giga Sketch: brush popup
     if (m_chkGigaRoundBrushSize) m_chkGigaRoundBrushSize->setChecked(true); // Giga Sketch: round sizes
+    if (m_cmbGigaEraserMode) m_cmbGigaEraserMode->setCurrentIndex(0); // Giga Sketch: erase with the selected brush
     cmbTouchPainting->setCurrentIndex(int(cfg.touchPainting(true)));
     chkTouchPressureSensitivity->setChecked(true);
     chkEnableTransformToolAfterPaste->setChecked(cfg.activateTransformToolAfterPaste(true));
@@ -3208,6 +3226,9 @@ bool KisDlgPreferences::editPreferences(std::optional<PageDesc>page)
         }
         if (m_general->m_chkGigaRoundBrushSize) {
             GigaBrushSize::setRoundingEnabled(m_general->m_chkGigaRoundBrushSize->isChecked());
+        }
+        if (m_general->m_cmbGigaEraserMode) {
+            cfg.writeEntry("gigaSeparateEraser", m_general->m_cmbGigaEraserMode->currentData().toBool());
         }
         cfg.setTouchPainting(KisConfig::TouchPainting(m_general->cmbTouchPainting->currentIndex()));
         cfg.writeEntry("useTouchPressureSensitivity", m_general->chkTouchPressureSensitivity->isChecked());

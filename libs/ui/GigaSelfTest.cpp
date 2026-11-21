@@ -11,6 +11,8 @@
 #include "kis_popup_palette.h"
 #include "kis_paintop_box.h"
 #include "KisResourceServerProvider.h"
+#include "kis_canvas_resource_provider.h"
+#include <KisResourceModel.h>
 #include "widgets/kis_paintop_presets_chooser_popup.h"
 #include "kis_slider_spin_box.h"
 #include "tool/kis_smoothing_options.h"
@@ -4007,6 +4009,63 @@ void testRightClickMenus(KisMainWindow *w)
     report(hasFill, "selection-menu-fill", menuNames(selMenu).join(QStringLiteral(" | ")));
 }
 
+// Eraser toggle (E): by default the selected brush just erases (Krita's
+// behavior); with "Switch to a separate eraser brush" the eraser has its own.
+void testEraserToggle(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    if (!doc || !view) { report(false, "setup", QStringLiteral("no document/view")); return; }
+    w->setActiveView(view);
+    view->viewManager()->setCurrentView(view);
+    pump(10);
+    KoToolManager::instance()->switchToolRequested(QStringLiteral("KritaShape/KisToolBrush"));
+    pump(20);
+    KisCanvasResourceProvider *provider = view->viewManager()->canvasResourceProvider();
+    KisAction *erase = view->viewManager()->actionManager()->actionByName(QStringLiteral("erase_action"));
+    if (!erase) { report(false, "setup", QStringLiteral("no erase_action")); return; }
+
+    // Three different presets to pick from.
+    KisPaintOpPresetResourceServer *server = KisResourceServerProvider::instance()->paintOpPresetServer();
+    KisResourceModel model(ResourceType::PaintOpPresets);
+    QList<KisPaintOpPresetSP> presets;
+    for (int row = 0; row < model.rowCount() && presets.size() < 3; row++) {
+        const QString n = model.data(model.index(row, 0), Qt::UserRole + KisAbstractResourceModel::Name).toString();
+        KisPaintOpPresetSP p = server->resource(QString(), QString(), n);
+        if (p && p->valid()) presets << p;
+    }
+    if (presets.size() < 3) { report(false, "setup", QStringLiteral("fewer than 3 presets")); return; }
+    auto pick = [&](int i) { provider->setPaintOpPreset(presets[i]); pump(10); };
+    auto current = [&]() { return provider->currentPreset() ? provider->currentPreset()->name() : QString(); };
+    auto toggle = [&](bool on) { if (erase->isChecked() != on) erase->trigger(); pump(10); };
+
+    // 1. default: E keeps the selected brush
+    report(!KisConfig(true).readEntry<bool>("gigaSeparateEraser", false), "eraser-default-selected-brush", QString());
+    pick(0);
+    toggle(true);
+    report(provider->eraserMode() && current() == presets[0]->name(), "eraser-keeps-brush",
+           QStringLiteral("eraser %1, brush %2").arg(provider->eraserMode()).arg(current()));
+    pick(1);   // pick another brush while erasing
+    toggle(false);
+    report(!provider->eraserMode() && current() == presets[1]->name(), "eraser-off-keeps-picked-brush",
+           QStringLiteral("eraser %1, brush %2 (picked %3)").arg(provider->eraserMode()).arg(current(), presets[1]->name()));
+
+    // 2. separate eraser brush: E saves the painting brush and swaps
+    //    (KisPaintopBox::gigaSwapEraserBrush). Krita keeps the eraser on/off
+    //    state in each preset, and preset 0 is still erasing from part 1.
+    pick(0);
+    toggle(false);
+    KisConfig(false).writeEntry("gigaSeparateEraser", true);
+    toggle(true);
+    const QString savedPaint = KisConfig(true).readEntry("gigaBrushPaintPreset", QString());
+    toggle(false);
+    const QString savedEraser = KisConfig(true).readEntry("gigaBrushEraserPreset", QString());
+    report(savedPaint == presets[0]->name() && savedEraser == presets[0]->name() && current() == presets[0]->name(),
+           "eraser-separate-brush-swaps",
+           QStringLiteral("saved paint %1, saved eraser %2, now %3 (want %4)").arg(savedPaint, savedEraser, current(), presets[0]->name()));
+    KisConfig(false).writeEntry("gigaSeparateEraser", false);
+}
+
 bool runNamed(const QString &name, KisMainWindow *w)
 {
     const QList<QPair<QString, std::function<void(KisMainWindow *)>>> tests = {
@@ -4038,6 +4097,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("rightclick"), testRightClickMenus},
         {QStringLiteral("memtrim"), testMemoryTrim},
         {QStringLiteral("harmony"), testHarmonyWheel},
+        {QStringLiteral("eraser"), testEraserToggle},
     };
     bool found = false;
     for (const auto &test : tests) {
