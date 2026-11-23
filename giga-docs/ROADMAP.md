@@ -201,7 +201,9 @@ Last updated: 2026-11-21 (Blob layer dropped → Blob Brush)
 - Pre-existing upstream test failures (not ours): TestSvgParser/Cloned/RoundTrip, SvgTextCursorTest RTL/vertical.
 
 ## Backlog / ideas (not scheduled)
-- (empty — add user ideas here with the date)
+- 2026-11-23 (user): Reference Board — press **F** inside the Board to focus (frame) the image, like click-to-focus.
+- 2026-11-23 (user): Reference Board — select several images and focus them all at once (F / focus frames the
+  whole selection; builds on `feature/refboard-multi-select`).
 
 ## Decisions log
 - 2026-11-21: Blob = a brush option, not a layer type (user: "remove this blob layer thing and just make a blob
