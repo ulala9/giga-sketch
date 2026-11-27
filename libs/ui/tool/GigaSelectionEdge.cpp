@@ -145,6 +145,57 @@ QColor accentColor()
     return qApp->palette().color(QPalette::Highlight);
 }
 
+/**
+ * One handle (disc + symbol) painted into an image. The canvas is usually an
+ * OpenGL widget without multisampling, where QPainter's Antialiasing hint does
+ * nothing (jagged circles); Qt's software painter on a QImage does antialias,
+ * so the handles are drawn here once and the canvas only blits the image.
+ * `dpr` = the screen's device pixel ratio, so the image is pixel-exact.
+ */
+QImage renderHandleImage(bool feather, bool hot, const QColor &accent, qreal dpr)
+{
+    const qreal side = 2 * (kHandleRadius + 2); // a little room for the ring's pen
+    QImage img(QSize(qCeil(side * dpr), qCeil(side * dpr)), QImage::Format_ARGB32_Premultiplied);
+    img.setDevicePixelRatio(dpr);
+    img.fill(Qt::transparent);
+    QPainter p(&img);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    const QPointF c(0.5 * side, 0.5 * side);
+
+    // Disc with an accent ring (filled with accent when the pointer is on it).
+    p.setPen(QPen(accent, 1.5));
+    p.setBrush(hot ? accent : QColor(28, 28, 28, 225));
+    p.drawEllipse(c, kHandleRadius, kHandleRadius);
+    const QColor ink = hot ? GigaAccent::textOn(accent) : QColor(235, 235, 235);
+
+    if (!feather) {
+        // Move: four-way arrow, drawn as lines (no icon file).
+        p.setPen(QPen(ink, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.setBrush(Qt::NoBrush);
+        const qreal a = 6.5; // arm length
+        const qreal h = 2.5; // arrow head
+        p.drawLine(c - QPointF(a, 0), c + QPointF(a, 0));
+        p.drawLine(c - QPointF(0, a), c + QPointF(0, a));
+        const QPointF dirs[4] = {QPointF(1, 0), QPointF(-1, 0), QPointF(0, 1), QPointF(0, -1)};
+        for (const QPointF &dir : dirs) {
+            const QPointF tip = c + dir * a;
+            const QPointF sideDir(dir.y(), dir.x());
+            p.drawLine(tip, tip - dir * h + sideDir * h);
+            p.drawLine(tip, tip - dir * h - sideDir * h);
+        }
+    } else {
+        // Feather: a solid dot inside a dotted ring (like the feather cursor).
+        p.setPen(Qt::NoPen);
+        p.setBrush(ink);
+        p.drawEllipse(c, 2.5, 2.5);
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(ink, 1.3, Qt::DotLine, Qt::RoundCap));
+        p.drawEllipse(c, 6.5, 6.5);
+    }
+    p.end();
+    return img;
+}
+
 } // namespace
 
 struct GigaSelectionEdge::Private {
@@ -157,6 +208,23 @@ struct GigaSelectionEdge::Private {
     bool moving = false;
     GigaSelectionEdge::Hit hot = GigaSelectionEdge::HitNone; // handle under the pointer
     bool featherFromHandle = false; // the running feather drag started on the feather handle
+
+    // Handle images [feather][hot], remade when the accent color or screen scale changes.
+    QImage handleImages[2][2];
+    QColor handleImagesAccent;
+    qreal handleImagesDpr = 0.0;
+
+    const QImage &handleImage(bool feather, bool hot, const QColor &accent, qreal dpr)
+    {
+        if (accent != handleImagesAccent || !qFuzzyCompare(dpr, handleImagesDpr)) {
+            for (auto &row : handleImages) for (QImage &img : row) img = QImage();
+            handleImagesAccent = accent;
+            handleImagesDpr = dpr;
+        }
+        QImage &img = handleImages[feather ? 1 : 0][hot ? 1 : 0];
+        if (img.isNull()) img = renderHandleImage(feather, hot, accent, dpr);
+        return img;
+    }
 
     // Feather drag
     bool feathering = false;
@@ -682,43 +750,18 @@ void GigaSelectionEdge::drawDecoration(QPainter &gc, const QRectF &updateArea, c
         const QPointF f = d->featherHandleCenter();
         gc.save();
         gc.resetTransform();
-        gc.setRenderHint(QPainter::Antialiasing, true);
         gc.setOpacity(d->handleOpacity);
-        // Disc with an accent ring (filled with accent when the pointer is on it).
-        auto disc = [&](const QPointF &at, bool hot) {
-            gc.setPen(QPen(accent, 1.5));
-            gc.setBrush(hot ? accent : QColor(28, 28, 28, 225));
-            gc.drawEllipse(at, kHandleRadius, kHandleRadius);
-            const QColor ink = hot ? GigaAccent::textOn(accent) : QColor(235, 235, 235);
-            gc.setPen(QPen(ink, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-            gc.setBrush(Qt::NoBrush);
+        const qreal dpr = d->canvas->canvasWidget() ? d->canvas->canvasWidget()->devicePixelRatioF() : 1.0;
+        auto blit = [&](const QPointF &at, bool feather, bool hot) {
+            const QImage &img = d->handleImage(feather, hot, accent, dpr);
+            const QSizeF size = QSizeF(img.size()) / dpr;
+            // Top-left on a whole screen pixel, so the image is not resampled (blurry).
+            const QPointF topLeft(qRound((at.x() - 0.5 * size.width()) * dpr) / dpr,
+                                  qRound((at.y() - 0.5 * size.height()) * dpr) / dpr);
+            gc.drawImage(topLeft, img);
         };
-
-        // Move: four-way arrow, drawn as lines (no icon file).
-        disc(c, d->hot == HitHandle);
-        const qreal a = 6.5; // arm length
-        const qreal h = 2.5; // arrow head
-        gc.drawLine(c - QPointF(a, 0), c + QPointF(a, 0));
-        gc.drawLine(c - QPointF(0, a), c + QPointF(0, a));
-        const QPointF dirs[4] = {QPointF(1, 0), QPointF(-1, 0), QPointF(0, 1), QPointF(0, -1)};
-        for (const QPointF &dir : dirs) {
-            const QPointF tip = c + dir * a;
-            const QPointF side(dir.y(), dir.x());
-            gc.drawLine(tip, tip - dir * h + side * h);
-            gc.drawLine(tip, tip - dir * h - side * h);
-        }
-
-        // Feather: a solid dot inside a dotted ring (like the feather cursor).
-        {
-            disc(f, d->hot == HitFeatherHandle);
-            const QColor ink = gc.pen().color();
-            gc.setPen(Qt::NoPen);
-            gc.setBrush(ink);
-            gc.drawEllipse(f, 2.5, 2.5);
-            gc.setBrush(Qt::NoBrush);
-            gc.setPen(QPen(ink, 1.3, Qt::DotLine, Qt::RoundCap));
-            gc.drawEllipse(f, 6.5, 6.5);
-        }
+        blit(c, false, d->hot == HitHandle);
+        blit(f, true, d->hot == HitFeatherHandle);
         gc.restore();
     }
 }
