@@ -6,6 +6,7 @@
 #include "GigaSelfTest.h"
 #include "tool/GigaSelectionEdge.h"
 #include "tool/kis_selection_tool_helper.h"
+#include "tool/kis_shape_tool_helper.h"
 #include <kis_pixel_selection.h>
 #include <kis_selection.h>
 #include <QThread>
@@ -4250,6 +4251,56 @@ void testSelectionEdge(KisMainWindow *w)
         report(value(rect.right() + 3, rect.center().y()) == 0 && value(rect.right() - 3, rect.center().y()) == 255,
                "selectfh-hard-again", QString());
     }
+
+    // 5b. A vector selection (Krita's default mode for rectangle/ellipse/...) shows the
+    //     feather handle too; feathering turns it into a pixel selection.
+    {
+        KisSelectionToolHelper helper(canvas, kundo2_noi18n("test vector select"));
+        helper.addSelectionShape(KisShapeToolHelper::createRectangleShape(QRectF(rect), 0, 0), SELECTION_REPLACE);
+    }
+    image->waitForDone();
+    pump(30);
+    for (int i = 0; i < 50 && !(view->viewManager()->selection() && view->viewManager()->selection()->hasShapeSelection()); ++i) {
+        QThread::msleep(20);
+        pump(2);
+    }
+    waitOutline();
+    {
+        // Grabbed right away, before Krita drew the vector selection's pixels.
+        KisSelectionSP vsel = view->viewManager()->selection();
+        const bool isVector = vsel && vsel->hasShapeSelection();
+        report(isVector, "selectfh-vector-setup", QString());
+        info(QStringLiteral("vector pixels drawn before the grab: %1").arg(value(rect.center().x(), rect.center().y()) == 255));
+        const QPointF fh = edge->featherHandleCenterInWidget();
+        report(isVector && edge->hitTest(conv->widgetToImage(fh), Qt::NoModifier, 7) == GigaSelectionEdge::HitFeatherHandle,
+               "selectfh-vector-hit", QString());
+        send(3, fh);
+        send(0, fh);
+        report(edge->isFeathering(), "selectfh-vector-starts", QString());
+        for (int i = 1; i <= 4; ++i) { send(1, fh + QPointF(10 * i, 0)); pump(1); }
+        const int rv = edge->featherRadius();
+        send(2, fh + QPointF(40, 0));
+        image->waitForDone();
+        pump(20);
+        vsel = view->viewManager()->selection();
+        report(vsel, "selectfh-vector-kept", QString());
+        if (!vsel) return;
+        const int out = value(rect.right() + qMax(2, rv / 3), rect.center().y());
+        report(vsel && !vsel->hasShapeSelection() && out > 5 && out < 250, "selectfh-vector-feathered",
+               QStringLiteral("radius %1, outside %2, still vector %3").arg(rv).arg(out).arg(vsel && vsel->hasShapeSelection()));
+        doc->undoStack()->undo();
+        image->waitForDone();
+        pump(20);
+        vsel = view->viewManager()->selection();
+        report(vsel && vsel->hasShapeSelection(), "selectfh-vector-undo", QString());
+        // Back to a plain pixel rectangle for the move-handle checks.
+        KisPixelSelectionSP ps = new KisPixelSelection();
+        ps->select(rect);
+        KisSelectionToolHelper helper(canvas, kundo2_noi18n("test select"));
+        helper.selectPixelSelection(ps, SELECTION_REPLACE);
+    }
+    image->waitForDone();
+    pump(20);
 
     // 6. The move handle fades in near the bottom-right corner, and moves the selection.
     waitOutline();

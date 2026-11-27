@@ -414,7 +414,7 @@ GigaSelectionEdge::Hit GigaSelectionEdge::hitTest(const QPointF &imagePos, Qt::K
     // except Ctrl on the edge when the preference asks for it.
     if (modifiers == Qt::NoModifier && !handle.isNull()) {
         if (QLineF(widgetPos, handle).length() <= kHandleRadius + 3) return HitHandle;
-        if (!sel->hasShapeSelection() && QLineF(widgetPos, d->featherHandleCenter()).length() <= kHandleRadius + 3) {
+        if (QLineF(widgetPos, d->featherHandleCenter()).length() <= kHandleRadius + 3) {
             return HitFeatherHandle;
         }
     }
@@ -424,8 +424,8 @@ GigaSelectionEdge::Hit GigaSelectionEdge::hitTest(const QPointF &imagePos, Qt::K
     if (modifiers != featherModifiers) return HitNone;
 
     // Same test as Krita's KisToolSelectBase::locateSelectionMaskUnderCursor().
-    // A vector selection would redraw its pixels from its shapes, so no feathering there.
-    if (sel->hasShapeSelection()) return HitNone;
+    // A vector selection works too: the commit's transaction on its pixels turns
+    // it into a pixel selection (like Krita's own Feather / Convert to Raster).
     const qreal r = qMax(edgeTolerance, kEdgeTolerance) / conv->effectiveZoom();
     QPainterPath sample;
     sample.addEllipse(imagePos, r, r);
@@ -493,6 +493,10 @@ bool GigaSelectionEdge::beginFeather(const QPointF &imagePos, bool fromHandle)
     // Copy the edge only while no background job is writing the image (a
     // feather still running, a fill...). The copy is copy-on-write, so cheap.
     if (!image->tryBarrierLock(true)) return false;
+    // A vector selection draws its pixels from its shapes a little later in the
+    // background; a quick grab after making it would copy an empty edge (and the
+    // commit would then deselect). Draw them now: nothing else runs under the lock.
+    if (sel->hasShapeSelection()) sel->updateProjection();
     const bool reuse = d->memoValidFor(sel);
     d->hard = reuse ? d->memo.hard : new KisPixelSelection(*sel->pixelSelection());
     d->startRadius = reuse ? d->memo.radius : 0;
@@ -676,8 +680,6 @@ void GigaSelectionEdge::drawDecoration(QPainter &gc, const QRectF &updateArea, c
         const QPointF c = d->handleCenter();
         if (c.isNull()) return;
         const QPointF f = d->featherHandleCenter();
-        KisSelectionSP sel = d->currentSelection();
-        const bool canFeather = sel && !sel->hasShapeSelection();
         gc.save();
         gc.resetTransform();
         gc.setRenderHint(QPainter::Antialiasing, true);
@@ -707,7 +709,7 @@ void GigaSelectionEdge::drawDecoration(QPainter &gc, const QRectF &updateArea, c
         }
 
         // Feather: a solid dot inside a dotted ring (like the feather cursor).
-        if (canFeather) {
+        {
             disc(f, d->hot == HitFeatherHandle);
             const QColor ink = gc.pen().color();
             gc.setPen(Qt::NoPen);
