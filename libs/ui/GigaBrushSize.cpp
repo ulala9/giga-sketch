@@ -17,6 +17,17 @@ const char kRoundKey[] = "gigaRoundBrushSize";
 // -1 = not read from the config yet, 0 = off, 1 = on. Atomic because the size can also be
 // read while a stroke runs; it is only ever written on the GUI thread.
 std::atomic<int> s_rounding {-1};
+
+const char kResizeSpeedKey[] = "gigaBrushResizeSpeed";
+// Shift+drag speed in percent (100 = Krita's speed); -1 = not read yet. GUI thread only in
+// practice, atomic just to be safe.
+std::atomic<int> s_resizeSpeedPercent {-1};
+
+int clampSpeedPercent(qreal speed)
+{
+    return qBound(qRound(GigaBrushSize::minResizeSpeed * 100), qRound(speed * 100),
+                  qRound(GigaBrushSize::maxResizeSpeed * 100));
+}
 }
 
 GigaBrushSize *GigaBrushSize::instance()
@@ -54,6 +65,23 @@ qreal GigaBrushSize::rounded(qreal size)
     }
     // Small brushes: one decimal, never 0 (the smallest Krita allows is 0.01).
     return qMax<qreal>(0.1, qRound(size * 10.0) / 10.0);
+}
+
+qreal GigaBrushSize::resizeSpeed()
+{
+    int percent = s_resizeSpeedPercent.load(std::memory_order_relaxed);
+    if (percent < 0) {
+        percent = clampSpeedPercent(KisConfig(true).readEntry<qreal>(kResizeSpeedKey, 1.0));
+        s_resizeSpeedPercent.store(percent, std::memory_order_relaxed);
+    }
+    return percent / 100.0;
+}
+
+void GigaBrushSize::setResizeSpeed(qreal speed)
+{
+    const int percent = clampSpeedPercent(speed);
+    KisConfig(false).writeEntry<qreal>(kResizeSpeedKey, percent / 100.0);
+    s_resizeSpeedPercent.store(percent, std::memory_order_relaxed);
 }
 
 GigaBrushSizeSpinBox::GigaBrushSizeSpinBox(QWidget *parent)

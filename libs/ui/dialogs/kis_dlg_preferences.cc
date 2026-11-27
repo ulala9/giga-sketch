@@ -552,6 +552,23 @@ GeneralTab::GeneralTab(QWidget *_parent, const char *_name)
         toolsForm->getWidgetPosition(m_cmbGigaRightClick, &row, &role);
         toolsForm->insertRow(row + 1, i18n("Brush size:"), m_chkGigaRoundBrushSize);
     }
+
+    // Giga Sketch: how fast Shift+drag changes the brush size (1x = Krita's speed).
+    m_sldGigaResizeSpeed = new KisDoubleSliderSpinBox(this);
+    m_sldGigaResizeSpeed->setObjectName(QStringLiteral("GigaResizeSpeed"));
+    m_sldGigaResizeSpeed->setRange(GigaBrushSize::minResizeSpeed, GigaBrushSize::maxResizeSpeed, 2);
+    m_sldGigaResizeSpeed->setSingleStep(0.05);
+    m_sldGigaResizeSpeed->setSuffix(QStringLiteral("\u00d7")); // "x" multiplication sign
+    m_sldGigaResizeSpeed->setValue(GigaBrushSize::resizeSpeed());
+    m_sldGigaResizeSpeed->setToolTip(i18n("How fast dragging with Shift (the brush resize shortcut) changes the brush size. "
+                                          "1\u00d7 is the original speed; 3\u00d7 changes the size three times as much for the same drag."));
+    if (QFormLayout *toolsForm = qobject_cast<QFormLayout*>(m_chkGigaRoundBrushSize->parentWidget()->layout())) {
+        int row = -1;
+        QFormLayout::ItemRole role;
+        toolsForm->getWidgetPosition(m_chkGigaRoundBrushSize, &row, &role);
+        toolsForm->insertRow(row + 1, i18n("Brush resize speed:"), m_sldGigaResizeSpeed);
+    }
+
     cmbTouchPainting->addItem(
         KoPointerEvent::tabletInputReceived() ? i18nc("touch painting", "Auto (Disabled)")
                                               : i18nc("touch painting", "Auto (Enabled)"));
@@ -1024,6 +1041,7 @@ void GeneralTab::setDefault()
     m_chkSwitchSelectionCtrlAlt->setChecked(cfg.switchSelectionCtrlAlt(true));
     if (m_cmbGigaRightClick) m_cmbGigaRightClick->setCurrentIndex(0); // Giga Sketch: brush popup
     if (m_chkGigaRoundBrushSize) m_chkGigaRoundBrushSize->setChecked(true); // Giga Sketch: round sizes
+    if (m_sldGigaResizeSpeed) m_sldGigaResizeSpeed->setValue(1.0); // Giga Sketch: Krita's resize speed
     cmbTouchPainting->setCurrentIndex(int(cfg.touchPainting(true)));
     chkTouchPressureSensitivity->setChecked(true);
     chkEnableTransformToolAfterPaste->setChecked(cfg.activateTransformToolAfterPaste(true));
@@ -3208,6 +3226,9 @@ bool KisDlgPreferences::editPreferences(std::optional<PageDesc>page)
         }
         if (m_general->m_chkGigaRoundBrushSize) {
             GigaBrushSize::setRoundingEnabled(m_general->m_chkGigaRoundBrushSize->isChecked());
+        }
+        if (m_general->m_sldGigaResizeSpeed) {
+            GigaBrushSize::setResizeSpeed(m_general->m_sldGigaResizeSpeed->value());
         }
         cfg.setTouchPainting(KisConfig::TouchPainting(m_general->cmbTouchPainting->currentIndex()));
         cfg.writeEntry("useTouchPressureSensitivity", m_general->chkTouchPressureSensitivity->isChecked());

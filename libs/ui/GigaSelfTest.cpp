@@ -3510,6 +3510,76 @@ void testNotesFreeze(KisMainWindow *w)
 /// Giga brush popup (or the popup palette when Preferences says so); Size and
 /// Hardness drive the canvas resources both ways; picking a brush switches the
 /// preset and lands in the recent row; Esc and a click elsewhere close it.
+// Giga Sketch: "Brush resize speed" (GigaBrushSize::resizeSpeed). The same Shift+drag should change
+// the size 3x as much at 3x speed; the preference is saved and kept within 0.25 .. 5.
+void testResizeSpeed(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    KisCanvas2 *canvas = view ? view->canvasBase() : nullptr;
+    if (!doc || !canvas) { report(false, "setup", QStringLiteral("no document/canvas")); return; }
+    w->setActiveView(view);
+    view->viewManager()->setCurrentView(view);
+    pump(10);
+    KoToolManager::instance()->switchToolRequested(QStringLiteral("KritaShape/KisToolBrush"));
+    pump(20);
+    KisTool *brush = dynamic_cast<KisTool *>(KoToolManager::instance()->toolById(canvas, QStringLiteral("KritaShape/KisToolBrush")));
+    if (!brush) { report(false, "setup", QStringLiteral("no brush tool")); return; }
+    KoCanvasResourceProvider *res = canvas->resourceManager();
+    QWidget *cw = canvas->canvasWidget();
+    const QPoint c = cw->rect().center();
+
+    const bool wasRounding = GigaBrushSize::roundingEnabled();
+    const qreal wasSpeed = GigaBrushSize::resizeSpeed();
+    GigaBrushSize::setRoundingEnabled(false); // exact sizes for the comparison
+
+    // One Shift+drag of 'dx' widget pixels to the right; returns the size change.
+    auto drag = [&](int dx) {
+        res->setResource(KoCanvasResource::Size, 20.0);
+        pump(5);
+        const qreal before = res->resource(KoCanvasResource::Size).toDouble();
+        auto send = [&](int phase, const QPoint &p) {
+            QMouseEvent e(phase == 0 ? QEvent::MouseButtonPress : phase == 1 ? QEvent::MouseMove : QEvent::MouseButtonRelease,
+                          p, cw->mapToGlobal(p), Qt::LeftButton, phase == 2 ? Qt::NoButton : Qt::LeftButton, Qt::ShiftModifier);
+            KoPointerEvent ev(&e, canvas->coordinatesConverter()->widgetToDocument(QPointF(p)));
+            if (phase == 0) brush->beginAlternateAction(&ev, KisTool::ChangeSize);
+            else if (phase == 1) brush->continueAlternateAction(&ev, KisTool::ChangeSize);
+            else brush->endAlternateAction(&ev, KisTool::ChangeSize);
+        };
+        brush->activateAlternateAction(KisTool::ChangeSize);
+        send(0, c);
+        for (int i = 1; i <= 10; ++i) { send(1, c + QPoint(dx * i / 10, 0)); pump(1); }
+        send(2, c + QPoint(dx, 0));
+        brush->deactivateAlternateAction(KisTool::ChangeSize);
+        pump(5);
+        return res->resource(KoCanvasResource::Size).toDouble() - before;
+    };
+
+    GigaBrushSize::setResizeSpeed(1.0);
+    const qreal d1 = drag(60);
+    GigaBrushSize::setResizeSpeed(3.0);
+    const qreal d3 = drag(60);
+    GigaBrushSize::setResizeSpeed(0.5);
+    const qreal dHalf = drag(60);
+    const QString detail = QStringLiteral("1x %1, 3x %2, 0.5x %3").arg(d1).arg(d3).arg(dHalf);
+    report(d1 > 1.0, "resizespeed-drag-changes-size", detail);
+    report(d1 > 1.0 && qAbs(d3 / d1 - 3.0) < 0.05, "resizespeed-3x", detail);
+    report(d1 > 1.0 && qAbs(dHalf / d1 - 0.5) < 0.05, "resizespeed-half", detail);
+
+    GigaBrushSize::setResizeSpeed(2.5);
+    report(qAbs(KisConfig(true).readEntry<qreal>("gigaBrushResizeSpeed", 0) - 2.5) < 1e-6, "resizespeed-saved",
+           QString::number(KisConfig(true).readEntry<qreal>("gigaBrushResizeSpeed", 0)));
+    GigaBrushSize::setResizeSpeed(10.0);
+    report(qAbs(GigaBrushSize::resizeSpeed() - GigaBrushSize::maxResizeSpeed) < 1e-6, "resizespeed-clamped-max",
+           QString::number(GigaBrushSize::resizeSpeed()));
+    GigaBrushSize::setResizeSpeed(0.0);
+    report(qAbs(GigaBrushSize::resizeSpeed() - GigaBrushSize::minResizeSpeed) < 1e-6, "resizespeed-clamped-min",
+           QString::number(GigaBrushSize::resizeSpeed()));
+
+    GigaBrushSize::setResizeSpeed(wasSpeed);
+    GigaBrushSize::setRoundingEnabled(wasRounding);
+}
+
 void testBrushPopup(KisMainWindow *w)
 {
     KisDocument *doc = openTestDocument(w);
@@ -4035,6 +4105,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("notes"), testNotes},
         {QStringLiteral("notesfreeze"), testNotesFreeze},
         {QStringLiteral("brushpopup"), testBrushPopup},
+        {QStringLiteral("resizespeed"), testResizeSpeed},
         {QStringLiteral("rightclick"), testRightClickMenus},
         {QStringLiteral("memtrim"), testMemoryTrim},
         {QStringLiteral("harmony"), testHarmonyWheel},

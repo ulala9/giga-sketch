@@ -32,6 +32,16 @@ public:
     /// The size the brush should get; unchanged when rounding is off.
     static qreal rounded(qreal size);
 
+    /**
+     * How fast Shift+drag on the canvas changes the brush size, as a multiplier of
+     * Krita's own speed (Preferences > General > Tools "Brush resize speed").
+     * 1.0 = Krita's speed (the default), range 0.25 .. 5.0.
+     */
+    static qreal resizeSpeed();
+    static void setResizeSpeed(qreal speed);
+    static constexpr qreal minResizeSpeed = 0.25;
+    static constexpr qreal maxResizeSpeed = 5.0;
+
 Q_SIGNALS:
     void roundingChanged();
 

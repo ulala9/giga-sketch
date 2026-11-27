@@ -5,6 +5,7 @@
  */
 
 #include "kis_liquify_transform_strategy.h"
+#include <GigaBrushSize.h>
 
 #include <algorithm>
 
@@ -230,7 +231,9 @@ void KisLiquifyTransformStrategy::continueAlternateAction(KoPointerEvent *event,
         QPointF diff = widgetPoint - m_d->lastMouseWidgetPos;
 
         KisLiquifyProperties *props = m_d->currentArgs.liquifyProperties();
-        const qreal linearizedOffset = diff.x() / KisTransformUtils::scaleFromAffineMatrix(m_d->converter->imageToWidgetTransform());
+        // Giga Sketch: "Brush resize speed" preference (1.0 = Krita's speed).
+        const qreal linearizedOffset = diff.x() * GigaBrushSize::resizeSpeed()
+            / KisTransformUtils::scaleFromAffineMatrix(m_d->converter->imageToWidgetTransform());
         const qreal newSize = qBound(props->minSize(), props->size() + linearizedOffset, props->maxSize());
         if (action == KisTool::ChangeSizeSnap) {
             props->setSize(floor(newSize));
