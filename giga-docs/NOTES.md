@@ -966,6 +966,15 @@ Judge text work by "no new failures": `ctest -R "[Tt]ext|[Ff]ont|[Ss]vg"`.
   from the exact size so slow drags still move). `[`/`]` already use whole standard sizes. Preset values are untouched
   until changed. Pref: General > Tools > "Brush size". Self-test: `brushpopup` (brushsize-* checks).
 
+## Brush resize speed (feature/brush-resize-speed, 2026-11-27)
+- Shift+drag size math is linear: `sizeDiff = scaleCoeff * dx`, `scaleCoeff = min(maxBrushSize, halfScreenW / zoom) /
+  halfScreenW` (≈ 1 px of size per px dragged at 100 % zoom on a 1920 px screen, so the outline edge moves at half the
+  pen's speed). Three copies of it: `KisToolFreehand::continueAlternateAction` (brush, multibrush, …),
+  `KisToolBasicBrushBase` (Enclose and Fill brush subtools), `KisLiquifyTransformStrategy` (own formula).
+- `GigaBrushSize::resizeSpeed()` (config `gigaBrushResizeSpeed`, 0.25–5, default 1.0, cached in an atomic) multiplies
+  all three. Preferences > General > Tools "Brush resize speed" (KisDoubleSliderSpinBox, under "Brush size").
+- Self-test `resizespeed` drives begin/continue/endAlternateAction(ChangeSize) directly.
+
 ## Harmony Wheel (feature/harmony-wheel, 2026-11-17, merged 2026-11-19)
 - Lives in Krita's wide-gamut color selector docker: `plugins/dockers/widegamutcolorselector/WGHarmonyWheel.{h,cpp}`
   (widget under the selector, added in `WGColorSelectorDock`), math in `WGHarmony.h` (header-only, unit test

@@ -4,16 +4,17 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-11-27 (lasso stabilizer built, waiting for hand test; next: Shift+drag size speed)
+Last updated: 2026-11-27 (brush resize speed built, waiting for hand test)
 
 ## Resume here
 - **Next up (user, 2026-11-27), in this order:**
   1. ~~Stabilizer for the lasso~~ built 2026-11-27 (`feature/lasso-stabilizer`, in giga-test), waiting for the
      hand test (see below).
-  2. **Faster Shift+drag brush resizing** (`feature/brush-resize-speed`): user finds Shift+drag size changes too
-     slow. Add a preference (slider, e.g. Preferences > General > Tools "Brush resize speed") that scales how much
-     the size changes per pixel dragged; default = Krita's current speed. Propose approach + files first.
-- **Waiting for the user's hand test (in giga-test):** `feature/lasso-stabilizer` (Freehand Selection and Lasso Fill
+  2. ~~Faster Shift+drag brush resizing~~ built 2026-11-27 (`feature/brush-resize-speed`, in giga-test), waiting
+     for the hand test: Edit > Preferences > Preferences... > General > Tools "Brush resize speed" (0.25×–5×,
+     default 1× = Krita's speed); applies to brush tools, Enclose and Fill brush subtools, Liquify. Self-test
+     `resizespeed`. Proportional (percent per pixel) mode offered, not built.
+- **Waiting for the user's hand test (in giga-test):** `feature/brush-resize-speed`, `feature/lasso-stabilizer` (Freehand Selection and Lasso Fill
   Tool Options > Stabilizer: None/Basic/Weighted/Stabilizer/Smooth Curve, shared by both tools, separate from the
   brush; check: slow curves, fast flicks, resting mid-lasso, Ctrl+click points, lag line, zoomed in/out; self-test
   `lassostab`, unit test `GigaLassoSmootherTest`), `feature/selection-edge-feather` (feather handle left of
@@ -35,7 +36,7 @@ Last updated: 2026-11-27 (lasso stabilizer built, waiting for hand test; next: S
   feature branch: `git switch giga-test && git merge --no-ff <branch>` → `ninja install`, so the user always tests
   everything at once. After a feature merges into `giga-main`: merge `giga-main` into `giga-test`. If `giga-test`
   gets messy, recreate it: `git branch -D giga-test`, start from `giga-main`, re-merge the pending branches.
-  Pending in `giga-test` now: `feature/lasso-stabilizer`, `feature/blob-brush` (Blob *Brush*, waiting for hand test) and `feature/giga-tool-icons`
+  Pending in `giga-test` now: `feature/brush-resize-speed`, `feature/lasso-stabilizer`, `feature/blob-brush` (Blob *Brush*, waiting for hand test) and `feature/giga-tool-icons`
   (batch 2, unreviewed, extreme low priority). The old Blob *layer* is kept only as branch `archive/blob-layer`.
   To avoid full rebuilds, merges into `giga-test` can be recorded without touching files (see NOTES.md "giga-test without rebuilds").
 - Edit ROADMAP/NOTES on `giga-main` in a side worktree (`git worktree add <scratch> giga-main`) to avoid branch
@@ -219,6 +220,8 @@ Last updated: 2026-11-27 (lasso stabilizer built, waiting for hand test; next: S
   whole selection; builds on `feature/refboard-multi-select`).
 
 ## Decisions log
+- 2026-11-27: Brush resize speed = a plain multiplier on Krita's linear Shift+drag math (default 1× keeps Krita's
+  feel), shared by all brush-like tools incl. Liquify; no proportional mode unless the user asks.
 - 2026-11-27: Lasso stabilizer settings are shared by Freehand Selection and Lasso Fill and separate from the brush's
   (user). Enclose and Fill's own Lasso method is left unsmoothed. Default mode None. No animated tail on release
   (the lasso closes right away), Pixel mode not offered.
