@@ -976,3 +976,27 @@ Judge text work by "no new failures": `ctest -R "[Tt]ext|[Ff]ont|[Ss]vg"`.
 - `plugins/dockers/gigareferenceboard/GigaReferenceBoardView.{h,cpp}`: rubber-band selection on empty space, selection
   set kept in the view; group move/scale each one undo command (helpers in `libs/ui/GigaReferenceBoard.{h,cpp}`).
 - Scale handles: four corners of the selection frame; anchor = opposite corner (Alt = center); GigaNote items only move.
+
+## Lasso stabilizer (feature/lasso-stabilizer, 2026-11-27)
+- Freehand Selection (`KisToolSelectOutline`) and Lasso Fill (`KisLassoEnclosingProducer` when created by
+  `KisToolEncloseAndFill` with `m_gigaLassoFill`) call `KisToolOutlineBase::setGigaSmoothingEnabled(true)`.
+  Enclose and Fill's own Lasso method stays unsmoothed.
+- `libs/ui/tool/GigaLassoSmoother.{h,cpp}`: `GigaLassoSmoothingSettings` (app-wide singleton, GUI thread, config keys
+  `GigaLassoSmoothing*`, emits `changed()`; Mode values = KisSmoothingOptions::SmoothingType, no Pixel) and
+  `GigaLassoSmoother` (math only: begin/addSample/restStep/end, pendingPath, head, pen). Basic = KisCurveSmoother
+  with amount 0.05; Smooth Curve = KisCurveSmoother with the lasso's amount/speed, Béziers flattened every ~2 screen px.
+  Weighted: Gaussian over distance back from the *newest* point (the brush counts the newest point's own step,
+  which gives ~no smoothing when samples are far apart). Stabilizer: average of the last N samples, dead zone,
+  "finish" = feed the pen-up point N times. Output points thinned to ≥0.75 screen px.
+- `KisToolOutlineBase`: private `GigaSmoothing` struct (smoother per dragged segment, 15 ms rest QTimer, clock,
+  last preview rect). Each drag (incl. Ctrl continued-mode drags) is a segment; Ctrl+click points are exact.
+  `endPrimaryAction`/`endStroke` flush (`gigaEndSegment`), `cancelStroke` drops (`gigaReset`). Preview = m_points +
+  pendingPath, plus a dashed gray lag line head→pen. Updates cover new points + live part + last live rect.
+  Zoom = length of pixelToView of a 1-px vector (screen px per image px).
+- UI: `GigaLassoStabilizerSection` (KisOptionCollectionWidgetWithHeader "Stabilizer", mode combo as primary widget,
+  rows shown per mode). Inserted after "sectionAdjustments" in KisSelectionOptions (KisToolSelectOutline::
+  createOptionWidget) and before "buttonReset" in Lasso Fill. All copies re-sync on `changed()`.
+- Tests: `GigaLassoSmootherTest` (ctest -R GigaLassoSmoother), self-test `lassostab` (zigzag circle lasso → outline
+  length per mode; Lasso Fill with Smooth Curve fills). Self-test gotchas: activate a tool before its
+  optionWidgets() (Enclose and Fill reads its config group on activation, else crash); the Deselect *action* doesn't
+  work in the test window, call `selectionManager()->deselect()`; a lasso starting inside a selection drags it.
