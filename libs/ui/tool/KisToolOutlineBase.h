@@ -43,6 +43,13 @@ public:
 
     bool hasUserInteractionRunning() const;
 
+    /**
+     * Giga Sketch: smooth the freehand line with the lasso stabilizer
+     * (GigaLassoSmoothingSettings). Off by default, so tools that don't ask
+     * for it behave exactly as before.
+     */
+    void setGigaSmoothingEnabled(bool enabled);
+
 public Q_SLOTS:
     void activate(const QSet<KoShape*> &shapes) override;
     void deactivate() override;
@@ -65,6 +72,16 @@ private:
     int m_numberOfContinuedModePoints;
     bool m_hasUserInteractionRunning;
     QScopedPointer<KisInputActionGroupsMaskGuard> m_blockModifyingActionsGuard;
+
+    // Giga Sketch lasso stabilizer (see KisToolOutlineBase.cpp).
+    struct GigaSmoothing;
+    QScopedPointer<GigaSmoothing> m_giga;
+    void gigaBeginSegment(const QPointF &pos);
+    void gigaAddSample(const QPointF &pos);
+    void gigaEndSegment();
+    void gigaRestTick();
+    void gigaReset();
+    void gigaUpdatePreview(const QRectF &extraPixelRect);
 
     void updateFeedback();
     void updateContinuedMode();

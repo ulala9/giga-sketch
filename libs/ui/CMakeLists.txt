@@ -245,6 +245,8 @@ set(kritaui_LIB_SRCS
     tool/KisStrokeCompatibilityInfo.cpp
     tool/kis_smoothing_options.cpp
     tool/KisCurveSmoother.cpp
+    tool/GigaLassoSmoother.cpp
+    tool/GigaLassoStabilizerSection.cpp
     tool/KisQuickShapeRecognizer.cpp
     tool/KisStabilizerDelayedPaintHelper.cpp
     tool/KisStrokeSpeedMonitor.cpp

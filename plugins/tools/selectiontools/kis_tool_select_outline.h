@@ -37,6 +37,9 @@ public:
     bool alternateActionSupportsHiResEvents(KisTool::AlternateAction action) const override;
     void resetCursorStyle() override;
 
+    /// Giga Sketch: the usual selection options plus a Stabilizer section.
+    QWidget *createOptionWidget() override;
+
 private:
     void finishOutline(const QVector<QPointF>& points) override;
     void beginShape() override;

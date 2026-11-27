@@ -38,6 +38,7 @@
 #include <KisCursorOverrideLock.h>
 
 #include "kis_algebra_2d.h"
+#include <GigaLassoStabilizerSection.h>
 
 __KisToolSelectOutlineLocal::__KisToolSelectOutlineLocal(KoCanvasBase * canvas)
     : KisToolOutlineBase(canvas, KisToolOutlineBase::SELECT,
@@ -49,7 +50,31 @@ __KisToolSelectOutlineLocal::__KisToolSelectOutlineLocal(KoCanvasBase * canvas)
 
 KisToolSelectOutline::KisToolSelectOutline(KoCanvasBase * canvas)
     : KisToolSelectBase<__KisToolSelectOutlineLocal>(canvas, i18n("Freehand Selection"))
-{}
+{
+    // Giga Sketch: lasso stabilizer (off until a mode is picked in Tool Options).
+    setGigaSmoothingEnabled(true);
+}
+
+QWidget *KisToolSelectOutline::createOptionWidget()
+{
+    QWidget *widget = KisToolSelectBase<__KisToolSelectOutlineLocal>::createOptionWidget();
+
+    // Giga Sketch: Stabilizer section after Adjustments (before the
+    // "selection actions bar" checkbox at the bottom).
+    if (KisOptionCollectionWidget *options = qobject_cast<KisOptionCollectionWidget *>(widget)) {
+        const QString id = QStringLiteral("gigaSectionStabilizer");
+        if (!options->containsWidget(id)) {
+            GigaLassoStabilizerSection *section = new GigaLassoStabilizerSection;
+            const int after = options->widgetIndexFromId(QStringLiteral("sectionAdjustments"));
+            if (after >= 0) {
+                options->insertWidget(after + 1, id, section);
+            } else {
+                options->appendWidget(id, section);
+            }
+        }
+    }
+    return widget;
+}
 
 void KisToolSelectOutline::finishOutline(const QVector<QPointF>& points)
 {

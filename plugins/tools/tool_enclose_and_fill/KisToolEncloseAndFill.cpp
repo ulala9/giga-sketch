@@ -66,6 +66,7 @@
 #include "subtools/KisEllipseEnclosingProducer.h"
 #include "subtools/KisPathEnclosingProducer.h"
 #include "subtools/KisLassoEnclosingProducer.h"
+#include <GigaLassoStabilizerSection.h>
 #include "subtools/KisBrushEnclosingProducer.h"
 
 KisToolEncloseAndFill::KisToolEncloseAndFill(KoCanvasBase * canvas, bool lassoFill)
@@ -131,6 +132,9 @@ void KisToolEncloseAndFill::setupEnclosingSubtool()
         setCursor(newDelegateTool->cursor());
     } else if (m_enclosingMethod == Lasso) {
         KisLassoEnclosingProducer *newDelegateTool = new KisLassoEnclosingProducer(canvas());
+        // Giga Sketch: the Lasso Fill tool uses the lasso stabilizer (Enclose
+        // and Fill's own lasso stays as in Krita).
+        newDelegateTool->setGigaSmoothingEnabled(m_gigaLassoFill);
         setDelegateTool(reinterpret_cast<KisDynamicDelegateTool<KisToolShape>*>(newDelegateTool));
         setCursor(newDelegateTool->cursor());
     } else if (m_enclosingMethod == Brush) {
@@ -665,9 +669,12 @@ QWidget* KisToolEncloseAndFill::createOptionWidget()
 
     m_optionWidget->appendWidget("buttonReset", buttonReset);
 
-    // Giga Sketch: the Lasso Fill tool is always a lasso.
+    // Giga Sketch: the Lasso Fill tool is always a lasso, and has the lasso
+    // stabilizer (settings shared with the Freehand Selection tool).
     if (m_gigaLassoFill) {
         m_optionWidget->setWidgetVisible("sectionEnclosingMethod", false);
+        m_optionWidget->insertWidget(m_optionWidget->widgetIndexFromId("buttonReset"),
+                                     "gigaSectionStabilizer", new GigaLassoStabilizerSection);
     }
 
     // Initialize widgets
