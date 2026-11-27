@@ -24,6 +24,7 @@
 #include "commands/KisDeselectActiveSelectionCommand.h"
 #include "commands_new/kis_transaction_based_command.h"
 #include "kis_command_utils.h"
+#include "kis_config.h"
 #include "kis_image.h"
 #include "kis_node.h"
 #include "kis_painter.h"
@@ -43,6 +44,11 @@ const qreal kHandleRadius = 11.0;      // screen pixels
 const qreal kHandleOffset = 16.0;      // from the selection's corner, screen pixels
 const qreal kRevealDistance = 60.0;    // the handle fades in inside this distance
 const qreal kTintStrength = 0.55;      // darkness outside the selection in the preview
+const qreal kEdgeTolerance = 12.0;     // screen pixels each side of the ants (Krita's handle radius is smaller)
+const char *kNeedsCtrlKey = "gigaSelectionFeatherCtrl";
+
+// -1 = not read yet. Interface thread only.
+int s_needsCtrl = -1;
 
 /**
  * The commit: put the hard edge back, then feather it with Krita's own filter
@@ -384,8 +390,6 @@ GigaSelectionEdge *GigaSelectionEdge::forCanvas(KisCanvas2 *canvas)
 GigaSelectionEdge::Hit GigaSelectionEdge::hitTest(const QPointF &imagePos, Qt::KeyboardModifiers modifiers,
                                                   qreal edgeTolerance) const
 {
-    // With a modifier held the press means add/subtract/... a new selection.
-    if (modifiers != Qt::NoModifier) return HitNone;
     KisSelectionSP sel = d->currentSelection();
     if (!sel || !sel->outlineCacheValid()) return HitNone;
     KisNodeSP parent = sel->parentNode();
@@ -394,12 +398,18 @@ GigaSelectionEdge::Hit GigaSelectionEdge::hitTest(const QPointF &imagePos, Qt::K
     const KisCoordinatesConverter *conv = d->canvas->coordinatesConverter();
     const QPointF widgetPos = conv->imageToWidget(imagePos);
     const QPointF handle = d->handleCenter();
-    if (!handle.isNull() && QLineF(widgetPos, handle).length() <= kHandleRadius + 3) return HitHandle;
+    // With a modifier held a press means add/subtract/... a new selection,
+    // except Ctrl on the edge when the preference asks for it.
+    if (modifiers == Qt::NoModifier && !handle.isNull() && QLineF(widgetPos, handle).length() <= kHandleRadius + 3) {
+        return HitHandle;
+    }
+    const Qt::KeyboardModifiers featherModifiers = featherNeedsCtrl() ? Qt::ControlModifier : Qt::NoModifier;
+    if (modifiers != featherModifiers) return HitNone;
 
     // Same test as Krita's KisToolSelectBase::locateSelectionMaskUnderCursor().
     // A vector selection would redraw its pixels from its shapes, so no feathering there.
     if (sel->hasShapeSelection()) return HitNone;
-    const qreal r = edgeTolerance / conv->effectiveZoom();
+    const qreal r = qMax(edgeTolerance, kEdgeTolerance) / conv->effectiveZoom();
     QPainterPath sample;
     sample.addEllipse(imagePos, r, r);
     const QPainterPath outline = sel->outlineCache();
@@ -540,6 +550,23 @@ qreal GigaSelectionEdge::handleOpacity() const
 QPointF GigaSelectionEdge::handleCenterInWidget() const
 {
     return d->handleCenter();
+}
+
+bool GigaSelectionEdge::featherNeedsCtrl()
+{
+    if (s_needsCtrl < 0) s_needsCtrl = KisConfig(true).readEntry<bool>(kNeedsCtrlKey, false) ? 1 : 0;
+    return s_needsCtrl == 1;
+}
+
+void GigaSelectionEdge::setFeatherNeedsCtrl(bool value)
+{
+    s_needsCtrl = value ? 1 : 0;
+    KisConfig(false).writeEntry<bool>(kNeedsCtrlKey, value);
+}
+
+qreal GigaSelectionEdge::minimumEdgeTolerance()
+{
+    return kEdgeTolerance;
 }
 
 QCursor GigaSelectionEdge::featherCursor()

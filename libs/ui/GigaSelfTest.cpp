@@ -4097,6 +4097,31 @@ void testSelectionEdge(KisMainWindow *w)
     report(edge->hitTest(QPointF(rect.center()), Qt::NoModifier, 7) == GigaSelectionEdge::HitNone, "selectedge-inside-none",
            QString());
     report(edge->hitTest(edgeImage, Qt::ShiftModifier, 7) == GigaSelectionEdge::HitNone, "selectedge-shift-none", QString());
+    // Not pixel perfect: 10 screen pixels either side of the ants still grab the edge.
+    report(edge->hitTest(conv->widgetToImage(edgeWidget + QPointF(10, 0)), Qt::NoModifier, 7) == GigaSelectionEdge::HitEdge
+               && edge->hitTest(conv->widgetToImage(edgeWidget - QPointF(10, 0)), Qt::NoModifier, 7) == GigaSelectionEdge::HitEdge,
+           "selectedge-wide-band", QString());
+    // Preference "Ctrl + drag the edge": plain = no feather, Ctrl = feather.
+    GigaSelectionEdge::setFeatherNeedsCtrl(true);
+    report(edge->hitTest(edgeImage, Qt::NoModifier, 7) == GigaSelectionEdge::HitNone
+               && edge->hitTest(edgeImage, Qt::ControlModifier, 7) == GigaSelectionEdge::HitEdge,
+           "selectedge-ctrl-pref", QString());
+    {
+        QMouseEvent e(QEvent::MouseButtonPress, edgeWidget, cw->mapToGlobal(edgeWidget), Qt::LeftButton, Qt::LeftButton,
+                      Qt::ControlModifier);
+        QSpontaneKeyEvent::setSpontaneous(&e);
+        KoPointerEvent ev(&e, conv->widgetToDocument(edgeWidget));
+        kt->beginPrimaryAction(&ev);
+        const bool started = edge->isFeathering();
+        QMouseEvent r(QEvent::MouseButtonRelease, edgeWidget, cw->mapToGlobal(edgeWidget), Qt::LeftButton, Qt::NoButton,
+                      Qt::ControlModifier);
+        KoPointerEvent rev(&r, conv->widgetToDocument(edgeWidget));
+        kt->endPrimaryAction(&rev);
+        image->waitForDone();
+        pump(5);
+        report(started, "selectedge-ctrl-drag-starts", QString());
+    }
+    GigaSelectionEdge::setFeatherNeedsCtrl(false);
 
     // 1. Pull 60 screen pixels outward.
     const int undoBefore = doc->undoStack()->index();

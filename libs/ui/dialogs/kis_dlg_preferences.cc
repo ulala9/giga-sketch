@@ -11,6 +11,7 @@
 #include "GigaBackgroundMemoryTrimmer.h"
 #include "GigaBrushPopup.h"
 #include "GigaBrushSize.h"
+#include "tool/GigaSelectionEdge.h"
 #include <GigaBranding.h>
 #include "GigaAccent.h"
 #include <QColorDialog>
@@ -552,6 +553,24 @@ GeneralTab::GeneralTab(QWidget *_parent, const char *_name)
         toolsForm->getWidgetPosition(m_cmbGigaRightClick, &row, &role);
         toolsForm->insertRow(row + 1, i18n("Brush size:"), m_chkGigaRoundBrushSize);
     }
+
+    // Giga Sketch: how dragging a selection's edge feathers it (GigaSelectionEdge).
+    // Right under Krita's "Switch Control/Alt selection modifiers".
+    m_cmbGigaSelectionFeather = new QComboBox(this);
+    m_cmbGigaSelectionFeather->setObjectName(QStringLiteral("GigaSelectionFeather"));
+    m_cmbGigaSelectionFeather->addItem(i18n("Drag the edge"), false);
+    m_cmbGigaSelectionFeather->addItem(i18n("Ctrl + drag the edge"), true);
+    m_cmbGigaSelectionFeather->setToolTip(i18n("With a selection tool, dragging the marching ants feathers the selection. "
+                                               "With Ctrl, a plain drag on the edge starts a new selection as usual; "
+                                               "Ctrl + drag elsewhere still replaces the selection."));
+    m_cmbGigaSelectionFeather->setCurrentIndex(GigaSelectionEdge::featherNeedsCtrl() ? 1 : 0);
+    if (QFormLayout *toolsForm = qobject_cast<QFormLayout*>(m_chkSwitchSelectionCtrlAlt->parentWidget()->layout())) {
+        int row = -1;
+        QFormLayout::ItemRole role;
+        toolsForm->getWidgetPosition(m_chkSwitchSelectionCtrlAlt, &row, &role);
+        toolsForm->insertRow(row + 1, i18n("Feather a selection:"), m_cmbGigaSelectionFeather);
+    }
+
     cmbTouchPainting->addItem(
         KoPointerEvent::tabletInputReceived() ? i18nc("touch painting", "Auto (Disabled)")
                                               : i18nc("touch painting", "Auto (Enabled)"));
@@ -1024,6 +1043,7 @@ void GeneralTab::setDefault()
     m_chkSwitchSelectionCtrlAlt->setChecked(cfg.switchSelectionCtrlAlt(true));
     if (m_cmbGigaRightClick) m_cmbGigaRightClick->setCurrentIndex(0); // Giga Sketch: brush popup
     if (m_chkGigaRoundBrushSize) m_chkGigaRoundBrushSize->setChecked(true); // Giga Sketch: round sizes
+    if (m_cmbGigaSelectionFeather) m_cmbGigaSelectionFeather->setCurrentIndex(0); // Giga Sketch: plain drag feathers
     cmbTouchPainting->setCurrentIndex(int(cfg.touchPainting(true)));
     chkTouchPressureSensitivity->setChecked(true);
     chkEnableTransformToolAfterPaste->setChecked(cfg.activateTransformToolAfterPaste(true));
@@ -3208,6 +3228,9 @@ bool KisDlgPreferences::editPreferences(std::optional<PageDesc>page)
         }
         if (m_general->m_chkGigaRoundBrushSize) {
             GigaBrushSize::setRoundingEnabled(m_general->m_chkGigaRoundBrushSize->isChecked());
+        }
+        if (m_general->m_cmbGigaSelectionFeather) {
+            GigaSelectionEdge::setFeatherNeedsCtrl(m_general->m_cmbGigaSelectionFeather->currentData().toBool());
         }
         cfg.setTouchPainting(KisConfig::TouchPainting(m_general->cmbTouchPainting->currentIndex()));
         cfg.writeEntry("useTouchPressureSensitivity", m_general->chkTouchPressureSensitivity->isChecked());

@@ -348,6 +348,9 @@ public:
 
         setAlternateSelectionAction(KisSelectionModifierMapper::map(m_currentModifiers));
         this->resetCursorStyle();
+        // Giga Sketch: Ctrl pressed over the edge shows the feather cursor
+        // when feathering needs Ctrl (preference).
+        gigaUpdateCursor(m_currentPos, m_currentModifiers, false);
     }
 
     void keyReleaseEvent(QKeyEvent *event) override

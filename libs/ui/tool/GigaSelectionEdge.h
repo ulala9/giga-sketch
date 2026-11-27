@@ -53,7 +53,8 @@ public:
 
     ~GigaSelectionEdge() override;
 
-    /// What is under `imagePos` (image pixels). `edgeTolerance` is in screen pixels.
+    /// What is under `imagePos` (image pixels). `edgeTolerance` is in screen
+    /// pixels (at least minimumEdgeTolerance() is used).
     Hit hitTest(const QPointF &imagePos, Qt::KeyboardModifiers modifiers, qreal edgeTolerance) const;
 
     /// Pointer moved without a button: fades the handle in/out. Returns hitTest().
@@ -74,6 +75,15 @@ public:
     bool isFeathering() const;
 
     static QCursor featherCursor();
+
+    /// Preference (Preferences > General > Tools): feather only with Ctrl held
+    /// on the edge. Off = a plain drag on the edge feathers. Config key
+    /// gigaSelectionFeatherCtrl.
+    static bool featherNeedsCtrl();
+    static void setFeatherNeedsCtrl(bool value);
+
+    /// How far from the marching ants (screen pixels, each side) still counts as the edge.
+    static qreal minimumEdgeTolerance();
 
     // For the self-test.
     int featherRadius() const;
