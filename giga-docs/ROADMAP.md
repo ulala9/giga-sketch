@@ -4,10 +4,20 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-11-21 (Blob layer dropped → Blob Brush)
+Last updated: 2026-11-27 (next-up list: lasso stabilizer, Shift+drag size speed)
 
 ## Resume here
-- **Next up:** the user's hand test of the **Blob Brush** (`feature/blob-brush`, in giga-test): right-click brush
+- **Next up (user, 2026-11-27), in this order:**
+  1. **Stabilizer for the lasso selection tool** (`feature/lasso-stabilizer`): the same smoothing modes as the
+     brush (incl. Smooth Curve) while drawing a freehand lasso. Propose approach + files first.
+  2. **Faster Shift+drag brush resizing** (`feature/brush-resize-speed`): user finds Shift+drag size changes too
+     slow. Add a preference (slider, e.g. Preferences > General > Tools "Brush resize speed") that scales how much
+     the size changes per pixel dragged; default = Krita's current speed. Propose approach + files first.
+- **Waiting for the user's hand test (in giga-test):** `feature/selection-edge-feather` (feather handle left of
+  the move handle near the selection's bottom-right corner, right = softer; works on vector selections; antialiased
+  handles; edge dragging optional in Preferences > General > Tools "Feather a selection"; self-test
+  `selectfeather`), `feature/eraser-mode-choice` (E erases with the selected brush by default; self-test `eraser`),
+  **Blob Brush** (`feature/blob-brush`): right-click brush
   popup → Blob on (or presets Blob Clean/Gooey/Textured), strokes near other paint fuse on pen lift. Check: gaps
   below/above Merge distance, colors at joints, opacity < 100%, selection, lag on lift with big brushes. Then merge.
   After that ask what's next (Bubble Guess, Phase 6 extras, Blender bridge extras).
