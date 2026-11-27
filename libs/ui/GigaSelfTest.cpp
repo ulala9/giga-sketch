@@ -4093,6 +4093,14 @@ void testSelectionEdge(KisMainWindow *w)
     const QPointF edgeWidget = conv->imageToWidget(edgeImage);
     info(QStringLiteral("zoom %1, edge at %2,%3 on screen").arg(zoom).arg(edgeWidget.x()).arg(edgeWidget.y()));
 
+    // Default "With the handle": dragging the ants does nothing special.
+    const GigaSelectionEdge::EdgeMode userEdgeMode = GigaSelectionEdge::edgeMode();
+    GigaSelectionEdge::setEdgeMode(GigaSelectionEdge::EdgeOff);
+    report(edge->hitTest(edgeImage, Qt::NoModifier, 7) == GigaSelectionEdge::HitNone
+               && edge->hitTest(edgeImage, Qt::ControlModifier, 7) == GigaSelectionEdge::HitNone,
+           "selectedge-off-by-default", QString());
+    // The edge checks below: "Handle or drag the edge".
+    GigaSelectionEdge::setEdgeMode(GigaSelectionEdge::EdgeDrag);
     report(edge->hitTest(edgeImage, Qt::NoModifier, 7) == GigaSelectionEdge::HitEdge, "selectedge-hit-edge", QString());
     report(edge->hitTest(QPointF(rect.center()), Qt::NoModifier, 7) == GigaSelectionEdge::HitNone, "selectedge-inside-none",
            QString());
@@ -4102,7 +4110,7 @@ void testSelectionEdge(KisMainWindow *w)
                && edge->hitTest(conv->widgetToImage(edgeWidget - QPointF(10, 0)), Qt::NoModifier, 7) == GigaSelectionEdge::HitEdge,
            "selectedge-wide-band", QString());
     // Preference "Ctrl + drag the edge": plain = no feather, Ctrl = feather.
-    GigaSelectionEdge::setFeatherNeedsCtrl(true);
+    GigaSelectionEdge::setEdgeMode(GigaSelectionEdge::EdgeCtrlDrag);
     report(edge->hitTest(edgeImage, Qt::NoModifier, 7) == GigaSelectionEdge::HitNone
                && edge->hitTest(edgeImage, Qt::ControlModifier, 7) == GigaSelectionEdge::HitEdge,
            "selectedge-ctrl-pref", QString());
@@ -4121,7 +4129,7 @@ void testSelectionEdge(KisMainWindow *w)
         pump(5);
         report(started, "selectedge-ctrl-drag-starts", QString());
     }
-    GigaSelectionEdge::setFeatherNeedsCtrl(false);
+    GigaSelectionEdge::setEdgeMode(GigaSelectionEdge::EdgeDrag);
 
     // 1. Pull 60 screen pixels outward.
     const int undoBefore = doc->undoStack()->index();
@@ -4187,7 +4195,63 @@ void testSelectionEdge(KisMainWindow *w)
     report(!edge->isFeathering() && value(rect.right() + qMax(2, r1 / 3), rect.center().y()) == outside, "selectedge-esc-cancels",
            QString());
 
-    // 5. The move handle fades in near the bottom-right corner, and moves the selection.
+    // 5. The feather handle, left of the move handle: right = softer, left = sharper.
+    //    Starts from a fresh hard rectangle (and with edge dragging off, the default).
+    GigaSelectionEdge::setEdgeMode(GigaSelectionEdge::EdgeOff);
+    {
+        KisPixelSelectionSP ps = new KisPixelSelection();
+        ps->select(rect);
+        KisSelectionToolHelper helper(canvas, kundo2_noi18n("test select"));
+        helper.selectPixelSelection(ps, SELECTION_REPLACE);
+    }
+    image->waitForDone();
+    pump(20);
+    waitOutline();
+    {
+        const QPointF moveHandle = edge->handleCenterInWidget();
+        const QPointF fh = edge->featherHandleCenterInWidget();
+        report(!fh.isNull() && fh.x() < moveHandle.x() && qAbs(fh.y() - moveHandle.y()) < 0.5, "selectfh-left-of-move",
+               QStringLiteral("feather %1,%2 move %3,%4").arg(fh.x()).arg(fh.y()).arg(moveHandle.x()).arg(moveHandle.y()));
+        report(edge->hitTest(conv->widgetToImage(fh), Qt::NoModifier, 7) == GigaSelectionEdge::HitFeatherHandle
+                   && edge->hitTest(conv->widgetToImage(fh), Qt::ShiftModifier, 7) == GigaSelectionEdge::HitNone,
+               "selectfh-hit", QString());
+        const int undoBeforeFh = doc->undoStack()->index();
+        send(3, fh);
+        send(0, fh);
+        report(edge->isFeathering(), "selectfh-starts", QString());
+        // Up/down does nothing, right softens.
+        send(1, fh + QPointF(0, 40));
+        pump(1);
+        const int vertical = edge->featherRadius();
+        for (int i = 1; i <= 4; ++i) { send(1, fh + QPointF(10 * i, 0)); pump(1); }
+        const int rh = edge->featherRadius();
+        const int wantH = qRound(40 / zoom);
+        report(vertical == 0 && qAbs(rh - wantH) <= 2, "selectfh-right-softens",
+               QStringLiteral("vertical %1, radius %2, want ~%3").arg(vertical).arg(rh).arg(wantH));
+        send(2, fh + QPointF(40, 0));
+        image->waitForDone();
+        pump(10);
+        const int out = value(rect.right() + qMax(2, rh / 3), rect.center().y());
+        report(out > 5 && out < 250, "selectfh-feathered", QString::number(out));
+        report(doc->undoStack()->index() == undoBeforeFh + 1 && doc->undoStack()->undoText() == QLatin1String("Feather Selection"),
+               "selectfh-one-undo", doc->undoStack()->undoText());
+        // Second drag continues from rh; left by as much = hard again.
+        waitOutline();
+        const QPointF fh2 = edge->featherHandleCenterInWidget();
+        send(3, fh2);
+        send(0, fh2);
+        report(edge->isFeathering() && edge->featherRadius() == rh, "selectfh-second-starts-at-radius",
+               QString::number(edge->featherRadius()));
+        for (int i = 1; i <= 6; ++i) { send(1, fh2 - QPointF(10 * i, 0)); pump(1); }
+        report(edge->featherRadius() == 0, "selectfh-left-sharpens", QString::number(edge->featherRadius()));
+        send(2, fh2 - QPointF(60, 0));
+        image->waitForDone();
+        pump(10);
+        report(value(rect.right() + 3, rect.center().y()) == 0 && value(rect.right() - 3, rect.center().y()) == 255,
+               "selectfh-hard-again", QString());
+    }
+
+    // 6. The move handle fades in near the bottom-right corner, and moves the selection.
     waitOutline();
     sel = view->viewManager()->selection();
     const QPointF handle = edge->handleCenterInWidget();
@@ -4217,6 +4281,7 @@ void testSelectionEdge(KisMainWindow *w)
     pump(10);
     report(doc->undoStack()->index() == undoBeforeMove + 1 && doc->undoStack()->undoText() == QLatin1String("Move"),
            "selectedge-handle-starts-move", doc->undoStack()->undoText());
+    GigaSelectionEdge::setEdgeMode(userEdgeMode);
 }
 
 bool runNamed(const QString &name, KisMainWindow *w)

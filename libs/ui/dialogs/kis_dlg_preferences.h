@@ -127,7 +127,7 @@ public:
     // Giga Sketch: round brush sizes to whole pixels (GigaBrushSize), added in code
     QCheckBox *m_chkGigaRoundBrushSize {nullptr};
 
-    // Giga Sketch: feather a selection's edge only with Ctrl held (GigaSelectionEdge), added in code
+    // Giga Sketch: feather with the handle only / also by dragging the edge (GigaSelectionEdge), added in code
     QComboBox *m_cmbGigaSelectionFeather {nullptr};
 
     static void setColorSamplerPreviewStyleItems(QComboBox *cmb);

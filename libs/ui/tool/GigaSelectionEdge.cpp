@@ -42,13 +42,14 @@ const int kMaxRadius = 500;            // image pixels
 const int kMaxPreviewSide = 1536;      // preview pixels, long side
 const qreal kHandleRadius = 11.0;      // screen pixels
 const qreal kHandleOffset = 16.0;      // from the selection's corner, screen pixels
+const qreal kHandleGap = 2 * 11.0 + 6; // move handle center -> feather handle center (to the left)
 const qreal kRevealDistance = 60.0;    // the handle fades in inside this distance
 const qreal kTintStrength = 0.55;      // darkness outside the selection in the preview
 const qreal kEdgeTolerance = 12.0;     // screen pixels each side of the ants (Krita's handle radius is smaller)
-const char *kNeedsCtrlKey = "gigaSelectionFeatherCtrl";
+const char *kEdgeModeKey = "gigaSelectionFeatherEdge";
 
 // -1 = not read yet. Interface thread only.
-int s_needsCtrl = -1;
+int s_edgeMode = -1;
 
 /**
  * The commit: put the hard edge back, then feather it with Krita's own filter
@@ -154,7 +155,8 @@ struct GigaSelectionEdge::Private {
     qreal handleTarget = 0.0;
     QVariantAnimation *fade = nullptr;
     bool moving = false;
-    bool handleHot = false; // pointer on the handle
+    GigaSelectionEdge::Hit hot = GigaSelectionEdge::HitNone; // handle under the pointer
+    bool featherFromHandle = false; // the running feather drag started on the feather handle
 
     // Feather drag
     bool feathering = false;
@@ -202,6 +204,16 @@ struct GigaSelectionEdge::Private {
             c.setY(qBound(widget.top(), c.y(), widget.bottom()));
         }
         return c;
+    }
+
+    QPointF featherHandleCenter() const
+    {
+        const QPointF c = handleCenter();
+        if (c.isNull()) return c;
+        // Left of the move handle; if the move handle is pushed against the
+        // left side of the view, go right of it instead.
+        const qreal minX = kHandleRadius + 6;
+        return c.x() - kHandleGap >= minX ? c - QPointF(kHandleGap, 0) : c + QPointF(kHandleGap, 0);
     }
 
     void setHandleTarget(qreal target)
@@ -400,10 +412,15 @@ GigaSelectionEdge::Hit GigaSelectionEdge::hitTest(const QPointF &imagePos, Qt::K
     const QPointF handle = d->handleCenter();
     // With a modifier held a press means add/subtract/... a new selection,
     // except Ctrl on the edge when the preference asks for it.
-    if (modifiers == Qt::NoModifier && !handle.isNull() && QLineF(widgetPos, handle).length() <= kHandleRadius + 3) {
-        return HitHandle;
+    if (modifiers == Qt::NoModifier && !handle.isNull()) {
+        if (QLineF(widgetPos, handle).length() <= kHandleRadius + 3) return HitHandle;
+        if (!sel->hasShapeSelection() && QLineF(widgetPos, d->featherHandleCenter()).length() <= kHandleRadius + 3) {
+            return HitFeatherHandle;
+        }
     }
-    const Qt::KeyboardModifiers featherModifiers = featherNeedsCtrl() ? Qt::ControlModifier : Qt::NoModifier;
+    const EdgeMode mode = edgeMode();
+    if (mode == EdgeOff) return HitNone;
+    const Qt::KeyboardModifiers featherModifiers = mode == EdgeCtrlDrag ? Qt::ControlModifier : Qt::NoModifier;
     if (modifiers != featherModifiers) return HitNone;
 
     // Same test as Krita's KisToolSelectBase::locateSelectionMaskUnderCursor().
@@ -426,10 +443,12 @@ GigaSelectionEdge::Hit GigaSelectionEdge::hover(const QPointF &imagePos, Qt::Key
     bool near = false;
     if (!handle.isNull() && modifiers == Qt::NoModifier) {
         const QPointF widgetPos = d->canvas->coordinatesConverter()->imageToWidget(imagePos);
-        near = QLineF(widgetPos, handle).length() <= kRevealDistance;
+        near = QLineF(widgetPos, handle).length() <= kRevealDistance
+               || QLineF(widgetPos, d->featherHandleCenter()).length() <= kRevealDistance;
     }
-    if (d->handleHot != (hit == HitHandle)) {
-        d->handleHot = hit == HitHandle;
+    const Hit hot = (hit == HitHandle || hit == HitFeatherHandle) ? hit : HitNone;
+    if (d->hot != hot) {
+        d->hot = hot;
         d->canvas->updateCanvasDecorations();
     }
     d->setHandleTarget(near ? 1.0 : 0.0);
@@ -440,7 +459,7 @@ void GigaSelectionEdge::leave()
 {
     if (d->feathering) cancelFeather();
     d->moving = false;
-    d->handleHot = false;
+    d->hot = HitNone;
     d->setHandleTarget(0.0);
 }
 
@@ -458,14 +477,14 @@ void GigaSelectionEdge::setMoving(bool moving)
     if (moving) {
         d->fade->stop();
         d->handleOpacity = d->handleTarget = 1.0;
-        d->handleHot = true;
+        d->hot = HitHandle;
     } else {
-        d->handleHot = false;
+        d->hot = HitNone;
     }
     d->canvas->updateCanvasDecorations();
 }
 
-bool GigaSelectionEdge::beginFeather(const QPointF &imagePos)
+bool GigaSelectionEdge::beginFeather(const QPointF &imagePos, bool fromHandle)
 {
     KisSelectionSP sel = d->currentSelection();
     KisImageSP image = d->canvas->image();
@@ -478,7 +497,15 @@ bool GigaSelectionEdge::beginFeather(const QPointF &imagePos)
     d->hard = reuse ? d->memo.hard : new KisPixelSelection(*sel->pixelSelection());
     d->startRadius = reuse ? d->memo.radius : 0;
     d->grab = d->pointer = imagePos;
-    d->findOutward(sel->pixelSelection(), d->canvas->coordinatesConverter()->effectiveZoom());
+    const KisCoordinatesConverter *conv = d->canvas->coordinatesConverter();
+    if (fromHandle) {
+        // "Softer" = to the right on screen, whatever the canvas rotation or mirroring.
+        const QPointF right = conv->widgetToImage(conv->imageToWidget(imagePos) + QPointF(100, 0)) - imagePos;
+        const qreal len = std::hypot(right.x(), right.y());
+        d->outward = len > 0 ? right / len : QPointF(1, 0);
+    } else {
+        d->findOutward(sel->pixelSelection(), conv->effectiveZoom());
+    }
     image->unlock();
 
     d->selection = sel;
@@ -486,8 +513,11 @@ bool GigaSelectionEdge::beginFeather(const QPointF &imagePos)
     d->buildPreview();
     d->updateTint();
     d->feathering = true;
+    d->featherFromHandle = fromHandle;
     d->fade->stop();
-    d->handleOpacity = d->handleTarget = 0.0;
+    // From the handle: it stays lit while dragging. From the edge: handles hide.
+    d->handleOpacity = d->handleTarget = fromHandle ? 1.0 : 0.0;
+    d->hot = fromHandle ? HitFeatherHandle : HitNone;
     d->canvas->updateCanvasDecorations();
     return true;
 }
@@ -504,6 +534,7 @@ void GigaSelectionEdge::continueFeather(const QPointF &imagePos)
 void GigaSelectionEdge::endFeather()
 {
     if (!d->feathering) return;
+    d->hot = HitNone;
     KisSelectionSP sel = d->selection;
     KisImageSP image = d->canvas->image();
     const int radius = d->radius;
@@ -528,6 +559,7 @@ void GigaSelectionEdge::endFeather()
 void GigaSelectionEdge::cancelFeather()
 {
     if (!d->feathering) return;
+    d->hot = HitNone;
     d->resetFeather();
     d->canvas->updateCanvasDecorations();
 }
@@ -552,16 +584,21 @@ QPointF GigaSelectionEdge::handleCenterInWidget() const
     return d->handleCenter();
 }
 
-bool GigaSelectionEdge::featherNeedsCtrl()
+QPointF GigaSelectionEdge::featherHandleCenterInWidget() const
 {
-    if (s_needsCtrl < 0) s_needsCtrl = KisConfig(true).readEntry<bool>(kNeedsCtrlKey, false) ? 1 : 0;
-    return s_needsCtrl == 1;
+    return d->featherHandleCenter();
 }
 
-void GigaSelectionEdge::setFeatherNeedsCtrl(bool value)
+GigaSelectionEdge::EdgeMode GigaSelectionEdge::edgeMode()
 {
-    s_needsCtrl = value ? 1 : 0;
-    KisConfig(false).writeEntry<bool>(kNeedsCtrlKey, value);
+    if (s_edgeMode < 0) s_edgeMode = qBound(0, KisConfig(true).readEntry<int>(kEdgeModeKey, int(EdgeOff)), 2);
+    return EdgeMode(s_edgeMode);
+}
+
+void GigaSelectionEdge::setEdgeMode(EdgeMode mode)
+{
+    s_edgeMode = int(mode);
+    KisConfig(false).writeEntry<int>(kEdgeModeKey, int(mode));
 }
 
 qreal GigaSelectionEdge::minimumEdgeTolerance()
@@ -634,20 +671,29 @@ void GigaSelectionEdge::drawDecoration(QPainter &gc, const QRectF &updateArea, c
         gc.restore();
     }
 
-    if (!d->feathering && d->handleOpacity > 0.01) {
+    const bool showHandles = d->handleOpacity > 0.01 && (!d->feathering || d->featherFromHandle);
+    if (showHandles) {
         const QPointF c = d->handleCenter();
         if (c.isNull()) return;
+        const QPointF f = d->featherHandleCenter();
+        KisSelectionSP sel = d->currentSelection();
+        const bool canFeather = sel && !sel->hasShapeSelection();
         gc.save();
         gc.resetTransform();
         gc.setRenderHint(QPainter::Antialiasing, true);
         gc.setOpacity(d->handleOpacity);
         // Disc with an accent ring (filled with accent when the pointer is on it).
-        gc.setPen(QPen(accent, 1.5));
-        gc.setBrush(d->handleHot ? accent : QColor(28, 28, 28, 225));
-        gc.drawEllipse(c, kHandleRadius, kHandleRadius);
-        // Four-way arrow, drawn as lines (no icon file).
-        const QColor ink = d->handleHot ? GigaAccent::textOn(accent) : QColor(235, 235, 235);
-        gc.setPen(QPen(ink, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        auto disc = [&](const QPointF &at, bool hot) {
+            gc.setPen(QPen(accent, 1.5));
+            gc.setBrush(hot ? accent : QColor(28, 28, 28, 225));
+            gc.drawEllipse(at, kHandleRadius, kHandleRadius);
+            const QColor ink = hot ? GigaAccent::textOn(accent) : QColor(235, 235, 235);
+            gc.setPen(QPen(ink, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            gc.setBrush(Qt::NoBrush);
+        };
+
+        // Move: four-way arrow, drawn as lines (no icon file).
+        disc(c, d->hot == HitHandle);
         const qreal a = 6.5; // arm length
         const qreal h = 2.5; // arrow head
         gc.drawLine(c - QPointF(a, 0), c + QPointF(a, 0));
@@ -658,6 +704,18 @@ void GigaSelectionEdge::drawDecoration(QPainter &gc, const QRectF &updateArea, c
             const QPointF side(dir.y(), dir.x());
             gc.drawLine(tip, tip - dir * h + side * h);
             gc.drawLine(tip, tip - dir * h - side * h);
+        }
+
+        // Feather: a solid dot inside a dotted ring (like the feather cursor).
+        if (canFeather) {
+            disc(f, d->hot == HitFeatherHandle);
+            const QColor ink = gc.pen().color();
+            gc.setPen(Qt::NoPen);
+            gc.setBrush(ink);
+            gc.drawEllipse(f, 2.5, 2.5);
+            gc.setBrush(Qt::NoBrush);
+            gc.setPen(QPen(ink, 1.3, Qt::DotLine, Qt::RoundCap));
+            gc.drawEllipse(f, 6.5, 6.5);
         }
         gc.restore();
     }

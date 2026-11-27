@@ -20,15 +20,18 @@ class KisCanvas2;
  * Giga Sketch: feather a selection by dragging its edge, move it with a handle.
  *
  * Used by every selection tool (KisToolSelectBase):
- *  - Hovering the marching ants shows a feather cursor. Press and pull away
- *    from the edge: the distance is the feather radius in image pixels (pull
- *    back to soften less). Releasing applies Krita's own Gaussian feather once,
- *    in the background, as one undo step ("Feather Selection").
- *  - Dragging the edge again starts from the original hard edge (kept here),
+ *  - Two small handles fade in near the bottom-right corner of the selection
+ *    when the pointer comes close: move (right) and feather (left of it).
+ *  - Dragging the move handle moves the selection (Krita's normal move, done
+ *    by the tool).
+ *  - Dragging the feather handle to the right softens the edge, to the left
+ *    sharpens it: the distance (image pixels) is the feather radius. Releasing
+ *    applies Krita's own Gaussian feather once, in the background, as one undo
+ *    step ("Feather Selection").
+ *  - Optionally (preference, edgeMode()) dragging the marching ants themselves
+ *    feathers too, pulling away from the edge to soften.
+ *  - A second feather drag starts from the original hard edge (kept here),
  *    as long as the selection did not change in some other way since.
- *  - A small move handle fades in near the bottom-right corner of the
- *    selection when the pointer comes close; dragging it moves the selection
- *    (Krita's normal move, done by the tool).
  *
  * The live preview never touches the image: a small copy of the hard edge
  * (about the size of the view) is blurred on the interface thread and drawn as
@@ -44,8 +47,16 @@ class KRITAUI_EXPORT GigaSelectionEdge : public KisCanvasDecoration
 public:
     enum Hit {
         HitNone,
-        HitHandle, ///< the move handle
-        HitEdge,   ///< the marching ants (feather)
+        HitHandle,        ///< the move handle
+        HitEdge,          ///< the marching ants (feather)
+        HitFeatherHandle, ///< the feather handle
+    };
+
+    /// Whether dragging the marching ants feathers (Preferences > General > Tools).
+    enum EdgeMode {
+        EdgeOff = 0,      ///< only the feather handle feathers (default)
+        EdgeDrag = 1,     ///< a plain drag on the edge feathers too
+        EdgeCtrlDrag = 2, ///< Ctrl + drag on the edge feathers too
     };
 
     /// The helper of `canvas`, created (and added as a decoration) on first use.
@@ -68,7 +79,8 @@ public:
     /// While the tool moves the selection the handle stays fully visible.
     void setMoving(bool moving);
 
-    bool beginFeather(const QPointF &imagePos);
+    /// `fromHandle`: dragged from the feather handle (right = softer) instead of the edge.
+    bool beginFeather(const QPointF &imagePos, bool fromHandle = false);
     void continueFeather(const QPointF &imagePos);
     void endFeather();
     void cancelFeather();
@@ -76,11 +88,9 @@ public:
 
     static QCursor featherCursor();
 
-    /// Preference (Preferences > General > Tools): feather only with Ctrl held
-    /// on the edge. Off = a plain drag on the edge feathers. Config key
-    /// gigaSelectionFeatherCtrl.
-    static bool featherNeedsCtrl();
-    static void setFeatherNeedsCtrl(bool value);
+    /// Preference (Preferences > General > Tools), config key gigaSelectionFeatherEdge.
+    static EdgeMode edgeMode();
+    static void setEdgeMode(EdgeMode mode);
 
     /// How far from the marching ants (screen pixels, each side) still counts as the edge.
     static qreal minimumEdgeTolerance();
@@ -89,6 +99,7 @@ public:
     int featherRadius() const;
     qreal handleOpacity() const;
     QPointF handleCenterInWidget() const;
+    QPointF featherHandleCenterInWidget() const;
 
 protected:
     void drawDecoration(QPainter &gc, const QRectF &updateArea, const KisCoordinatesConverter *converter,

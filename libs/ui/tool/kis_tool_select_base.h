@@ -434,8 +434,9 @@ public:
                 return;
             }
         }
-        if (hit == GigaSelectionEdge::HitEdge && beginFeatherInteraction()) {
-            if (edge->beginFeather(pos)) {
+        if ((hit == GigaSelectionEdge::HitEdge || hit == GigaSelectionEdge::HitFeatherHandle)
+            && beginFeatherInteraction()) {
+            if (edge->beginFeather(pos, hit == GigaSelectionEdge::HitFeatherHandle)) {
                 return;
             }
             // The image is busy (e.g. the last feather is still running): ignore the press.
@@ -584,6 +585,11 @@ public:
         }
         if (hit == GigaSelectionEdge::HitEdge) {
             this->useCursor(GigaSelectionEdge::featherCursor());
+            return true;
+        }
+        if (hit == GigaSelectionEdge::HitFeatherHandle) {
+            // Left/right drag: sharper/softer.
+            this->useCursor(QCursor(Qt::SizeHorCursor));
             return true;
         }
         this->resetCursorStyle();
