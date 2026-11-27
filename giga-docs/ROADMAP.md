@@ -4,16 +4,19 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-11-27 (next-up list: lasso stabilizer, Shift+drag size speed)
+Last updated: 2026-11-27 (lasso stabilizer built, waiting for hand test; next: Shift+drag size speed)
 
 ## Resume here
 - **Next up (user, 2026-11-27), in this order:**
-  1. **Stabilizer for the lasso selection tool** (`feature/lasso-stabilizer`): the same smoothing modes as the
-     brush (incl. Smooth Curve) while drawing a freehand lasso. Propose approach + files first.
+  1. ~~Stabilizer for the lasso~~ built 2026-11-27 (`feature/lasso-stabilizer`, in giga-test), waiting for the
+     hand test (see below).
   2. **Faster Shift+drag brush resizing** (`feature/brush-resize-speed`): user finds Shift+drag size changes too
      slow. Add a preference (slider, e.g. Preferences > General > Tools "Brush resize speed") that scales how much
      the size changes per pixel dragged; default = Krita's current speed. Propose approach + files first.
-- **Waiting for the user's hand test (in giga-test):** `feature/selection-edge-feather` (feather handle left of
+- **Waiting for the user's hand test (in giga-test):** `feature/lasso-stabilizer` (Freehand Selection and Lasso Fill
+  Tool Options > Stabilizer: None/Basic/Weighted/Stabilizer/Smooth Curve, shared by both tools, separate from the
+  brush; check: slow curves, fast flicks, resting mid-lasso, Ctrl+click points, lag line, zoomed in/out; self-test
+  `lassostab`, unit test `GigaLassoSmootherTest`), `feature/selection-edge-feather` (feather handle left of
   the move handle near the selection's bottom-right corner, right = softer; works on vector selections; antialiased
   handles; edge dragging optional in Preferences > General > Tools "Feather a selection"; self-test
   `selectfeather`), `feature/eraser-mode-choice` (E erases with the selected brush by default; self-test `eraser`),
@@ -32,7 +35,7 @@ Last updated: 2026-11-27 (next-up list: lasso stabilizer, Shift+drag size speed)
   feature branch: `git switch giga-test && git merge --no-ff <branch>` → `ninja install`, so the user always tests
   everything at once. After a feature merges into `giga-main`: merge `giga-main` into `giga-test`. If `giga-test`
   gets messy, recreate it: `git branch -D giga-test`, start from `giga-main`, re-merge the pending branches.
-  Pending in `giga-test` now: `feature/blob-brush` (Blob *Brush*, waiting for hand test) and `feature/giga-tool-icons`
+  Pending in `giga-test` now: `feature/lasso-stabilizer`, `feature/blob-brush` (Blob *Brush*, waiting for hand test) and `feature/giga-tool-icons`
   (batch 2, unreviewed, extreme low priority). The old Blob *layer* is kept only as branch `archive/blob-layer`.
   To avoid full rebuilds, merges into `giga-test` can be recorded without touching files (see NOTES.md "giga-test without rebuilds").
 - Edit ROADMAP/NOTES on `giga-main` in a side worktree (`git worktree add <scratch> giga-main`) to avoid branch
@@ -216,6 +219,9 @@ Last updated: 2026-11-27 (next-up list: lasso stabilizer, Shift+drag size speed)
   whole selection; builds on `feature/refboard-multi-select`).
 
 ## Decisions log
+- 2026-11-27: Lasso stabilizer settings are shared by Freehand Selection and Lasso Fill and separate from the brush's
+  (user). Enclose and Fill's own Lasso method is left unsmoothed. Default mode None. No animated tail on release
+  (the lasso closes right away), Pixel mode not offered.
 - 2026-11-21: Blob = a brush option, not a layer type (user: "remove this blob layer thing and just make a blob
   brush"). Reshapes only the new stroke on pen lift (old paint never changes), inside the stroke's undo step, through
   Krita's normal indirect merge. Replaces the 2026-11-19 decision below.
