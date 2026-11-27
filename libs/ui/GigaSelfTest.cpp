@@ -4,6 +4,11 @@
  *  SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "GigaSelfTest.h"
+#include "tool/GigaSelectionEdge.h"
+#include "tool/kis_selection_tool_helper.h"
+#include <kis_pixel_selection.h>
+#include <kis_selection.h>
+#include <QThread>
 #include <kis_paint_layer.h>
 #include "kis_tool_utils.h"
 #include "GigaBrushPopup.h"
@@ -4007,6 +4012,188 @@ void testRightClickMenus(KisMainWindow *w)
     report(hasFill, "selection-menu-fill", menuNames(selMenu).join(QStringLiteral(" | ")));
 }
 
+/// Selection edge (feature/selection-edge-feather): dragging the marching ants
+/// with a selection tool feathers the selection on release (one undo step),
+/// dragging again starts from the hard edge (pull back to 0 = hard again),
+/// the move handle fades in near the bottom-right corner and moves the
+/// selection; the edge no longer moves it.
+void testSelectionEdge(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    KisCanvas2 *canvas = view ? view->canvasBase() : nullptr;
+    if (!doc || !canvas) { report(false, "setup", QStringLiteral("no document/canvas")); return; }
+    KisImageSP image = doc->image();
+    w->setActiveView(view);
+    view->viewManager()->setCurrentView(view);
+    pump(10);
+    KisNodeSP layer = image->root()->lastChild();
+    view->viewManager()->nodeManager()->slotNonUiActivatedNode(layer);
+    pump(5);
+
+    // A 600x400 rectangle selection.
+    const QRect rect(500, 400, 600, 400);
+    {
+        KisPixelSelectionSP ps = new KisPixelSelection();
+        ps->select(rect);
+        KisSelectionToolHelper helper(canvas, kundo2_noi18n("test select"));
+        helper.selectPixelSelection(ps, SELECTION_REPLACE);
+    }
+    image->waitForDone();
+    pump(30);
+    KisSelectionSP sel = view->viewManager()->selection();
+    if (!sel) { report(false, "setup", QStringLiteral("no selection")); return; }
+    for (int i = 0; i < 50 && !sel->outlineCacheValid(); ++i) { QThread::msleep(20); pump(2); }
+    report(sel->outlineCacheValid(), "selectedge-outline", QString());
+
+    KoToolManager::instance()->switchToolRequested(QStringLiteral("KisToolSelectRectangular"));
+    pump(20);
+    KoToolBase *tool = KoToolManager::instance()->toolById(canvas, QStringLiteral("KisToolSelectRectangular"));
+    if (!tool) { report(false, "setup", QStringLiteral("no rectangle selection tool")); return; }
+    tool->optionWidgets();
+    pump(5);
+    KisTool *kt = static_cast<KisTool *>(tool);
+    GigaSelectionEdge *edge = GigaSelectionEdge::forCanvas(canvas);
+    report(edge != nullptr, "selectedge-helper", QString());
+    if (!edge) return;
+
+    const KisCoordinatesConverter *conv = canvas->coordinatesConverter();
+    QWidget *cw = canvas->canvasWidget();
+    auto send = [&](int phase, const QPointF &widgetPos) {
+        const QEvent::Type type = phase == 0 ? QEvent::MouseButtonPress : phase == 3 ? QEvent::MouseMove
+                                : phase == 1 ? QEvent::MouseMove : QEvent::MouseButtonRelease;
+        const Qt::MouseButtons buttons = (phase == 0 || phase == 1) ? Qt::LeftButton : Qt::NoButton;
+        QMouseEvent e(type, widgetPos, cw->mapToGlobal(widgetPos), phase == 3 ? Qt::NoButton : Qt::LeftButton, buttons,
+                      Qt::NoModifier);
+        QSpontaneKeyEvent::setSpontaneous(&e);
+        KoPointerEvent ev(&e, conv->widgetToDocument(widgetPos));
+        if (phase == 0) kt->beginPrimaryAction(&ev);
+        else if (phase == 1) kt->continuePrimaryAction(&ev);
+        else if (phase == 2) kt->endPrimaryAction(&ev);
+        else kt->mouseMoveEvent(&ev);
+    };
+    auto value = [&](int x, int y) {
+        quint8 v = 0;
+        view->viewManager()->selection()->pixelSelection()->readBytes(&v, x, y, 1, 1);
+        return int(v);
+    };
+    // After a change Krita recomputes the marching ants in the background;
+    // the edge can only be grabbed once they are there.
+    auto waitOutline = [&]() {
+        for (int i = 0; i < 100; ++i) {
+            KisSelectionSP s = view->viewManager()->selection();
+            if (s && s->outlineCacheValid()) return true;
+            QThread::msleep(20);
+            pump(2);
+        }
+        return false;
+    };
+    const qreal zoom = conv->effectiveZoom();
+    const QPointF edgeImage(rect.right() + 1, rect.center().y());
+    const QPointF edgeWidget = conv->imageToWidget(edgeImage);
+    info(QStringLiteral("zoom %1, edge at %2,%3 on screen").arg(zoom).arg(edgeWidget.x()).arg(edgeWidget.y()));
+
+    report(edge->hitTest(edgeImage, Qt::NoModifier, 7) == GigaSelectionEdge::HitEdge, "selectedge-hit-edge", QString());
+    report(edge->hitTest(QPointF(rect.center()), Qt::NoModifier, 7) == GigaSelectionEdge::HitNone, "selectedge-inside-none",
+           QString());
+    report(edge->hitTest(edgeImage, Qt::ShiftModifier, 7) == GigaSelectionEdge::HitNone, "selectedge-shift-none", QString());
+
+    // 1. Pull 60 screen pixels outward.
+    const int undoBefore = doc->undoStack()->index();
+    send(3, edgeWidget);
+    send(0, edgeWidget);
+    report(edge->isFeathering(), "selectedge-feather-starts", QString());
+    for (int i = 1; i <= 6; ++i) { send(1, edgeWidget + QPointF(10 * i, 0)); pump(1); }
+    const int r1 = edge->featherRadius();
+    const int want = qRound(60 / zoom);
+    report(qAbs(r1 - want) <= 2, "selectedge-radius-from-distance", QStringLiteral("radius %1, want ~%2").arg(r1).arg(want));
+    report(value(rect.right() + r1 / 2, rect.center().y()) == 0, "selectedge-preview-only",
+           QStringLiteral("selection unchanged while dragging"));
+    send(2, edgeWidget + QPointF(60, 0));
+    image->waitForDone();
+    pump(10);
+    const int outside = value(rect.right() + qMax(2, r1 / 3), rect.center().y());
+    const int inside = value(rect.right() - qMax(2, r1 / 3), rect.center().y());
+    report(outside > 5 && outside < 250 && inside > outside, "selectedge-feathered",
+           QStringLiteral("outside %1, inside %2").arg(outside).arg(inside));
+    report(value(rect.center().x(), rect.center().y()) > 250, "selectedge-not-moved", QString());
+    report(doc->undoStack()->index() == undoBefore + 1 && doc->undoStack()->undoText() == QLatin1String("Feather Selection"),
+           "selectedge-one-undo", doc->undoStack()->undoText());
+
+    // 2. Drag again: starts at the same radius; pulling back by it = hard edge.
+    waitOutline();
+    // The ants now run around everything that is a little selected: at the
+    // outer end of the fade. That is where the edge is grabbed again.
+    const QPointF softEdgeImage(view->viewManager()->selection()->outlineCache().boundingRect().right(), rect.center().y());
+    const QPointF softEdge = conv->imageToWidget(softEdgeImage);
+    info(QStringLiteral("soft edge at image x %1 (hard edge %2)").arg(softEdgeImage.x()).arg(rect.right() + 1));
+    report(edge->hitTest(softEdgeImage, Qt::NoModifier, 7) == GigaSelectionEdge::HitEdge, "selectedge-hit-soft-edge", QString());
+    send(0, softEdge);
+    report(edge->isFeathering() && edge->featherRadius() == r1, "selectedge-second-starts-at-radius",
+           QStringLiteral("radius %1, first %2").arg(edge->featherRadius()).arg(r1));
+    for (int i = 1; i <= 8; ++i) { send(1, softEdge - QPointF(10 * i, 0)); pump(1); }
+    report(edge->featherRadius() == 0, "selectedge-pull-back-zero", QString::number(edge->featherRadius()));
+    send(2, softEdge - QPointF(80, 0));
+    image->waitForDone();
+    pump(10);
+    report(value(rect.right() + 3, rect.center().y()) == 0 && value(rect.right() - 3, rect.center().y()) == 255,
+           "selectedge-hard-again",
+           QStringLiteral("outside %1, inside %2").arg(value(rect.right() + 3, rect.center().y())).arg(value(rect.right() - 3, rect.center().y())));
+
+    // 3. Undo goes back to the feathered edge.
+    doc->undoStack()->undo();
+    image->waitForDone();
+    pump(10);
+    report(value(rect.right() + qMax(2, r1 / 3), rect.center().y()) == outside, "selectedge-undo",
+           QString::number(value(rect.right() + qMax(2, r1 / 3), rect.center().y())));
+
+    // 4. Esc cancels a drag.
+    waitOutline();
+    send(0, softEdge);
+    report(edge->isFeathering(), "selectedge-esc-drag-starts", QString());
+    send(1, softEdge + QPointF(40, 0));
+    {
+        QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        kt->keyPressEvent(&esc);
+    }
+    send(2, softEdge + QPointF(40, 0));
+    image->waitForDone();
+    pump(10);
+    report(!edge->isFeathering() && value(rect.right() + qMax(2, r1 / 3), rect.center().y()) == outside, "selectedge-esc-cancels",
+           QString());
+
+    // 5. The move handle fades in near the bottom-right corner, and moves the selection.
+    waitOutline();
+    sel = view->viewManager()->selection();
+    const QPointF handle = edge->handleCenterInWidget();
+    const QPointF corner = conv->imageToWidget(QPointF(sel->outlineCache().boundingRect().bottomRight()));
+    report(!handle.isNull() && handle.x() > corner.x() && handle.y() > corner.y(), "selectedge-handle-bottom-right",
+           QStringLiteral("handle %1,%2 corner %3,%4").arg(handle.x()).arg(handle.y()).arg(corner.x()).arg(corner.y()));
+    send(3, handle + QPointF(200, 200));
+    for (int i = 0; i < 30; ++i) { QThread::msleep(10); pump(1); }
+    report(edge->handleOpacity() < 0.05, "selectedge-handle-hidden-far", QString::number(edge->handleOpacity()));
+    send(3, handle + QPointF(30, 0));
+    for (int i = 0; i < 30; ++i) { QThread::msleep(10); pump(1); }
+    report(edge->handleOpacity() > 0.95, "selectedge-handle-reveals-near", QString::number(edge->handleOpacity()));
+    report(edge->hitTest(conv->widgetToImage(handle), Qt::NoModifier, 7) == GigaSelectionEdge::HitHandle, "selectedge-hit-handle",
+           QString());
+    // The handle starts Krita's own move stroke on the selection mask (the one
+    // the edge used to start). In a headless run that stroke records its undo
+    // step but leaves the mask where it is (Krita's own MoveStrokeStrategy on
+    // the mask, called directly, does the same), so only the start is checked
+    // here; that the selection follows the pointer is checked by hand.
+    const int undoBeforeMove = doc->undoStack()->index();
+    send(3, handle);
+    send(0, handle);
+    for (int i = 1; i <= 5; ++i) { send(1, handle + QPointF(-10 * i, -10 * i)); pump(1); }
+    report(!edge->isFeathering(), "selectedge-handle-no-feather", QString());
+    send(2, handle + QPointF(-50, -50));
+    image->waitForDone();
+    pump(10);
+    report(doc->undoStack()->index() == undoBeforeMove + 1 && doc->undoStack()->undoText() == QLatin1String("Move"),
+           "selectedge-handle-starts-move", doc->undoStack()->undoText());
+}
+
 bool runNamed(const QString &name, KisMainWindow *w)
 {
     const QList<QPair<QString, std::function<void(KisMainWindow *)>>> tests = {
@@ -4038,6 +4225,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("rightclick"), testRightClickMenus},
         {QStringLiteral("memtrim"), testMemoryTrim},
         {QStringLiteral("harmony"), testHarmonyWheel},
+        {QStringLiteral("selectfeather"), testSelectionEdge},
     };
     bool found = false;
     for (const auto &test : tests) {
