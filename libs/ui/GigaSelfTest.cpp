@@ -4035,7 +4035,8 @@ void testEraserToggle(KisMainWindow *w)
         if (p && p->valid()) presets << p;
     }
     if (presets.size() < 3) { report(false, "setup", QStringLiteral("fewer than 3 presets")); return; }
-    auto pick = [&](int i) { provider->setPaintOpPreset(presets[i]); pump(10); };
+    KisPaintopBox *box = view->viewManager()->paintOpBox();
+    auto pick = [&](int i) { box->resourceSelected(presets[i]); pump(10); };
     auto current = [&]() { return provider->currentPreset() ? provider->currentPreset()->name() : QString(); };
     auto toggle = [&](bool on) { if (erase->isChecked() != on) erase->trigger(); pump(10); };
 
