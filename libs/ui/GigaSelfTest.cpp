@@ -6,6 +6,7 @@
 #include "GigaSelfTest.h"
 #include "widgets/GigaPresetStrokeThumbnails.h"
 #include "kis_categorized_list_model.h"
+#include <kis_categorized_list_view.h>
 #include <QLineEdit>
 #include <QDir>
 #include <kis_paint_layer.h>
