@@ -43,6 +43,10 @@ public:
     enum Phase { Press, Move, Release };
     /// Called by the pad for every real stroke event (not for replayed ones).
     void record(Phase phase, KoPointerEvent *event);
+    /// The pad is about to be filled or cleared: end a running replay now
+    /// (its stroke must finish, or the fill's lock waits forever), and
+    /// replay later on top of the new background.
+    void padChanging();
 
     bool isEnabled() const;
     void setEnabled(bool on);

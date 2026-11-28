@@ -143,7 +143,7 @@ void GigaScratchReplay::record(Phase phase, KoPointerEvent *event)
 void GigaScratchReplay::scheduleReplay()
 {
     if (!isEnabled() || m_events.size() < 2 || m_recording) return;
-    m_debounce.start();
+    m_debounce.start(150);
 }
 
 void GigaScratchReplay::replayNow()
@@ -153,8 +153,12 @@ void GigaScratchReplay::replayNow()
     if (m_replaying) stopReplay();
     if (m_pad->m_helper->isRunning()) return; // the user is drawing
 
-    // back to the pad before the stroke
-    m_pad->gigaRestoreDevice(m_before);
+    // back to the pad before the stroke; if the stopped replay is still
+    // finishing on the pad's threads, try again shortly (never block the GUI)
+    if (!m_pad->gigaTryRestoreDevice(m_before)) {
+        m_debounce.start(40);
+        return;
+    }
 
     m_replaying = true;
     m_next = 0;
@@ -195,6 +199,17 @@ void GigaScratchReplay::send(const Sample &s)
         KoPointerEvent kev(&ev, s.point);
         if (press) m_pad->beginStroke(&kev); else if (release) m_pad->endStroke(&kev); else m_pad->doStroke(&kev);
     }
+}
+
+void GigaScratchReplay::padChanging()
+{
+    m_debounce.stop();
+    stopReplay();
+    // once the fill is done, its result is the background the next replay paints on
+    QTimer::singleShot(0, this, [this]() {
+        if (m_replaying || m_recording || m_events.isEmpty()) return;
+        m_before = new KisPaintDevice(*m_pad->m_paintLayer->paintDevice());
+    });
 }
 
 void GigaScratchReplay::stopReplay()

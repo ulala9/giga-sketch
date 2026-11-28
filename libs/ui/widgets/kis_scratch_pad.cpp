@@ -911,6 +911,7 @@ void KisScratchPad::paintCustomImage(const QImage& loadedImage)
     device->convertFromQImage(scaledImage, 0);
 
     {
+        gigaStopReplay(); // Giga Sketch: a running replay would keep this lock waiting forever
         KisUpdateSchedulerLockWithFeedback l(m_updateScheduler);
         KisPainter painter(paintDevice);
         painter.beginTransaction();
@@ -939,6 +940,7 @@ void KisScratchPad::loadScratchpadImage(QImage image)
     device->convertFromQImage(image, 0);
 
     {
+        gigaStopReplay(); // Giga Sketch: a running replay would keep this lock waiting forever
         KisUpdateSchedulerLockWithFeedback l(m_updateScheduler);
         KisPainter painter(paintDevice);
         painter.beginTransaction();
@@ -974,6 +976,7 @@ void KisScratchPad::paintPresetImage()
     device->convertFromQImage(scaledImage, 0);
 
     {
+        gigaStopReplay(); // Giga Sketch: a running replay would keep this lock waiting forever
         KisUpdateSchedulerLockWithFeedback l(m_updateScheduler);
         KisPainter painter(paintDevice);
         painter.beginTransaction();
@@ -999,6 +1002,7 @@ void KisScratchPad::fillDefault()
     KisPaintDeviceSP paintDevice = m_paintLayer->paintDevice();
 
     {
+        gigaStopReplay(); // Giga Sketch: a running replay would keep this lock waiting forever
         KisUpdateSchedulerLockWithFeedback l(m_updateScheduler);
 
         KisTransaction t(paintDevice);
@@ -1016,19 +1020,28 @@ KisPaintDeviceSP KisScratchPad::gigaPaintDeviceForTests() const
     return m_paintLayer ? m_paintLayer->paintDevice() : KisPaintDeviceSP();
 }
 
-void KisScratchPad::gigaRestoreDevice(KisPaintDeviceSP before)
+void KisScratchPad::gigaStopReplay()
 {
-    if (!m_paintLayer || !before) return;
+    if (m_gigaReplay) m_gigaReplay->padChanging();
+}
+
+bool KisScratchPad::gigaTryRestoreDevice(KisPaintDeviceSP before)
+{
+    if (!m_paintLayer || !before) return true;
+    // Not KisUpdateSchedulerLockWithFeedback: that one waits (with the
+    // "Waiting for the action to complete" dialog) for a stroke that is still
+    // painting, and the dialog's event loop let the next brush change start
+    // another replay inside the wait -> both waited forever.
+    if (!m_updateScheduler->tryBarrierLock()) return false;
     KisPaintDeviceSP dev = m_paintLayer->paintDevice();
-    {
-        KisUpdateSchedulerLockWithFeedback l(m_updateScheduler);
-        const QRect rc = dev->extent() | before->extent();
-        dev->setDefaultPixel(before->defaultPixel());
-        dev->clear();
-        KisPainter::copyAreaOptimized(before->extent().topLeft(), before, dev, before->extent());
-        m_paintLayer->setDirty(rc);
-    }
+    const QRect rc = dev->extent() | before->extent();
+    dev->setDefaultPixel(before->defaultPixel());
+    dev->clear();
+    KisPainter::copyAreaOptimized(before->extent().topLeft(), before, dev, before->extent());
+    m_updateScheduler->unlock();
+    m_paintLayer->setDirty(rc);
     update();
+    return true;
 }
 
 void KisScratchPad::fillTransparent()
@@ -1041,6 +1054,7 @@ void KisScratchPad::fillTransparent()
     transparentColor.setOpacity(0.0);
 
     {
+        gigaStopReplay(); // Giga Sketch: a running replay would keep this lock waiting forever
         KisUpdateSchedulerLockWithFeedback l(m_updateScheduler);
 
         KisTransaction t(paintDevice);
@@ -1073,6 +1087,7 @@ void KisScratchPad::fillGradient(const QPoint &gradientVectorStart,
 
 
     {
+        gigaStopReplay(); // Giga Sketch: a running replay would keep this lock waiting forever
         KisUpdateSchedulerLockWithFeedback l(m_updateScheduler);
         KisTransaction t(paintDevice);
 
@@ -1131,6 +1146,7 @@ void KisScratchPad::fillPattern(QTransform transform)
 
     QRect patternRect = widgetToDocument().mapRect(rect());
     {
+        gigaStopReplay(); // Giga Sketch: a running replay would keep this lock waiting forever
         KisUpdateSchedulerLockWithFeedback l(m_updateScheduler);
 
         KisTransaction t(paintDevice);
@@ -1156,6 +1172,7 @@ void KisScratchPad::fillBackground()
     KisPaintDeviceSP paintDevice = m_paintLayer->paintDevice();
 
     {
+        gigaStopReplay(); // Giga Sketch: a running replay would keep this lock waiting forever
         KisUpdateSchedulerLockWithFeedback l(m_updateScheduler);
         KisTransaction t(paintDevice);
         paintDevice->setDefaultPixel(m_resourceProvider->bgColor());
@@ -1173,6 +1190,7 @@ void KisScratchPad::fillForeground()
     KisPaintDeviceSP paintDevice = m_paintLayer->paintDevice();
 
     {
+        gigaStopReplay(); // Giga Sketch: a running replay would keep this lock waiting forever
         KisUpdateSchedulerLockWithFeedback l(m_updateScheduler);
         KisTransaction t(paintDevice);
         paintDevice->setDefaultPixel(m_resourceProvider->fgColor());
@@ -1199,6 +1217,7 @@ void KisScratchPad::fillDocument(bool fullContent)
     }
 
     {
+        gigaStopReplay(); // Giga Sketch: a running replay would keep this lock waiting forever
         KisUpdateSchedulerLockWithFeedback l(m_updateScheduler);
         KisPainter painter(paintDevice);
         painter.beginTransaction();
@@ -1231,6 +1250,7 @@ void KisScratchPad::fillLayer(bool fullContent)
     }
 
     {
+        gigaStopReplay(); // Giga Sketch: a running replay would keep this lock waiting forever
         KisUpdateSchedulerLockWithFeedback l(m_updateScheduler);
         KisPainter painter(paintDevice);
         painter.beginTransaction();

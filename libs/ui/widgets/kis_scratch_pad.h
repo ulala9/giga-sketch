@@ -299,8 +299,11 @@ private:
 
     QScopedPointer<KisToolFreehandHelper> m_helper;
     class GigaScratchReplay *m_gigaReplay {nullptr}; // Giga Sketch
-    /// Giga Sketch: put the pad back to @p before (for the stroke replay)
-    void gigaRestoreDevice(KisPaintDeviceSP before);
+    /// Giga Sketch: put the pad back to @p before (for the stroke replay).
+    /// Never waits: returns false if the pad is still painting (try again later).
+    bool gigaTryRestoreDevice(KisPaintDeviceSP before);
+    /// Giga Sketch: the pad is about to be filled/cleared: end a running replay first
+    void gigaStopReplay();
     KisPaintingInformationBuilder *m_infoBuilder;
 
     QTransform m_scaleTransform;

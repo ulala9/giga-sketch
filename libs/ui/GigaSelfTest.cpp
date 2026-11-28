@@ -4280,11 +4280,40 @@ void testScratchReplay(KisMainWindow *w)
     report(thick >= 10 && thin >= 2 && thin * 2 <= thick, "testpad-replays-with-new-size",
            QStringLiteral("before %1, after %2").arg(thick).arg(thin));
 
+    // regression (user report 2026-11-28: "Waiting for the action to complete" hung): brush
+    // changes while a replay runs, and clearing the pad mid-replay, never block or hang
+    {
+        QElapsedTimer total;
+        total.start();
+        qint64 longest = 0;
+        for (int i = 0; i < 12; i++) {
+            cur->settings()->setPaintOpSize(i % 2 ? 20 : 8);
+            QElapsedTimer one;
+            one.start();
+            wait(i == 6 ? 0 : 160); // lets replays start, then interrupts them
+            if (i == 6) { replay->replayNow(); pad->fillDefault(); }
+            longest = qMax(longest, one.elapsed());
+        }
+        QElapsedTimer settle;
+        settle.start();
+        while ((replay->isReplaying() || !doc) && settle.elapsed() < 5000) wait(20);
+        bool dialog = false;
+        for (QWidget *tl : QApplication::topLevelWidgets()) {
+            if (tl->isVisible() && tl->metaObject()->className() == QByteArray("KisAsyncActionFeedback")) dialog = true;
+        }
+        report(!replay->isReplaying() && longest < 1500 && !dialog, "testpad-no-hang-on-quick-changes",
+               QStringLiteral("longest step %1 ms, settled after %2 ms, total %3 ms").arg(longest).arg(settle.elapsed()).arg(total.elapsed()));
+        wait(600);
+        while (replay->isReplaying()) wait(20);
+    }
+
     // replay off: a change leaves the pad alone
+    const int beforeOff = thickness();
     replay->setEnabled(false);
-    cur->settings()->setPaintOpSize(16);
+    cur->settings()->setPaintOpSize(beforeOff > 12 ? 6 : 24);
     wait(900);
-    report(!replay->isReplaying() && thickness() == thin, "testpad-off", QString::number(thickness()));
+    report(!replay->isReplaying() && thickness() == beforeOff, "testpad-off",
+           QStringLiteral("%1 (was %2)").arg(thickness()).arg(beforeOff));
     replay->setEnabled(true);
     editorWindow->hide();
 }
