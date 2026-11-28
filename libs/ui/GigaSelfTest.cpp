@@ -4,6 +4,7 @@
  *  SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "GigaSelfTest.h"
+#include "GigaBrushEditorDock.h"
 #include <kis_paint_layer.h>
 #include "kis_tool_utils.h"
 #include "GigaBrushPopup.h"
@@ -4198,6 +4199,63 @@ void testQuickBar(KisMainWindow *w)
     bar->setSectionVisible(GigaQuickBar::Brushes, true);
 }
 
+
+
+// Giga Sketch: the brush editor as a panel (GigaBrushEditorDock).
+void testBrushEditorPanel(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    if (!doc || !view) { report(false, "setup", QStringLiteral("no document")); return; }
+    KisViewManager *vm = view->viewManager();
+    w->setActiveView(view);
+    vm->setCurrentView(view);
+    pump(10);
+    auto wait = [](int ms) { QElapsedTimer t; t.start(); while (t.elapsed() < ms) { pump(1); QThread::msleep(5); } };
+
+    GigaBrushEditorDock *dock = w->findChild<GigaBrushEditorDock *>();
+    QWidget *editor = nullptr;
+    for (QWidget *wd : QApplication::allWidgets()) {
+        if (wd->objectName() == QLatin1String("KisPaintOpPresetsEditor")) editor = wd;
+    }
+    report(dock && editor, "brusheditorpanel-exists", QString());
+    if (!dock || !editor) return;
+    report(dock->isHidden() && !dock->hostsEditor(), "brusheditorpanel-hidden-by-default", QString());
+    KisPaintopBox *box = vm->paintOpBox();
+
+    // open the panel: the editor moves in
+    dock->show();
+    wait(100);
+    report(dock->hostsEditor() && editor->window() == w && editor->isVisible(), "brusheditorpanel-hosts-editor",
+           QStringLiteral("window %1").arg(editor->window()->metaObject()->className()));
+
+    // the toolbar button / shortcut brings the panel forward, no empty popup
+    QMetaObject::invokeMethod(box, "togglePresetEditor", Qt::DirectConnection);
+    wait(50);
+    bool emptyPopup = false;
+    for (QWidget *tl : QApplication::topLevelWidgets()) {
+        if (tl->isVisible() && tl->inherits("KisPopupButtonFrame")) emptyPopup = true;
+    }
+    report(!emptyPopup && dock->isVisible() && editor->isVisible(), "brusheditorpanel-button-raises-panel", QString());
+
+    // floating keeps it inside
+    dock->setFloating(true);
+    wait(100);
+    report(dock->hostsEditor() && editor->isVisible(), "brusheditorpanel-floating", QString());
+    dock->setFloating(false);
+    wait(50);
+
+    // close the panel: back to the popup
+    dock->close();
+    wait(100);
+    report(!dock->hostsEditor() && editor->window() != w, "brusheditorpanel-closed-back-to-popup",
+           QStringLiteral("window %1").arg(editor->window()->metaObject()->className()));
+    QMetaObject::invokeMethod(box, "togglePresetEditor", Qt::DirectConnection);
+    wait(100);
+    report(editor->isVisible(), "brusheditorpanel-popup-works-again", QString());
+    QMetaObject::invokeMethod(box, "togglePresetEditor", Qt::DirectConnection);
+    wait(50);
+}
 bool runNamed(const QString &name, KisMainWindow *w)
 {
     const QList<QPair<QString, std::function<void(KisMainWindow *)>>> tests = {
@@ -4220,6 +4278,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("lassofill"), testLassoFill},
         {QStringLiteral("menuletter"), testMenuLetter},
         {QStringLiteral("cursorlook"), testCursorLook},
+        {QStringLiteral("brusheditorpanel"), testBrushEditorPanel},
         {QStringLiteral("laststroke"), testLastStroke},
         {QStringLiteral("blendertransform"), testBlenderTransform},
         {QStringLiteral("strokepoints"), testStrokePoints},

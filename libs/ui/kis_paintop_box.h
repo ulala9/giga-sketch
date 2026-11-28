@@ -12,6 +12,7 @@
 
 #include <QMap>
 #include <QWidget>
+#include <QPointer>
 #include <QList>
 
 #include <KoResource.h>
@@ -104,6 +105,13 @@ public:
     void newOptionWidgets(const QList<QPointer<QWidget> > & optionWidgetList);
 
     KisFavoriteResourceManager *favoriteResourcesManager() { return m_favoriteResourceManager; }
+
+public:
+    /// Giga Sketch: show the brush editor inside @p host (the Brush Editor
+    /// panel) instead of the toolbar popup; nullptr = back to the popup.
+    void gigaSetEditorHost(QWidget *host);
+    QWidget *gigaEditorHost() const { return m_gigaEditorHost; }
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 public Q_SLOTS:
 
@@ -210,6 +218,7 @@ private:
     QToolButton*                        m_wrapAroundButton {0};
     KisToolOptionsPopup*                m_toolOptionsPopup {0};
     KisPaintOpPresetsEditor*            m_presetsEditor {0};
+    QPointer<QWidget>                   m_gigaEditorHost; // Giga Sketch: the Brush Editor panel, if open
     KisPaintOpPresetsChooserPopup*      m_presetsChooserPopup {0};
     KisViewManager*                     m_viewManager {0};
     KisPopupButton*                     m_workspaceWidget {0};
