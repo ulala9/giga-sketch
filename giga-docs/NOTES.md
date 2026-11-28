@@ -1019,6 +1019,11 @@ Judge text work by "no new failures": `ctest -R "[Tt]ext|[Ff]ont|[Ss]vg"`.
   (shares free space with the spacer; a leading stretch keeps contents right-aligned); the palette strip asks for 12
   cells in sizeHint, minimum 3, maximum = all swatches; recent colors 8 → min 4. A sizeHint of all 120 swatches
   pushed the whole bar into » at first.
+  Later (same day): cells 22 px, 10 recent colors, palette strip `fillWithEmpty` (no maximum width, empty dotted
+  slots after the swatches, click = addCurrentColor), sizeHint 16 cells, leading stretch factor 0 so the palette
+  row takes the room. The bar's sizeHint also sets the toolbar's own width when it shares a row (hint 6 cells →
+  narrower bar), and a smaller hint did not keep the bar out of » at 1700 px. Self-test prints the spacer width
+  (`quickbar-fills-space`: spacer ≈ 0 at 2000 px).
 - Recent brushes: `GigaBrushPopup::recentPresetNames()`, rebuilt one event-loop turn after CurrentPaintOpPreset
   changes (KisPaintopBox records the brush in its own handler). Click → `KisPaintopBox::resourceSelected`.
 - Recent colors: own list from `sigFGColorUsed` (emitted on the first paint after a FG change). The popup palette's

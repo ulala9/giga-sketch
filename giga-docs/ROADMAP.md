@@ -4,7 +4,7 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-11-27 (quick bar built, waiting for hand test)
+Last updated: 2026-11-27 (quick bar merged)
 
 ## Resume here
 - **Next up (user, 2026-11-27), in this order:**
@@ -14,13 +14,8 @@ Last updated: 2026-11-27 (quick bar built, waiting for hand test)
      for the hand test: Edit > Preferences > Preferences... > General > Tools "Brush resize speed" (0.25×–5×,
      default 1× = Krita's speed); applies to brush tools, Enclose and Fill brush subtools, Liquify. Self-test
      `resizespeed`. Proportional (percent per pixel) mode offered, not built.
-  3. **Quick bar** in the empty top-right of the options bar (user, 2026-11-27): built (`feature/quick-swatch-bar`,
-     in giga-test), waiting for the hand test: recent brushes, last 8 painted colors, swatches of a palette picked
-     in the bar (click = foreground, Shift+click = background, + = add current color, right-click = set/rename/
-     remove/undo, ⋯ = whole palette; right-click also hides sections). Check: palette edits show in the Palette
-     panel and survive a restart, narrow windows (bar goes into the toolbar's » menu below ~1700 px), Studio mode
-     (no bar there, by design). Self-test `quickbar`.
-- **Waiting for the user's hand test (in giga-test):** `feature/quick-swatch-bar` (see 3. above), `feature/brush-resize-speed`, `feature/lasso-stabilizer` (Freehand Selection and Lasso Fill
+  3. ~~Quick bar~~ merged 2026-11-27 (`feature/quick-swatch-bar`, user OK'd).
+- **Waiting for the user's hand test (in giga-test):** `feature/brush-resize-speed`, `feature/lasso-stabilizer` (Freehand Selection and Lasso Fill
   Tool Options > Stabilizer: None/Basic/Weighted/Stabilizer/Smooth Curve, shared by both tools, separate from the
   brush; check: slow curves, fast flicks, resting mid-lasso, Ctrl+click points, lag line, zoomed in/out; self-test
   `lassostab`, unit test `GigaLassoSmootherTest`), `feature/selection-edge-feather` (feather handle left of
@@ -31,7 +26,7 @@ Last updated: 2026-11-27 (quick bar built, waiting for hand test)
   popup → Blob on (or presets Blob Clean/Gooey/Textured), strokes near other paint fuse on pen lift. Check: gaps
   below/above Merge distance, colors at joints, opacity < 100%, selection, lag on lift with big brushes. Then merge.
   After that ask what's next (Bubble Guess, Phase 6 extras, Blender bridge extras).
-- Repo state: everything merged and pushed (2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
+- Repo state: everything merged and pushed (2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
   refboard-scale, american-spelling; 2026-11-18: brush-size-rounding; 2026-11-17: background-memory-trim, brush-popup, tool-context-menus, layers-delete-right; 2026-11-16: annotations, blender-layer-transform, plus earlier
   transform-last-stroke, stroke-points(-proportional), refboard-image-search, refboard-delete-key; all hand-tested).
   Text tools are "okish"; don't push more text work.
@@ -42,7 +37,7 @@ Last updated: 2026-11-27 (quick bar built, waiting for hand test)
   feature branch: `git switch giga-test && git merge --no-ff <branch>` → `ninja install`, so the user always tests
   everything at once. After a feature merges into `giga-main`: merge `giga-main` into `giga-test`. If `giga-test`
   gets messy, recreate it: `git branch -D giga-test`, start from `giga-main`, re-merge the pending branches.
-  Pending in `giga-test` now: `feature/quick-swatch-bar`, `feature/brush-resize-speed`, `feature/lasso-stabilizer`, `feature/blob-brush` (Blob *Brush*, waiting for hand test) and `feature/giga-tool-icons`
+  Pending in `giga-test` now: `feature/brush-resize-speed`, `feature/lasso-stabilizer`, `feature/blob-brush` (Blob *Brush*, waiting for hand test) and `feature/giga-tool-icons`
   (batch 2, unreviewed, extreme low priority). The old Blob *layer* is kept only as branch `archive/blob-layer`.
   To avoid full rebuilds, merges into `giga-test` can be recorded without touching files (see NOTES.md "giga-test without rebuilds").
 - Edit ROADMAP/NOTES on `giga-main` in a side worktree (`git worktree add <scratch> giga-main`) to avoid branch
@@ -103,8 +98,9 @@ Last updated: 2026-11-27 (quick bar built, waiting for hand test)
   merged 2026-11-18, user OK'd). Self-test `brushpopup` (brushsize-* checks).
 - [x] Color panel, menus wording, New Document dialog (`feature/ui-color-panel`, `feature/ui-menus-wording`, …)
 - [x] Space-saving mode, panel flyouts (`feature/ui-space-saving`)
-- [ ] Quick bar on the right of the options bar: recent brushes, recent colors, editable palette swatches
-  (`feature/quick-swatch-bar`, built 2026-11-27, **waiting for the user's hand test**). Self-test `quickbar`.
+- [x] Quick bar on the right of the options bar: recent brushes, 10 recent colors, editable palette swatches; the
+  palette row fills the free space with empty "add" slots (`feature/quick-swatch-bar`, merged 2026-11-27, user
+  OK'd). Photoshop/Procreate modes only. Self-test `quickbar`.
 - [x] Interface modes Studio / Photoshop / Procreate, F9 (`feature/interface-modes`, `feature/procreate-*`, `feature/studio-*`)
 - [x] Panels float inside the window: tear-off by tab/title/strip, drag back to dock, per-mode memory (`feature/in-window-panels`)
 - [x] Floating panels stay on top on tab changes; header buttons instead of ≡ menu (`fix/floating-panel-tabs`)
@@ -228,10 +224,12 @@ Last updated: 2026-11-27 (quick bar built, waiting for hand test)
   whole selection; builds on `feature/refboard-multi-select`).
 
 ## Decisions log
+- 2026-11-27: Quick bar fills the free space (user): 22 px swatches, palette row ends in empty dotted slots
+  (click = add current color) instead of new controls (view/layer controls were offered, not built).
 - 2026-11-27: Quick bar palette = its own choice (user picked "a"), not tied to the Palette panel; edits go to the
   shared palette (both update). Only in the Photoshop/Procreate menu layout (gigasketch.xmlgui); Studio keeps
   krita5.xmlgui untouched. Recent colors = last 8 painted with (KisCanvasResourceProvider::sigFGColorUsed), newest
-  first, not saved between sessions. "+" adds without a dialog. Palette edits use the palette's own undo, not Ctrl+Z.
+  first, not saved between sessions (8, then 10 after the user asked to fill the space). "+" adds without a dialog. Palette edits use the palette's own undo, not Ctrl+Z.
 - 2026-11-27: Brush resize speed = a plain multiplier on Krita's linear Shift+drag math (default 1× keeps Krita's
   feel), shared by all brush-like tools incl. Liquify; no proportional mode unless the user asks.
 - 2026-11-27: Lasso stabilizer settings are shared by Freehand Selection and Lasso Fill and separate from the brush's
