@@ -138,6 +138,9 @@ public:
     void pointerRelease(KoPointerEvent *event);
     void pointerMove(KoPointerEvent *event);
     void resetState();
+    /// Giga Sketch self-tests: the pad's pixels
+    KisPaintDeviceSP gigaPaintDeviceForTests() const;
+    QTransform gigaWidgetToDocumentForTests() const { return widgetToDocument(); }
 
 public Q_SLOTS:
     void fillDefault();
@@ -243,6 +246,7 @@ private:
 
 private:
     friend KisScratchPadEventFilter;
+    friend class GigaScratchReplay; // Giga Sketch: repeats the last stroke after brush changes
 
     void resetWheelDelta();
 
@@ -294,6 +298,9 @@ private:
     KisScratchPadEventFilter *m_eventFilter;
 
     QScopedPointer<KisToolFreehandHelper> m_helper;
+    class GigaScratchReplay *m_gigaReplay {nullptr}; // Giga Sketch
+    /// Giga Sketch: put the pad back to @p before (for the stroke replay)
+    void gigaRestoreDevice(KisPaintDeviceSP before);
     KisPaintingInformationBuilder *m_infoBuilder;
 
     QTransform m_scaleTransform;
