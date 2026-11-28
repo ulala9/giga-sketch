@@ -58,6 +58,16 @@
       <isCheckable>true</isCheckable>
       <statusTip></statusTip>
     </Action>
+    <Action name="giga_quick_bar">
+      <icon></icon>
+      <text>Quick Brushes and Colors</text>
+      <whatsThis>Recent brushes, recent colors and the swatches of a palette, on the right of the top bar. Right-click it to edit swatches or hide parts of it.</whatsThis>
+      <toolTip>Recent brushes, recent colors and palette swatches</toolTip>
+      <iconText>Quick Brushes and Colors</iconText>
+      <shortcut></shortcut>
+      <isCheckable>false</isCheckable>
+      <statusTip></statusTip>
+    </Action>
     <Action name="giga_show_popup_palette">
       <icon></icon>
       <text>Show Popup Palette</text>

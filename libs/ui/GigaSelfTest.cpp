@@ -7,6 +7,12 @@
 #include <kis_paint_layer.h>
 #include "kis_tool_utils.h"
 #include "GigaBrushPopup.h"
+#include "GigaQuickBar.h"
+#include "kis_paintop_preset.h"
+#include <KisResourceModel.h>
+#include "kis_canvas_resource_provider.h"
+#include <KoResourceServerProvider.h>
+#include <kundo2stack.h>
 #include "GigaBrushSize.h"
 #include "kis_popup_palette.h"
 #include "kis_paintop_box.h"
@@ -4007,6 +4013,172 @@ void testRightClickMenus(KisMainWindow *w)
     report(hasFill, "selection-menu-fill", menuNames(selMenu).join(QStringLiteral(" | ")));
 }
 
+// Giga Sketch: quick bar on the right of the top bar (recent brushes, recent
+// colors, palette swatches).
+void testQuickBar(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    KisCanvas2 *canvas = view ? view->canvasBase() : nullptr;
+    if (!doc || !canvas) { report(false, "setup", QStringLiteral("no document/canvas")); return; }
+    w->setActiveView(view);
+    KisViewManager *vm = view->viewManager();
+    vm->setCurrentView(view);
+    // The bar is in the Photoshop/Procreate menu layout (Studio keeps Krita's).
+    if (GigaInterfaceModes *modes = w->findChild<GigaInterfaceModes *>()) {
+        modes->setMode(GigaInterfaceModes::Photoshop);
+        pump(20);
+    }
+    KoToolManager::instance()->switchToolRequested(QStringLiteral("KritaShape/KisToolBrush"));
+    pump(20);
+
+    const QSize oldSize = w->size();
+    w->resize(qMax(oldSize.width(), 2000), oldSize.height());
+    pump(10);
+    GigaQuickBar *bar = w->findChild<GigaQuickBar *>(QStringLiteral("GigaQuickBar"));
+    report(bar != nullptr, "quickbar-exists", QString());
+    if (!bar) return;
+    for (int s = 0; s < 3; ++s) bar->setSectionVisible(GigaQuickBar::Section(s), true);
+    pump(5);
+    QToolBar *toolbar = qobject_cast<QToolBar *>(bar->parentWidget());
+    report(bar->isVisible() && toolbar, "quickbar-in-top-bar",
+           toolbar ? toolbar->objectName() : QStringLiteral("parent %1").arg(bar->parentWidget() ? bar->parentWidget()->metaObject()->className() : "none"));
+    if (toolbar) {
+        const QRect g = bar->geometry();
+        info(QStringLiteral("toolbar %1x%2, bar x=%3 w=%4 h=%5 min=%6 hint=%7; visible bar %8 toolbar %9 window %10")
+             .arg(toolbar->width()).arg(toolbar->height()).arg(g.x()).arg(g.width()).arg(g.height())
+             .arg(bar->minimumSizeHint().width()).arg(bar->sizeHint().width())
+             .arg(bar->isVisible()).arg(toolbar->isVisible()).arg(w->isVisible()));
+        report(g.right() > toolbar->width() * 0.6, "quickbar-on-the-right", QString::number(g.right()));
+    }
+
+    KisCanvasResourceProvider *provider = vm->canvasResourceProvider();
+    const KoColorSpace *cs = KoColorSpaceRegistry::instance()->rgb8();
+
+    // Recent brushes.
+    KisPaintOpPresetResourceServer *server = KisResourceServerProvider::instance()->paintOpPresetServer();
+    KisResourceModel presets(ResourceType::PaintOpPresets);
+    QList<KisPaintOpPresetSP> picked;
+    for (int i = 0; i < presets.rowCount() && picked.size() < 3; ++i) {
+        KisPaintOpPresetSP p = presets.resourceForIndex(presets.index(i, 0)).dynamicCast<KisPaintOpPreset>();
+        if (p) picked << p;
+    }
+    for (KisPaintOpPresetSP p : picked) { vm->paintOpBox()->resourceSelected(p); pump(5); }
+    pump(5);
+    QList<QToolButton *> brushes = bar->brushButtons();
+    report(brushes.size() >= qMin(3, int(picked.size())), "quickbar-recent-brushes", QString::number(brushes.size()));
+    if (brushes.size() >= 2 && picked.size() >= 2) {
+        QToolButton *other = nullptr;
+        for (QToolButton *b : brushes) if (b->property("gigaPresetName").toString() == picked[0]->name()) other = b;
+        if (other) other->click();
+        pump(10);
+        report(provider->currentPreset() && provider->currentPreset()->name() == picked[0]->name(), "quickbar-brush-click",
+               provider->currentPreset() ? provider->currentPreset()->name() : QString());
+    }
+    Q_UNUSED(server);
+
+    // Recent colors: a color counts once a stroke starts with it.
+    const QColor qs[3] = {Qt::red, Qt::green, Qt::blue};
+    for (const QColor &q : qs) {
+        provider->setFGColor(KoColor(q, cs));
+        provider->slotPainting();
+    }
+    pump(3);
+    report(bar->recentColorCount() == 3 && bar->recentColor(0).toQColor() == QColor(Qt::blue), "quickbar-recent-colors",
+           QStringLiteral("%1, first %2").arg(bar->recentColorCount()).arg(bar->recentColor(0).toQColor().name()));
+    provider->setFGColor(KoColor(Qt::red, cs));
+    provider->slotPainting();
+    pump(3);
+    report(bar->recentColorCount() == 3 && bar->recentColor(0).toQColor() == QColor(Qt::red), "quickbar-recent-dedupe",
+           QString::number(bar->recentColorCount()));
+    bar->pickRecentColor(1, false);
+    report(provider->fgColor().toQColor() == QColor(Qt::blue), "quickbar-recent-pick", provider->fgColor().toQColor().name());
+    bar->pickRecentColor(2, true);
+    report(provider->bgColor().toQColor() == QColor(Qt::green), "quickbar-recent-pick-bg", provider->bgColor().toQColor().name());
+
+    // Palette.
+    if (!bar->palette()) {
+        KisResourceModel palettes(ResourceType::Palettes);
+        if (palettes.rowCount() > 0) bar->setPalette(palettes.resourceForIndex(palettes.index(0, 0)).dynamicCast<KoColorSet>());
+        pump(3);
+    }
+    KoColorSetSP palette = bar->palette();
+    report(palette != nullptr, "quickbar-palette", palette ? palette->name() : QString());
+    if (palette) {
+        info(QStringLiteral("palette %1: %2 swatches, %3 shown, locked %4").arg(palette->name()).arg(bar->paletteSwatchCount())
+             .arg(bar->paletteSwatchesShown()).arg(palette->isLocked()));
+        report(bar->paletteSwatchCount() == palette->colorCount(), "quickbar-palette-count",
+               QStringLiteral("%1 vs %2").arg(bar->paletteSwatchCount()).arg(palette->colorCount()));
+        report(bar->paletteSwatchesShown() > 0, "quickbar-palette-shown", QString::number(bar->paletteSwatchesShown()));
+        if (bar->paletteSwatchCount() > 0) {
+            bar->pickPaletteSwatch(0, false);
+            report(provider->fgColor().toQColor() == bar->paletteSwatchColor(0).toQColor(), "quickbar-swatch-pick", QString());
+        }
+        palette->setLocked(false);
+        const int before = bar->paletteSwatchCount();
+        provider->setFGColor(KoColor(QColor(12, 34, 56), cs));
+        bar->addCurrentColor();
+        pump(3);
+        report(bar->paletteSwatchCount() == before + 1, "quickbar-add", QString::number(bar->paletteSwatchCount()));
+        int added = -1;
+        for (int i = 0; i < bar->paletteSwatchCount(); ++i) if (bar->paletteSwatchColor(i).toQColor() == QColor(12, 34, 56)) added = i;
+        report(added >= 0, "quickbar-add-color", QString::number(added));
+        report(palette->isDirty(), "quickbar-add-marks-dirty", QString());
+        if (added >= 0) {
+            provider->setFGColor(KoColor(QColor(200, 100, 50), cs));
+            bar->setSwatchToCurrentColor(added);
+            pump(3);
+            report(bar->paletteSwatchColor(added).toQColor() == QColor(200, 100, 50), "quickbar-set-to-current",
+                   bar->paletteSwatchColor(added).toQColor().name());
+            bar->renameSwatch(added, QStringLiteral("Giga test"));
+            pump(3);
+            report(bar->swatchName(added) == QStringLiteral("Giga test"), "quickbar-rename", bar->swatchName(added));
+            bar->removeSwatch(added);
+            pump(3);
+            report(bar->paletteSwatchCount() == before, "quickbar-remove", QString::number(bar->paletteSwatchCount()));
+            palette->undoStack()->undo();
+            pump(3);
+            report(bar->paletteSwatchCount() == before + 1, "quickbar-undo-follows", QString::number(bar->paletteSwatchCount()));
+            for (int u = 0; u < 3 && palette->undoStack()->canUndo(); ++u) palette->undoStack()->undo();
+            pump(3);
+            report(bar->paletteSwatchCount() == before, "quickbar-undo-all", QString::number(bar->paletteSwatchCount()));
+        }
+    }
+
+    // Narrow window: the bar must stay on the bar (not in the >> overflow).
+    w->resize(1500, oldSize.height());
+    pump(10);
+    info(QStringLiteral("narrow: bar min %1").arg(bar->minimumSizeHint().width()));
+    {
+        // Too little room: Qt moves it into the toolbar's >> menu like any other item.
+        bool extension = false;
+        if (QToolBar *tb = qobject_cast<QToolBar *>(bar->parentWidget())) {
+            for (QWidget *child : tb->findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly)) {
+                if (QString(child->metaObject()->className()).contains(QStringLiteral("Extension")) && child->isVisible()) extension = true;
+            }
+        }
+        report((bar->isVisible() && bar->width() > 0) || extension, "quickbar-narrow-reachable",
+               QStringLiteral("visible %1 w=%2 shown=%3, >> menu %4").arg(bar->isVisible()).arg(bar->width())
+               .arg(bar->paletteSwatchesShown()).arg(extension));
+    }
+    w->resize(oldSize);
+    pump(10);
+
+    // Non-paint tools: brushes hide, colors stay.
+    KoToolManager::instance()->switchToolRequested(QStringLiteral("KritaTransform/KisToolMove"));
+    pump(20);
+    report(bar->isVisible() && (bar->brushButtons().isEmpty() || !bar->brushButtons().first()->isVisibleTo(bar)),
+           "quickbar-move-tool", QString());
+    KoToolManager::instance()->switchToolRequested(QStringLiteral("KritaShape/KisToolBrush"));
+    pump(20);
+    report(!bar->brushButtons().isEmpty() && bar->brushButtons().first()->isVisibleTo(bar), "quickbar-brush-tool-again", QString());
+
+    bar->setSectionVisible(GigaQuickBar::Brushes, false);
+    pump(3);
+    report(bar->brushButtons().isEmpty() || !bar->brushButtons().first()->isVisibleTo(bar), "quickbar-hide-section", QString());
+    bar->setSectionVisible(GigaQuickBar::Brushes, true);
+}
+
 bool runNamed(const QString &name, KisMainWindow *w)
 {
     const QList<QPair<QString, std::function<void(KisMainWindow *)>>> tests = {
@@ -4038,6 +4210,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("rightclick"), testRightClickMenus},
         {QStringLiteral("memtrim"), testMemoryTrim},
         {QStringLiteral("harmony"), testHarmonyWheel},
+        {QStringLiteral("quickbar"), testQuickBar},
     };
     bool found = false;
     for (const auto &test : tests) {
