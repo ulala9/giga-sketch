@@ -49,6 +49,7 @@
 #define CURVE_AREA       1E-4
 
 #include "kis_curve_widget_p.h"
+#include "GigaPenPressure.h"
 
 KisCurveWidget::KisCurveWidget(QWidget *parent, Qt::WindowFlags f)
         : QWidget(parent, f), d(new KisCurveWidget::Private(this))
@@ -382,7 +383,66 @@ void KisCurveWidget::paintEvent(QPaintEvent *)
     p.strokePath(widgetBoundsPath, appPalette.color(QPalette::Text));
 
 
+    // Giga Sketch: the global tablet curve (faint) and the live pen dot
+    if (d->gigaShowPenInput && isEnabled()) {
+        p.setRenderHint(QPainter::Antialiasing);
+        if (!d->gigaGlobalCurve.isEmpty()) {
+            KisCubicCurve global(d->gigaGlobalCurve);
+            QPolygonF line;
+            for (int x = 0; x <= wWidth; x += 2) {
+                line << QPointF(x, wHeight - global.value(qreal(x) / wWidth) * wHeight);
+            }
+            QColor faint = appPalette.color(QPalette::Text);
+            faint.setAlpha(70);
+            p.setPen(QPen(faint, 1, Qt::DashLine));
+            p.drawPolyline(line);
+        }
+        if (d->gigaPenAge.isValid() && d->gigaPenAge.elapsed() < 1500) {
+            const qreal fade = 1.0 - qBound(0.0, (d->gigaPenAge.elapsed() - 1000) / 500.0, 1.0);
+            const qreal x = qBound(0.0, d->gigaPenMapped, 1.0);
+            const QPointF dot(x * wWidth, wHeight - d->m_curve.value(x) * wHeight);
+            QColor accent = appPalette.color(QPalette::Highlight);
+            accent.setAlphaF(0.5 * fade);
+            p.setPen(QPen(accent, 1));
+            p.drawLine(QPointF(dot.x(), 0), QPointF(dot.x(), wHeight));
+            accent.setAlphaF(fade);
+            p.setPen(QPen(appPalette.color(QPalette::Base), 1.5));
+            p.setBrush(accent);
+            p.drawEllipse(dot, 4.5, 4.5);
+        }
+    }
+
     p.setOpacity(1.0); // reset to 1.0 in case we were drawing a disabled widget before
+}
+
+bool KisCurveWidget::gigaShowsPenInput() const
+{
+    return d->gigaShowPenInput;
+}
+
+void KisCurveWidget::setGigaShowPenInput(bool on)
+{
+    if (on == d->gigaShowPenInput) return;
+    d->gigaShowPenInput = on;
+    if (on) {
+        d->gigaGlobalCurve = KisConfig(true).pressureTabletCurve();
+        d->gigaPenConnection = connect(GigaPenPressure::instance(), &GigaPenPressure::sigPressure, this,
+                                       [this](qreal, qreal mapped) {
+            d->gigaPenMapped = mapped;
+            d->gigaPenAge.restart();
+            if (isVisible()) update();
+            if (!d->gigaFadeTimer.isActive()) d->gigaFadeTimer.start();
+        });
+        d->gigaFadeTimer.setInterval(100);
+        connect(&d->gigaFadeTimer, &QTimer::timeout, this, [this]() {
+            if (!d->gigaPenAge.isValid() || d->gigaPenAge.elapsed() > 1600) d->gigaFadeTimer.stop();
+            if (isVisible()) update();
+        }, Qt::UniqueConnection);
+    } else {
+        disconnect(d->gigaPenConnection);
+        d->gigaFadeTimer.stop();
+    }
+    update();
 }
 
 void KisCurveWidget::mousePressEvent(QMouseEvent * e)

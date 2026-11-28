@@ -5,6 +5,7 @@
  */
 
 #include "kis_painting_information_builder.h"
+#include "GigaPenPressure.h"
 
 #include <KoPointerEvent.h>
 
@@ -138,6 +139,7 @@ KisPaintInformation KisPaintingInformationBuilder::createPaintingInformation(KoP
 
     pi.setCanvasRotation(canvasRotation());
     pi.setCanvasMirroredH(canvasMirroredX());
+    GigaPenPressure::report(event->pressure(), pi.pressure()); // Giga Sketch: live dot on pressure curves
     pi.setCanvasMirroredV(canvasMirroredY());
     pi.setTiltDirectionOffset(m_tiltDirectionOffset);
 

@@ -4,6 +4,8 @@
  *  SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "GigaSelfTest.h"
+#include "GigaPenPressure.h"
+#include "widgets/kis_curve_widget.h"
 #include <kis_paint_layer.h>
 #include "kis_tool_utils.h"
 #include "GigaBrushPopup.h"
@@ -4198,6 +4200,56 @@ void testQuickBar(KisMainWindow *w)
     bar->setSectionVisible(GigaQuickBar::Brushes, true);
 }
 
+
+
+// Giga Sketch: live pen pressure on the brush editor's pressure curves (GigaPenPressure,
+// KisCurveWidget::setGigaShowPenInput).
+void testPressureDot(KisMainWindow *w)
+{
+    Q_UNUSED(w);
+    auto wait = [](int ms) { QElapsedTimer t; t.start(); while (t.elapsed() < ms) { pump(1); QThread::msleep(5); } };
+
+    // 1. throttled: many reports, few signals, the last value wins
+    int count = 0;
+    qreal lastMapped = -1;
+    QMetaObject::Connection c = QObject::connect(GigaPenPressure::instance(), &GigaPenPressure::sigPressure,
+                                                 [&](qreal, qreal mapped) { count++; lastMapped = mapped; });
+    QElapsedTimer t;
+    t.start();
+    for (int i = 0; i <= 100; i++) { GigaPenPressure::report(i / 100.0, i / 200.0); if (i % 10 == 0) pump(1); }
+    const qint64 took = t.elapsed();
+    wait(100);
+    QObject::disconnect(c);
+    report(count >= 1 && count <= 2 + int(took / 30), "pressuredot-throttled", QStringLiteral("%1 signals in %2 ms").arg(count).arg(took));
+    report(qAbs(lastMapped - 0.5) < 1e-9, "pressuredot-last-value", QString::number(lastMapped));
+
+    // 2. the dot is drawn on the curve at the pen's (mapped) pressure
+    KisCurveWidget curve;
+    curve.resize(200, 200);
+    curve.show();
+    curve.setGigaShowPenInput(true);
+    pump(5);
+    GigaPenPressure::report(0.3, 0.6);
+    wait(80);
+    const QImage img = curve.grab().toImage();
+    const QColor accent = QApplication::palette().color(QPalette::Highlight);
+    const int w1 = curve.width() - 1, h1 = curve.height() - 1;
+    const QPoint dot(qRound(0.6 * w1), qRound(h1 - 0.6 * h1)); // default curve: a straight line
+    const QColor at = img.pixelColor(dot.x() * img.width() / curve.width(), dot.y() * img.height() / curve.height());
+    const bool near = qAbs(at.red() - accent.red()) < 40 && qAbs(at.green() - accent.green()) < 40 && qAbs(at.blue() - accent.blue()) < 40;
+    report(near, "pressuredot-drawn", QStringLiteral("pixel %1, accent %2").arg(at.name()).arg(accent.name()));
+    curve.setGigaShowPenInput(false);
+    report(!curve.gigaShowsPenInput(), "pressuredot-off", QString());
+
+    // 3. the brush editor's Size page (Pressure sensor) shows it
+    bool editorHasDot = false;
+    for (QWidget *wd : QApplication::allWidgets()) {
+        if (KisCurveWidget *cw = qobject_cast<KisCurveWidget *>(wd)) {
+            if (cw->gigaShowsPenInput() && cw != &curve) editorHasDot = true;
+        }
+    }
+    report(editorHasDot, "pressuredot-editor-pressure-curve", QString());
+}
 bool runNamed(const QString &name, KisMainWindow *w)
 {
     const QList<QPair<QString, std::function<void(KisMainWindow *)>>> tests = {
@@ -4220,6 +4272,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("lassofill"), testLassoFill},
         {QStringLiteral("menuletter"), testMenuLetter},
         {QStringLiteral("cursorlook"), testCursorLook},
+        {QStringLiteral("pressuredot"), testPressureDot},
         {QStringLiteral("laststroke"), testLastStroke},
         {QStringLiteral("blendertransform"), testBlenderTransform},
         {QStringLiteral("strokepoints"), testStrokePoints},

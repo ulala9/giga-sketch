@@ -53,6 +53,15 @@ public:
     ~KisCurveWidget() override;
 
     /**
+     * Giga Sketch: while you draw, show a dot on the curve at the current pen
+     * pressure (GigaPenPressure), and a faint line for the global tablet
+     * pressure curve (Preferences > Tablet). For curves whose input is pen
+     * pressure. Off by default.
+     */
+    void setGigaShowPenInput(bool on);
+    bool gigaShowsPenInput() const;
+
+    /**
      * Reset the curve to the default shape
      */
     void reset(void);
