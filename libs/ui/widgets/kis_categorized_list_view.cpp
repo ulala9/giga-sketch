@@ -166,6 +166,12 @@ void KisCategorizedListView::mousePressEvent(QMouseEvent* event)
                 QAction* action2 = menu.addAction(icon, i18n("Unlock (keep current settings)"));
                 connect(action2, SIGNAL(triggered()), this, SIGNAL(rightClickedMenuSaveSettingsTriggered()));
             }
+
+            // Giga Sketch: put this page back the way the brush was saved
+            menu.addSeparator();
+            QAction *reset = menu.addAction(KisIconUtils::loadIcon("edit-undo"), i18n("Reset this section to the saved brush"));
+            connect(reset, &QAction::triggered, this, [this, index]() { Q_EMIT gigaResetSectionTriggered(index); });
+
             menu.exec(event->globalPos());
         }
     }

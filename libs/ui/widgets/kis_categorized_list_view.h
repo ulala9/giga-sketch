@@ -29,6 +29,8 @@ Q_SIGNALS:
     void rightClickedMenuDropSettingsTriggered();
     void rightClickedMenuSaveSettingsTriggered();
     void lockAreaTriggered(const QModelIndex& index);
+    /// Giga Sketch: "Reset this section to the saved brush" in the right-click menu
+    void gigaResetSectionTriggered(const QModelIndex& index);
 
 protected Q_SLOTS:
     void slotIndexChanged(const QModelIndex& index);

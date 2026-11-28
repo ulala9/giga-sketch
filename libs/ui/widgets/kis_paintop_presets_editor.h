@@ -82,6 +82,8 @@ public Q_SLOTS:
     void slotRenameBrushActivated();
     void slotRenameBrushDeactivated();
     void slotSaveRenameCurrentBrush();
+    /// Giga Sketch: while "Compare" is held, show the saved brush (true) or the current one (false)
+    void gigaShowSaved(bool show);
     void slotCreateNewBrushPresetEngine();
 
 Q_SIGNALS:

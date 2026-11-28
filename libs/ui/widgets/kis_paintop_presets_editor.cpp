@@ -21,6 +21,12 @@
 #include <QScreen>
 #include <QSplitter>
 #include <QActionGroup>
+#include <QMessageBox>
+#include <QPushButton>
+#include "GigaSavedPresets.h"
+#include <KAcceleratorManager>
+#include "kis_signals_blocker.h"
+#include <functional>
 
 #include <kconfig.h>
 #include <klocalizedstring.h>
@@ -74,6 +80,10 @@ struct KisPaintOpPresetsEditor::Private
     KisSignalAutoConnectionsStore widgetConnections;
 
     lager::state<KisLodAvailabilityData, lager::automatic_tag> lodAvailabilityData;
+
+    QToolButton *gigaCompare {nullptr}; // Giga Sketch: hold to show the saved brush
+    bool gigaShowingSaved {false};
+
 };
 
 KisPaintOpPresetsEditor::KisPaintOpPresetsEditor(KisCanvasResourceProvider * resourceProvider,
@@ -100,6 +110,36 @@ KisPaintOpPresetsEditor::KisPaintOpPresetsEditor(KisCanvasResourceProvider * res
     m_d->uiWdgPaintOpPresetSettings.scratchPad->setCutoutOverlayRect(QRect(25, 25, 200, 200));
 
     m_d->uiWdgPaintOpPresetSettings.dirtyPresetIndicatorButton->setToolTip(i18n("The settings for this preset have changed from their default."));
+
+    // Giga Sketch: say it in words, and offer a way to look at the saved brush.
+    {
+        QPushButton *badge = m_d->uiWdgPaintOpPresetSettings.dirtyPresetIndicatorButton;
+        badge->setText(i18nc("brush editor badge", "Unsaved changes"));
+        KAcceleratorManager::setNoAccel(badge); // no "&" shortcut letter in a status badge
+        badge->setToolTip(i18n("This brush has changes that are not saved yet. Save keeps them in this brush, "
+                               "Save New Brush makes a copy, Reload throws them away."));
+        m_d->gigaCompare = new QToolButton(badge->parentWidget());
+        m_d->gigaCompare->setObjectName(QStringLiteral("GigaBrushEditorCompare"));
+        m_d->gigaCompare->setText(i18nc("brush editor: hold to show the saved brush", "Compare"));
+        m_d->gigaCompare->setToolTip(i18n("Hold to see the saved brush (settings and preview); let go to go back to your changes"));
+        m_d->gigaCompare->setVisible(false);
+        connect(m_d->gigaCompare, &QToolButton::pressed, this, [this]() { gigaShowSaved(true); });
+        connect(m_d->gigaCompare, &QToolButton::released, this, [this]() { gigaShowSaved(false); });
+        if (QWidget *p = badge->parentWidget()) {
+            std::function<bool(QLayout *)> insertAfterBadge = [&](QLayout *l) -> bool {
+                if (!l) return false;
+                for (int i = 0; i < l->count(); i++) {
+                    if (l->itemAt(i)->widget() == badge) {
+                        if (QBoxLayout *box = qobject_cast<QBoxLayout *>(l)) { box->insertWidget(i + 1, m_d->gigaCompare); return true; }
+                        return false;
+                    }
+                    if (insertAfterBadge(l->itemAt(i)->layout())) return true;
+                }
+                return false;
+            };
+            if (!insertAfterBadge(p->layout()) && p->layout()) p->layout()->addWidget(m_d->gigaCompare);
+        }
+    }
 
     m_d->uiWdgPaintOpPresetSettings.showPresetsButton->setToolTip(i18n("Toggle showing presets"));
 
@@ -823,6 +863,27 @@ void KisPaintOpPresetsEditor::slotUpdatePaintOpFilter() {
 }
 
 void KisPaintOpPresetsEditor::slotSaveBrushPreset() {
+    // Giga Sketch: overwriting a brush that came with the app asks first,
+    // with "Save as New Brush" as the default answer.
+    if (GigaSavedPresets::isBundled(m_d->resourceProvider->currentPreset())) {
+        int answer = GigaSavedPresets::testAnswer();
+        if (answer < 0) {
+            QMessageBox box(QMessageBox::Question, i18n("Overwrite Brush"),
+                            i18n("\"%1\" is one of the brushes that come with Giga Sketch.\n\n"
+                                 "Save your changes as a new brush, or overwrite this one?",
+                                 m_d->resourceProvider->currentPreset()->name()),
+                            QMessageBox::NoButton, this);
+            QPushButton *asNew = box.addButton(i18n("Save as New Brush..."), QMessageBox::AcceptRole);
+            QPushButton *overwrite = box.addButton(i18n("Overwrite"), QMessageBox::DestructiveRole);
+            box.addButton(QMessageBox::Cancel);
+            box.setDefaultButton(asNew);
+            box.exec();
+            answer = box.clickedButton() == asNew ? 1 : box.clickedButton() == overwrite ? 2 : 0;
+        }
+        if (answer == 0) return;
+        if (answer == 1) { slotSaveNewBrushPreset(); return; }
+    }
+
     // here we are assuming that people want to keep their existing preset icon. We will just update the
     // settings and save a new copy with the same name.
     // there is a dialog with save options, but we don't need to show it in this situation
@@ -966,6 +1027,14 @@ void KisPaintOpPresetsEditor::slotUpdatePresetSettings()
         m_d->uiWdgPaintOpPresetSettings.reloadPresetButton->setVisible(isPresetDirty);
         m_d->uiWdgPaintOpPresetSettings.saveBrushPresetButton->setEnabled(isPresetDirty);
         m_d->uiWdgPaintOpPresetSettings.renameBrushPresetButton->setVisible(true);
+
+        // Giga Sketch: remember the saved look (Compare, Reset this section)
+        KisPaintOpPresetSP current = m_d->resourceProvider->currentPreset();
+        GigaSavedPresets::setCurrent(current);
+        GigaSavedPresets::noteShown(current);
+        if (m_d->gigaCompare && !m_d->gigaShowingSaved) {
+            m_d->gigaCompare->setVisible(isPresetDirty && !GigaSavedPresets::saved(current).isEmpty());
+        }
     }
 
     // update live preview area in here...
@@ -974,4 +1043,36 @@ void KisPaintOpPresetsEditor::slotUpdatePresetSettings()
         m_d->uiWdgPaintOpPresetSettings.liveBrushPreviewView->setCurrentPreset(m_d->resourceProvider->currentPreset());
         m_d->uiWdgPaintOpPresetSettings.liveBrushPreviewView->requestUpdateStroke();
     }
+}
+
+void KisPaintOpPresetsEditor::gigaShowSaved(bool show)
+{
+    // Giga Sketch "Compare": show the saved brush in the pages and the live
+    // preview while the button is held. The preset itself is never touched
+    // (signals blocked, so nothing is written back), so painting and undo
+    // don't see it.
+    KisPaintOpPresetSP current = m_d->resourceProvider ? m_d->resourceProvider->currentPreset() : KisPaintOpPresetSP();
+    if (!current || !m_d->settingsWidget || show == m_d->gigaShowingSaved) return;
+    KisPropertiesConfigurationSP saved = GigaSavedPresets::savedConfiguration(current);
+    if (show && !saved) return;
+    m_d->gigaShowingSaved = show;
+
+    {
+        KisSignalsBlocker blocker(m_d->settingsWidget);
+        m_d->settingsWidget->setConfigurationSafe(show ? saved : KisPropertiesConfigurationSP(current->settings()));
+    }
+    KisPaintOpPresetSP shown = current;
+    if (show) {
+        shown = current->clone().dynamicCast<KisPaintOpPreset>();
+        KisPaintOpSettingsSP s = shown->settings();
+        s->resetSettings();
+        for (const QString &k : saved->getPropertiesKeys()) s->setProperty(k, saved->getProperty(k));
+    }
+    if (m_d->uiWdgPaintOpPresetSettings.liveBrushPreviewView->isVisible()) {
+        m_d->uiWdgPaintOpPresetSettings.liveBrushPreviewView->setCurrentPreset(shown);
+        m_d->uiWdgPaintOpPresetSettings.liveBrushPreviewView->requestUpdateStroke();
+    }
+    m_d->uiWdgPaintOpPresetSettings.dirtyPresetIndicatorButton->setText(
+        show ? i18nc("brush editor badge while Compare is held", "Showing the saved brush")
+             : i18nc("brush editor badge", "Unsaved changes"));
 }
