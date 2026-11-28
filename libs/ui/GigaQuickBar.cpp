@@ -54,8 +54,8 @@
 namespace {
 const char kPaletteKey[] = "gigaQuickBarPalette";
 const char kSectionsKey[] = "gigaQuickBarSections";
-const int kRecentColors = 8;
-const int kCell = 18;
+const int kRecentColors = 10;
+const int kCell = 22;
 const int kGap = 3;
 } // namespace
 
@@ -77,6 +77,11 @@ public:
     int minCells {4};
     int preferredCells {12}; ///< asked for in sizeHint; more show if there is room
     int fixedCells {0};
+    /// Palette row: fill the rest of the width with empty slots; a click on
+    /// one calls onEmptyClick (adds the current color).
+    bool fillWithEmpty {false};
+    std::function<void()> onEmptyClick;
+    QString emptyTip;
 
     explicit GigaSwatchStrip(QWidget *parent)
         : QWidget(parent)
@@ -91,7 +96,7 @@ public:
         m_hover = -1;
         // Never wider than all the swatches (the bar puts the rest of the
         // space on its left, so everything stays right-aligned).
-        if (fixedCells <= 0) setMaximumWidth(qMax(widthFor(m_cells.size()), widthFor(minCells)));
+        if (fixedCells <= 0 && !fillWithEmpty) setMaximumWidth(qMax(widthFor(m_cells.size()), widthFor(minCells)));
         updateGeometry();
         update();
     }
@@ -112,11 +117,30 @@ public:
         return qMax(0, qMin(int(m_cells.size()), fit));
     }
 
+    /// Cells drawn, swatches plus empty slots.
+    int slotCount() const
+    {
+        const int fit = (width() + kGap) / (kCell + kGap);
+        if (fixedCells > 0) return qMin(fixedCells, fit);
+        if (fillWithEmpty) return qMax(0, fit);
+        return shown();
+    }
+
+    int slotAt(const QPoint &p) const
+    {
+        if (p.x() < 0 || p.y() < 0 || p.y() >= height()) return -1;
+        const int i = p.x() / (kCell + kGap);
+        if (i >= slotCount() || p.x() - i * (kCell + kGap) >= kCell) return -1;
+        return i;
+    }
+
     static int widthFor(int n) { return n <= 0 ? 0 : n * kCell + (n - 1) * kGap; }
 
     QSize sizeHint() const override
     {
-        const int n = fixedCells > 0 ? fixedCells : qMin(int(m_cells.size()), preferredCells);
+        const int n = fixedCells > 0 ? fixedCells
+            : fillWithEmpty ? preferredCells // not all swatches: a huge hint sends the bar into >>
+                            : qMin(int(m_cells.size()), preferredCells);
         return QSize(widthFor(qMax(n, 1)), kCell + 4);
     }
 
@@ -140,7 +164,7 @@ protected:
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
         const qreal y = (height() - kCell) / 2.0;
-        const int slots = fixedCells > 0 ? qMin(fixedCells, (width() + kGap) / (kCell + kGap)) : shown();
+        const int slots = slotCount();
         const QColor outline = palette().color(QPalette::Mid);
         for (int i = 0; i < slots; ++i) {
             const QRectF r(i * (kCell + kGap) + 0.5, y + 0.5, kCell - 1, kCell - 1);
@@ -151,6 +175,14 @@ protected:
                 painter.setPen(QPen(faint, 1, Qt::DotLine));
                 painter.setBrush(Qt::NoBrush);
                 painter.drawRoundedRect(r, 3, 3);
+                if (fillWithEmpty && i == m_hover) {
+                    // Hovered empty palette slot: a "+" says a click adds here.
+                    painter.setPen(QPen(palette().color(QPalette::Highlight), 1.5));
+                    painter.drawRoundedRect(r.adjusted(-1, -1, 1, 1), 3.5, 3.5);
+                    const QPointF c = r.center();
+                    painter.drawLine(QPointF(c.x() - 4, c.y()), QPointF(c.x() + 4, c.y()));
+                    painter.drawLine(QPointF(c.x(), c.y() - 4), QPointF(c.x(), c.y() + 4));
+                }
                 continue;
             }
             const QColor c = m_cells[i].color;
@@ -189,8 +221,12 @@ protected:
             QWidget::mousePressEvent(event);
             return;
         }
-        const int i = cellAt(event->pos());
-        if (i >= 0 && onClick) onClick(i, event->modifiers());
+        const int i = slotAt(event->pos());
+        if (i >= 0 && i < m_cells.size()) {
+            if (onClick) onClick(i, event->modifiers());
+        } else if (i >= 0 && fillWithEmpty && onEmptyClick) {
+            onEmptyClick();
+        }
         event->accept();
     }
 
@@ -206,7 +242,7 @@ protected:
 
     void mouseMoveEvent(QMouseEvent *event) override
     {
-        const int i = cellAt(event->pos());
+        const int i = fillWithEmpty ? slotAt(event->pos()) : cellAt(event->pos());
         if (i != m_hover) {
             m_hover = i;
             update();
@@ -224,8 +260,11 @@ protected:
         if (event->type() == QEvent::ToolTip) {
             QHelpEvent *help = static_cast<QHelpEvent *>(event);
             const int i = cellAt(help->pos());
+            const int slot = slotAt(help->pos());
             if (i >= 0 && !m_cells[i].tip.isEmpty()) {
                 QToolTip::showText(help->globalPos(), m_cells[i].tip, this);
+            } else if (i < 0 && slot >= 0 && fillWithEmpty && !emptyTip.isEmpty()) {
+                QToolTip::showText(help->globalPos(), emptyTip, this);
             } else {
                 QToolTip::hideText();
             }
@@ -284,7 +323,9 @@ GigaQuickBar::GigaQuickBar(KisViewManager *viewManager, KisCanvasResourceProvide
     m_layout = new QHBoxLayout(this);
     m_layout->setContentsMargins(8, 0, 6, 0);
     m_layout->setSpacing(6);
-    m_layout->addStretch(1); // keeps the sections right-aligned
+    // Keeps the sections right-aligned when the palette row is hidden; when it
+    // shows, its empty slots take the space instead (stretch 0 < palette's 100).
+    m_layout->addStretch(0);
 
     // Recent brushes.
     m_brushRow = new QWidget(this);
@@ -331,6 +372,10 @@ GigaQuickBar::GigaQuickBar(KisViewManager *viewManager, KisCanvasResourceProvide
 
     m_paletteStrip = new GigaSwatchStrip(m_paletteSection);
     m_paletteStrip->minCells = 3;
+    m_paletteStrip->fillWithEmpty = true;
+    m_paletteStrip->preferredCells = 16; // asks the toolbar for room; more show if there is space
+    m_paletteStrip->emptyTip = i18n("Click to add the current color to this palette");
+    m_paletteStrip->onEmptyClick = [this]() { addCurrentColor(); };
     m_paletteStrip->onClick = [this](int i, Qt::KeyboardModifiers mods) {
         pickPaletteSwatch(i, mods & Qt::ShiftModifier);
     };
@@ -340,7 +385,7 @@ GigaQuickBar::GigaQuickBar(KisViewManager *viewManager, KisCanvasResourceProvide
     m_addButton = new QToolButton(m_paletteSection);
     m_addButton->setAutoRaise(true);
     m_addButton->setIcon(KisIconUtils::loadIcon(QStringLiteral("list-add")));
-    m_addButton->setIconSize(QSize(14, 14));
+    m_addButton->setIconSize(QSize(18, 18));
     m_addButton->setToolTip(i18n("Add the current color to this palette"));
     connect(m_addButton, &QToolButton::clicked, this, &GigaQuickBar::addCurrentColor);
     paletteLayout->addWidget(m_addButton);

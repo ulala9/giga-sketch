@@ -4145,6 +4145,25 @@ void testQuickBar(KisMainWindow *w)
         }
     }
 
+    // How much of the free room the bar takes (the palette row fills it with
+    // empty "add" slots; Krita's spacer before the bar should get little).
+    for (int width : {2000, 1700}) {
+        w->resize(width, oldSize.height());
+        pump(10);
+        int spacer = -1;
+        if (QToolBar *tb = qobject_cast<QToolBar *>(bar->parentWidget())) {
+            for (QAction *a : tb->actions()) {
+                if (a->objectName() == QLatin1String("expanding_spacer_1")) {
+                    if (QWidget *sw = tb->widgetForAction(a)) spacer = sw->isVisible() ? sw->width() : 0;
+                }
+            }
+        }
+        info(QStringLiteral("window %1: bar visible %2 w=%3, spacer w=%4, palette shown %5 of %6")
+             .arg(width).arg(bar->isVisible()).arg(bar->width()).arg(spacer)
+             .arg(bar->paletteSwatchesShown()).arg(bar->paletteSwatchCount()));
+        if (width == 2000) report(bar->isVisible() && spacer <= 10, "quickbar-fills-space", QStringLiteral("spacer %1").arg(spacer));
+    }
+
     // Narrow window: the bar must stay on the bar (not in the >> overflow).
     w->resize(1500, oldSize.height());
     pump(10);
