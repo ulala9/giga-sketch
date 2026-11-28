@@ -4200,9 +4200,9 @@ void testQuickBar(KisMainWindow *w)
 
 
 
-// Giga Sketch: moving grain (KisTextureOptionData::gigaGrainMode). With the grain moving at
-// Movement 0 every dab gets the same part of the pattern, so the line has streaks along the
-// stroke: neighbor pixels along a row differ much less than with the grain fixed to the canvas.
+// Giga Sketch: moving grain (KisTextureOptionData::gigaGrainMode). Fixed to the canvas, two dabs
+// at different places show different parts of the pattern; moving with the stroke, they get the
+// same part (identical pixels).
 void testMovingGrain(KisMainWindow *w)
 {
     KisDocument *doc = openTestDocument(w);
