@@ -5,6 +5,7 @@
  */
 #include "GigaBrushPopup.h"
 #include "GigaBrushSize.h"
+#include "GigaSizeRangeOption.h"
 
 #include <QAbstractItemView>
 #include <QApplication>
@@ -290,6 +291,12 @@ void GigaBrushPopup::syncFromCanvas()
     KisPaintOpPresetSP preset = resources->resource(KoCanvasResource::CurrentPaintOpPreset).value<KisPaintOpPresetSP>();
 
     m_syncing = true;
+    {
+        // Giga Sketch: the brush's "Size Range" (GigaSizeRangeOption)
+        qreal lo = 0.01, hi = KisImageConfig(true).maxBrushSize();
+        if (preset) GigaSizeRangeOption::range(preset->settings().data(), &lo, &hi);
+        if (!qFuzzyCompare(m_size->minimum(), lo) || !qFuzzyCompare(m_size->maximum(), hi)) m_size->setRange(lo, hi, 2);
+    }
     m_size->setValue(resources->resource(KoCanvasResource::Size).toDouble());
     const bool hasHardness = presetHasHardness(preset);
     m_hardness->setEnabled(hasHardness);

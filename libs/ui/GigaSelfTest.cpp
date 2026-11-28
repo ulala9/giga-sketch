@@ -4,6 +4,10 @@
  *  SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "GigaSelfTest.h"
+#include "widgets/GigaPresetStrokeThumbnails.h"
+#include "kis_categorized_list_model.h"
+#include <QLineEdit>
+#include <QDir>
 #include <kis_paint_layer.h>
 #include "kis_tool_utils.h"
 #include "GigaBrushPopup.h"
@@ -4198,6 +4202,107 @@ void testQuickBar(KisMainWindow *w)
     bar->setSectionVisible(GigaQuickBar::Brushes, true);
 }
 
+
+
+// Giga Sketch: finding things in the brush editor: option search, page descriptions, sample
+// strokes in the brush list (GigaPresetStrokeThumbnails), size range per brush.
+void testBrushFind(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    if (!doc || !view) { report(false, "setup", QStringLiteral("no document")); return; }
+    KisViewManager *vm = view->viewManager();
+    w->setActiveView(view);
+    vm->setCurrentView(view);
+    pump(10);
+    auto wait = [](int ms) { QElapsedTimer t; t.start(); while (t.elapsed() < ms) { pump(1); QThread::msleep(5); } };
+
+    QWidget *editor = nullptr;
+    for (QWidget *wd : QApplication::allWidgets()) {
+        if (wd->objectName() == QLatin1String("KisPaintOpPresetsEditor")) editor = wd;
+    }
+    if (!editor) { report(false, "setup", QStringLiteral("no editor")); return; }
+    QWidget *editorWindow = editor->window();
+    editorWindow->show();
+    KisPaintOpPresetSP preset = KisResourceServerProvider::instance()->paintOpPresetServer()
+                                    ->resource(QString(), QString(), QStringLiteral("b) Basic-5 Size Opacity"));
+    if (!preset) { report(false, "setup", QStringLiteral("no preset")); return; }
+    vm->paintOpBox()->resourceSelected(preset);
+    pump(20);
+
+    // 1. search
+    QLineEdit *search = nullptr;
+    for (QLineEdit *e : editor->findChildren<QLineEdit *>(QStringLiteral("GigaBrushOptionSearch"))) if (e->isVisibleTo(editor)) search = e;
+    KisCategorizedListView *list = nullptr;
+    for (KisCategorizedListView *l : editor->findChildren<KisCategorizedListView *>()) if (l->isVisibleTo(editor)) list = l;
+    report(search && list, "brushfind-search-box", QString());
+    if (search && list) {
+        auto visibleOptions = [&]() {
+            QStringList v;
+            for (int r = 0; r < list->model()->rowCount(); r++) {
+                const QModelIndex i = list->model()->index(r, 0);
+                if (!list->isRowHidden(r) && !i.data(__CategorizedListModelBase::IsHeaderRole).toBool()) v << i.data().toString();
+            }
+            return v;
+        };
+        const int all = visibleOptions().size();
+        search->setText(QStringLiteral("grain"));
+        pump(5);
+        const QStringList grain = visibleOptions();
+        report(grain.contains(i18n("Pattern")) && grain.size() < all, "brushfind-keyword", grain.join(QStringLiteral(", ")));
+        search->setText(QStringLiteral("dual"));
+        pump(5);
+        const QStringList dual = visibleOptions();
+        report(!dual.isEmpty() && dual.size() < all, "brushfind-dual-finds-masked-brush", dual.join(QStringLiteral(", ")));
+        search->clear();
+        pump(5);
+        report(visibleOptions().size() == all, "brushfind-clear-shows-all", QString::number(visibleOptions().size()));
+
+        // 2. description above the page
+        QLabel *desc = editor->findChild<QLabel *>(QStringLiteral("GigaBrushOptionDescription"));
+        for (QLabel *l : editor->findChildren<QLabel *>(QStringLiteral("GigaBrushOptionDescription"))) if (l->isVisibleTo(editor) || l->parentWidget()->isVisibleTo(editor)) desc = l;
+        for (int r = 0; r < list->model()->rowCount(); r++) {
+            const QModelIndex i = list->model()->index(r, 0);
+            if (i.data().toString() == i18n("Size")) { list->setCurrentIndex(i); Q_EMIT list->clicked(i); break; }
+        }
+        pump(5);
+        report(desc && !desc->text().isEmpty() && desc->isVisibleTo(editor), "brushfind-description", desc ? desc->text() : QString());
+    }
+
+    // 3. a sample stroke for the brush list
+    KisResourceModel model(ResourceType::PaintOpPresets);
+    const QModelIndex idx = model.indexForResourceId(preset->resourceId());
+    const QString md5 = idx.data(Qt::UserRole + KisAbstractResourceModel::MD5).toString();
+    QImage stroke = GigaPresetStrokeThumbnails::instance()->thumbnail(preset->resourceId(), md5);
+    QElapsedTimer t;
+    t.start();
+    while (stroke.isNull() && t.elapsed() < 10000) { wait(50); stroke = GigaPresetStrokeThumbnails::instance()->thumbnail(preset->resourceId(), md5); }
+    int painted = 0;
+    for (int y = 0; y < stroke.height(); y += 2) for (int x = 0; x < stroke.width(); x += 2) if (qAlpha(stroke.pixel(x, y)) > 64) painted++;
+    report(!stroke.isNull() && painted > 50, "brushfind-stroke-thumbnail",
+           QStringLiteral("%1x%2, %3 painted samples, %4 ms").arg(stroke.width()).arg(stroke.height()).arg(painted).arg(t.elapsed()));
+    report(!QDir(GigaPresetStrokeThumbnails::instance()->cacheDir()).entryList(QStringList() << QStringLiteral("*.png")).isEmpty(),
+           "brushfind-stroke-cached-on-disk", GigaPresetStrokeThumbnails::instance()->cacheDir());
+
+    // 4. size range per brush: the options bar slider follows
+    KisPaintOpPresetSP cur = view->canvasBase()->resourceManager()->resource(KoCanvasResource::CurrentPaintOpPreset).value<KisPaintOpPresetSP>();
+    cur->settings()->setProperty("GigaSizeRange/Min", 2.0);
+    cur->settings()->setProperty("GigaSizeRange/Max", 40.0);
+    wait(300);
+    KisDoubleSliderSpinBox *sizeSlider = nullptr;
+    for (QWidget *wd : QApplication::allWidgets()) {
+        // the options bar's size sliders (the brush popup's is made on first use)
+        if (QLatin1String(wd->metaObject()->className()) == QLatin1String("GigaBrushSizeSpinBox")
+                && !wd->window()->inherits("GigaBrushPopup")) sizeSlider = static_cast<KisDoubleSliderSpinBox *>(wd);
+    }
+    report(sizeSlider && qAbs(sizeSlider->maximum() - 40.0) < 0.01 && qAbs(sizeSlider->minimum() - 2.0) < 0.01,
+           "brushfind-size-range", sizeSlider ? QStringLiteral("%1..%2").arg(sizeSlider->minimum()).arg(sizeSlider->maximum()) : QStringLiteral("no slider"));
+    cur->settings()->setProperty("GigaSizeRange/Min", 0.0);
+    cur->settings()->setProperty("GigaSizeRange/Max", 0.0);
+    wait(300);
+    report(sizeSlider && sizeSlider->maximum() > 100, "brushfind-size-range-off", sizeSlider ? QString::number(sizeSlider->maximum()) : QString());
+    editorWindow->hide();
+}
 bool runNamed(const QString &name, KisMainWindow *w)
 {
     const QList<QPair<QString, std::function<void(KisMainWindow *)>>> tests = {
@@ -4220,6 +4325,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("lassofill"), testLassoFill},
         {QStringLiteral("menuletter"), testMenuLetter},
         {QStringLiteral("cursorlook"), testCursorLook},
+        {QStringLiteral("brushfind"), testBrushFind},
         {QStringLiteral("laststroke"), testLastStroke},
         {QStringLiteral("blendertransform"), testBlenderTransform},
         {QStringLiteral("strokepoints"), testStrokePoints},

@@ -8,8 +8,16 @@
 #include "kis_paintop_settings_widget.h"
 #include "kis_paintop_option.h"
 #include "kis_paintop_options_model.h"
+#include "GigaSizeRangeOption.h"
 
 #include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QHash>
+#include <QSet>
+#include <QVBoxLayout>
+#include <klocalizedstring.h>
+#include "kis_categorized_list_model.h"
 #include <QList>
 #include <QStackedWidget>
 #include <QVBoxLayout>
@@ -41,6 +49,9 @@ struct KisPaintOpSettingsWidget::Private
     KisPaintOpOptionListModel*  model;
     QStackedWidget*             optionsStack;
     std::optional<lager::reader<KisPaintopLodLimitations>> lodLimitations;
+    QLineEdit *gigaSearch {nullptr};      // Giga Sketch: find an option by name or keyword
+    QLabel *gigaDescription {nullptr};    // Giga Sketch: what the shown page does
+    bool gigaSizeRangeAdded {false}; // Giga Sketch: "Size Range" page added
 };
 
 KisPaintOpSettingsWidget::KisPaintOpSettingsWidget(QWidget * parent)
@@ -66,8 +77,32 @@ KisPaintOpSettingsWidget::KisPaintOpSettingsWidget(QWidget * parent)
     m_d->optionsStack->setSizePolicy(policy);
 
     QHBoxLayout* layout = new QHBoxLayout(this);
-    layout->addWidget(m_d->optionsList);
-    layout->addWidget(m_d->optionsStack);
+
+    // Giga Sketch: a search box above the option list, a one-line description
+    // above the page.
+    m_d->gigaSearch = new QLineEdit(this);
+    m_d->gigaSearch->setObjectName(QStringLiteral("GigaBrushOptionSearch"));
+    m_d->gigaSearch->setPlaceholderText(i18n("Find option..."));
+    m_d->gigaSearch->setClearButtonEnabled(true);
+    m_d->gigaSearch->setToolTip(i18n("Type a setting's name or what it does, e.g. \"dual\", \"grain\", \"jitter\""));
+    QVBoxLayout *listColumn = new QVBoxLayout();
+    listColumn->setContentsMargins(0, 0, 0, 0);
+    listColumn->addWidget(m_d->gigaSearch);
+    listColumn->addWidget(m_d->optionsList);
+    connect(m_d->gigaSearch, &QLineEdit::textChanged, this, &KisPaintOpSettingsWidget::gigaFilterOptions);
+
+    m_d->gigaDescription = new QLabel(this);
+    m_d->gigaDescription->setObjectName(QStringLiteral("GigaBrushOptionDescription"));
+    m_d->gigaDescription->setWordWrap(true);
+    m_d->gigaDescription->setEnabled(false); // dimmed text
+    m_d->gigaDescription->setVisible(false);
+    QVBoxLayout *pageColumn = new QVBoxLayout();
+    pageColumn->setContentsMargins(0, 0, 0, 0);
+    pageColumn->addWidget(m_d->gigaDescription);
+    pageColumn->addWidget(m_d->optionsStack, 1);
+
+    layout->addLayout(listColumn);
+    layout->addLayout(pageColumn);
 
     layout->setStretch(0, 0);
     layout->setStretch(1, 1);
@@ -118,6 +153,13 @@ void KisPaintOpSettingsWidget::addPaintOpOption(KisPaintOpOption *option, QStrin
 void KisPaintOpSettingsWidget::setConfiguration(const KisPropertiesConfigurationSP  config)
 {
     Q_ASSERT(!config->getString("paintop").isEmpty());
+
+    // Giga Sketch: every engine gets a "Size Range" page (GigaSizeRangeOption)
+    if (!m_d->gigaSizeRangeAdded) {
+        m_d->gigaSizeRangeAdded = true;
+        addPaintOpOption(new GigaSizeRangeOption());
+    }
+
     KisLockedPropertiesProxySP propertiesProxy = KisLockedPropertiesServer::instance()->createLockedPropertiesProxy(config);
     int indexcount = 0;
     Q_FOREACH (KisPaintOpOption* option, m_d->paintOpOptions) {
@@ -210,6 +252,10 @@ void KisPaintOpSettingsWidget::changePage(const QModelIndex& index)
 
     if(m_d->model->entryAt(info, index)) {
         m_d->optionsStack->setCurrentIndex(info.index);
+        // Giga Sketch: one line about the page
+        const QString text = gigaOptionDescription(info.option ? info.option->label() : QString());
+        m_d->gigaDescription->setText(text);
+        m_d->gigaDescription->setVisible(!text.isEmpty());
     }
 
     notifyPageChanged();
@@ -280,4 +326,139 @@ bool KisPaintOpSettingsWidget::eventFilter(QObject *obj, QEvent *event)
     }
 
     return QObject::eventFilter(obj, event);
+}
+
+// ---------------------------------------------------------------------------
+// Giga Sketch: find options, and say what they do
+// ---------------------------------------------------------------------------
+
+namespace {
+struct GigaOptionHelp {
+    QString keywords;     // extra words that find the option
+    QString description;  // one line shown above the page
+};
+
+QHash<QString, GigaOptionHelp> gigaOptionHelp()
+{
+    // Keyed by the option's label (the same i18n strings the engines use).
+    static QHash<QString, GigaOptionHelp> help;
+    if (!help.isEmpty()) return help;
+    auto add = [](const QString &label, const QString &keywords, const QString &description) {
+        help.insert(label, GigaOptionHelp{keywords, description});
+    };
+    add(i18n("Brush Tip"), QStringLiteral("tip shape stamp dab spacing diameter autobrush predefined"),
+        i18n("The shape of one dab, its size and how far apart dabs are."));
+    add(i18n("Size"), QStringLiteral("diameter width thickness pressure"),
+        i18n("How the brush size reacts to pressure, speed, tilt and other inputs."));
+    add(i18n("Opacity"), QStringLiteral("transparency alpha see-through"),
+        i18n("How transparent each stroke gets, by pressure or other inputs."));
+    add(i18n("Flow"), QStringLiteral("buildup wash density ink"),
+        i18n("How much paint each dab adds: low flow builds up where dabs overlap."));
+    add(i18n("Ratio"), QStringLiteral("aspect squash flat"),
+        i18n("Squashes the brush tip into an oval or a flat shape."));
+    add(i18n("Spacing"), QStringLiteral("density gaps dots dotted"),
+        i18n("Changes the gap between dabs while you draw."));
+    add(i18n("Mirror"), QStringLiteral("flip"),
+        i18n("Flips the brush tip horizontally or vertically."));
+    add(i18n("Softness"), QStringLiteral("hardness feather edge blur"),
+        i18n("How soft the edge of the tip is."));
+    add(i18n("Sharpness"), QStringLiteral("pixel aliased crisp threshold"),
+        i18n("Makes the edges hard and pixel-crisp."));
+    add(i18n("Rotation"), QStringLiteral("angle turn direction"),
+        i18n("Turns the tip, e.g. with the stroke direction or the pen's rotation."));
+    add(i18n("Scatter"), QStringLiteral("jitter spray random spread"),
+        i18n("Spreads dabs randomly to the sides of the stroke."));
+    add(i18n("Source"), QStringLiteral("color fill gradient pattern"),
+        i18n("Where the paint color comes from: plain color, gradient, pattern, ..."));
+    add(i18n("Darken"), QStringLiteral("shade"),
+        i18n("Darkens the color as an input changes."));
+    add(i18n("Mix"), QStringLiteral("blend color"),
+        i18n("Mixes between the foreground and background color."));
+    add(i18n("Hue"), QStringLiteral("color jitter shift"), i18n("Shifts the hue as an input changes."));
+    add(i18n("Saturation"), QStringLiteral("color jitter"), i18n("Changes the saturation as an input changes."));
+    add(i18n("Value"), QStringLiteral("brightness lightness jitter"), i18n("Changes the brightness as an input changes."));
+    add(i18n("Painting Mode"), QStringLiteral("wash buildup"),
+        i18n("Build up: overlapping strokes get darker. Wash: one stroke never goes above its opacity."));
+    add(i18n("Airbrush"), QStringLiteral("rate continuous spray hold"),
+        i18n("Keeps painting while the pen stays still."));
+    add(i18n("Pattern"), QStringLiteral("texture grain paper canvas noise"),
+        i18n("A paper grain or texture inside the stroke, fixed to the canvas or moving with the stroke."));
+    add(i18n("Strength"), QStringLiteral("texture intensity"),
+        i18n("How strongly the pattern shows."));
+    add(i18n("Masked Brush"), QStringLiteral("dual brush mask second tip"),
+        i18n("A second brush tip that cuts into the first one (a \"dual brush\")."));
+    add(i18n("Taper"), QStringLiteral("taper start end tip point pointed thin"),
+        i18n("Thin, pointed starts and ends of strokes."));
+    add(i18n("Smudge Length"), QStringLiteral("smear wet blend drag"),
+        i18n("How far the brush drags the color under it."));
+    add(i18n("Smudge Radius"), QStringLiteral("smear wet blend"),
+        i18n("How wide an area the brush picks color from."));
+    add(i18n("Color Rate"), QStringLiteral("wet mix paint load"),
+        i18n("How much new color the brush adds while smudging."));
+    add(i18n("Lightness Strength"), QStringLiteral("texture lightness"),
+        i18n("How strongly the brush tip's lightness shows."));
+    add(i18n("Gradient"), QStringLiteral("color map"),
+        i18n("Picks the paint color from the current gradient."));
+    return help;
+}
+}
+
+QString KisPaintOpSettingsWidget::gigaOptionDescription(const QString &label)
+{
+    return gigaOptionHelp().value(label).description;
+}
+
+void KisPaintOpSettingsWidget::gigaFilterOptions(const QString &textIn)
+{
+    const QString text = textIn.trimmed();
+    QAbstractItemModel *model = m_d->optionsList->model();
+    if (!model) return;
+    const QHash<QString, GigaOptionHelp> help = gigaOptionHelp();
+    auto matches = [&](const QString &label) {
+        const GigaOptionHelp h = help.value(label);
+        return label.contains(text, Qt::CaseInsensitive)
+            || h.keywords.contains(text, Qt::CaseInsensitive)
+            || h.description.contains(text, Qt::CaseInsensitive);
+    };
+
+    // Rows are found by their option's own category (the rows of a category
+    // aren't always next to its header). A category whose name matches shows
+    // all of its options ("dual" -> Masked Brush).
+    QSet<QString> categoriesWithMatches;
+    QHash<QString, bool> categoryExpanded;
+    for (int r = 0; r < model->rowCount(); r++) {
+        const QModelIndex index = model->index(r, 0);
+        if (index.data(__CategorizedListModelBase::IsHeaderRole).toBool()) {
+            categoryExpanded.insert(index.data(Qt::DisplayRole).toString(),
+                                    index.data(__CategorizedListModelBase::ExpandCategoryRole).toBool());
+        }
+    }
+    for (int r = 0; r < model->rowCount(); r++) {
+        const QModelIndex index = model->index(r, 0);
+        if (index.data(__CategorizedListModelBase::IsHeaderRole).toBool()) continue;
+        KisOptionInfo info;
+        const QString category = (m_d->model->entryAt(info, index) && info.option)
+            ? m_d->model->categoryName(info.option->category()) : QString();
+        const bool match = text.isEmpty() || matches(index.data(Qt::DisplayRole).toString()) || matches(category);
+        if (match) categoriesWithMatches.insert(category);
+        // no search: Krita's collapsed categories stay collapsed
+        m_d->optionsList->setRowHidden(r, text.isEmpty() ? !categoryExpanded.value(category, true) : !match);
+    }
+    for (int r = 0; r < model->rowCount(); r++) {
+        const QModelIndex index = model->index(r, 0);
+        if (!index.data(__CategorizedListModelBase::IsHeaderRole).toBool()) continue;
+        m_d->optionsList->setRowHidden(r, !text.isEmpty() && !categoriesWithMatches.contains(index.data(Qt::DisplayRole).toString()));
+    }
+
+    // show the first match
+    if (!text.isEmpty()) {
+        for (int r = 0; r < model->rowCount(); r++) {
+            const QModelIndex index = model->index(r, 0);
+            if (!m_d->optionsList->isRowHidden(r) && !index.data(__CategorizedListModelBase::IsHeaderRole).toBool()) {
+                m_d->optionsList->setCurrentIndex(index);
+                changePage(index);
+                break;
+            }
+        }
+    }
 }

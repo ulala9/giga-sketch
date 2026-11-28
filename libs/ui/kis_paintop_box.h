@@ -137,6 +137,8 @@ private:
     void findDefaultPresets();
 
 private Q_SLOTS:
+    /// Giga Sketch: the size sliders follow the brush's "Size Range" (GigaSizeRangeOption)
+    void gigaApplySizeRange();
 
     void slotSetupDefaultPreset();
     void slotNodeChanged(const KisNodeSP node);

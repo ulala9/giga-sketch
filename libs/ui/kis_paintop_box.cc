@@ -12,6 +12,7 @@
  */
 
 #include "kis_paintop_box.h"
+#include "GigaSizeRangeOption.h"
 #include "GigaBrushPopup.h"
 #include "GigaQuickBar.h"
 
@@ -720,6 +721,8 @@ void KisPaintopBox::setCurrentPaintop(KisPaintOpPresetSP preset)
 
     m_presetConnections.addConnection(m_optionWidget, SIGNAL(sigSaveLockedConfig(KisPropertiesConfigurationSP)), this, SLOT(slotSaveLockedOptionToPreset(KisPropertiesConfigurationSP)));
     m_presetConnections.addConnection(m_optionWidget, SIGNAL(sigDropLockedConfig(KisPropertiesConfigurationSP)), this, SLOT(slotDropLockedOption(KisPropertiesConfigurationSP)));
+    m_presetConnections.addConnection(preset->updateProxy(), SIGNAL(sigSettingsChanged()), this, SLOT(gigaApplySizeRange())); // Giga Sketch
+    gigaApplySizeRange();
 
     // load the current preset icon to the preset selector toolbar button
     m_presetSelectorPopupButton->setThumbnail(preset->image());
@@ -1674,3 +1677,21 @@ void KisPaintopBox::updatePresetConfig()
     }
 }
 
+
+void KisPaintopBox::gigaApplySizeRange()
+{
+    // Giga Sketch: a brush's "Size Range" narrows the size sliders. Signals are
+    // blocked so changing the range never changes the brush; the slider then
+    // shows the brush's size (clamped only on screen).
+    KisPaintOpPresetSP preset = m_resourceProvider ? m_resourceProvider->currentPreset() : KisPaintOpPresetSP();
+    qreal lo = 0.01, hi = KisImageConfig(true).maxBrushSize();
+    if (preset) GigaSizeRangeOption::range(preset->settings().data(), &lo, &hi);
+    for (int i = 0; i < 5; ++i) {
+        if (!m_sliderChooser[i]) continue;
+        KisDoubleSliderSpinBox *size = m_sliderChooser[i]->getWidget<KisDoubleSliderSpinBox>("size");
+        if (!size || (qFuzzyCompare(size->minimum(), lo) && qFuzzyCompare(size->maximum(), hi))) continue;
+        KisSignalsBlocker b(size);
+        size->setRange(lo, hi, 2);
+        if (preset) size->setValue(preset->settings()->paintOpSize());
+    }
+}
