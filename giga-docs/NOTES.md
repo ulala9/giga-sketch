@@ -1009,3 +1009,29 @@ Judge text work by "no new failures": `ctest -R "[Tt]ext|[Ff]ont|[Ss]vg"`.
   length per mode; Lasso Fill with Smooth Curve fills). Self-test gotchas: activate a tool before its
   optionWidgets() (Enclose and Fill reads its config group on activation, else crash); the Deselect *action* doesn't
   work in the test window, call `selectionManager()->deselect()`; a lasso starting inside a selection drags it.
+
+## Quick bar (feature/quick-swatch-bar, 2026-11-27)
+- `libs/ui/GigaQuickBar.{h,cpp}`: QWidgetAction `giga_quick_bar` made in the KisPaintopBox ctor (after
+  mirror_actions), defined in `krita/gigasketch.action`, placed after `expanding_spacer_1` in
+  `krita/gigasketch.xmlgui` (GIGA_XMLGUI_VERSION 2). Not in krita5.xmlgui → no bar in Studio mode.
+  `KisPaintopBox::gigaUpdateBarForTool()` finds it through the action's defaultWidget → `setPaintToolActive()`.
+- Sizing: QToolBarLayout moves an item into the » extension when its *minimum* doesn't fit. The bar is Expanding
+  (shares free space with the spacer; a leading stretch keeps contents right-aligned); the palette strip asks for 12
+  cells in sizeHint, minimum 3, maximum = all swatches; recent colors 8 → min 4. A sizeHint of all 120 swatches
+  pushed the whole bar into » at first.
+- Recent brushes: `GigaBrushPopup::recentPresetNames()`, rebuilt one event-loop turn after CurrentPaintOpPreset
+  changes (KisPaintopBox records the brush in its own handler). Click → `KisPaintopBox::resourceSelected`.
+- Recent colors: own list from `sigFGColorUsed` (emitted on the first paint after a FG change). The popup palette's
+  KisFavoriteResourceManager history is hue-sorted, so not used.
+- Palette: own KisPaletteModel on the shared KoColorSet (from the palette server by name, key gigaQuickBarPalette,
+  fallback KisConfig::defaultPalette()). Edits through the model (addSwatch/setSwatch/removeSwatch → KoColorSet
+  undo commands). KisPaletteEditor is only used for add/import/remove palette (no model attached): its
+  `slotSetDocumentModified` dereferences view->document() without checks, so the bar does that part itself
+  (`markPaletteModified`). Saving = `KisResourceUserOperations::updateResourceWithUserInput` for non-memory storages,
+  on palette switch and in the destructor (same as PaletteDockerDock).
+- Display colors: model + strips use the canvas `displayRendererInterface()` (QPointer, reset on destroy, re-read
+  on KisViewManager::viewChanged).
+- KisPopupButton frames are parented to `window()` at setPopupWidget time and own the popup widget (the button's
+  dtor deletes the frame) → never delete the chooser/palette view yourself.
+- Self-test `quickbar` (switches to Photoshop mode, widens the window to 2000 px). Gotcha: the palette undo stack
+  can stay canUndo() forever → never loop `while (canUndo()) undo()`.
