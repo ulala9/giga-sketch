@@ -4,6 +4,7 @@
  *  SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "GigaSelfTest.h"
+#include "widgets/GigaPresetEditorUndo.h"
 #include <kis_paint_layer.h>
 #include "kis_tool_utils.h"
 #include "GigaBrushPopup.h"
@@ -4198,6 +4199,87 @@ void testQuickBar(KisMainWindow *w)
     bar->setSectionVisible(GigaQuickBar::Brushes, true);
 }
 
+
+
+// Giga Sketch: undo/redo in the brush editor (GigaPresetEditorUndo).
+void testEditorUndo(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    if (!doc || !view) { report(false, "setup", QStringLiteral("no document")); return; }
+    KisViewManager *vm = view->viewManager();
+    w->setActiveView(view);
+    vm->setCurrentView(view);
+    pump(10);
+    auto wait = [](int ms) { QElapsedTimer t; t.start(); while (t.elapsed() < ms) { pump(1); QThread::msleep(5); } };
+
+    QWidget *editor = nullptr;
+    for (QWidget *wd : QApplication::allWidgets()) {
+        if (wd->objectName() == QLatin1String("KisPaintOpPresetsEditor")) editor = wd;
+    }
+    GigaPresetEditorUndo *undo = editor ? editor->findChild<GigaPresetEditorUndo *>() : nullptr;
+    report(undo && undo->undoButton() && undo->redoButton(), "editorundo-buttons", QString());
+    if (!undo) return;
+
+    KisPaintOpPresetSP preset = KisResourceServerProvider::instance()->paintOpPresetServer()
+                                    ->resource(QString(), QString(), QStringLiteral("c) Pencil-2"));
+    if (!preset) { report(false, "setup", QStringLiteral("no preset")); return; }
+    vm->paintOpBox()->resourceSelected(preset);
+    pump(20);
+    KisPaintOpPresetSP cur = view->canvasBase()->resourceManager()->resource(KoCanvasResource::CurrentPaintOpPreset).value<KisPaintOpPresetSP>();
+    const qreal original = cur->settings()->paintOpSize();
+    const bool wasDirty = cur->isDirty();
+    report(!undo->canUndo(), "editorundo-empty-at-start", QString());
+
+    cur->settings()->setPaintOpSize(33);
+    wait(600);
+    report(undo->undoCount() == 1, "editorundo-one-step", QString::number(undo->undoCount()));
+    // a quick burst (slider drag) is one step
+    cur->settings()->setPaintOpSize(44);
+    wait(100);
+    cur->settings()->setPaintOpSize(55);
+    wait(600);
+    report(undo->undoCount() == 2, "editorundo-burst-is-one-step", QString::number(undo->undoCount()));
+
+    undo->undo();
+    pump(10);
+    report(qRound(cur->settings()->paintOpSize()) == 33, "editorundo-undo", QString::number(cur->settings()->paintOpSize()));
+    undo->undo();
+    pump(10);
+    report(qAbs(cur->settings()->paintOpSize() - original) < 0.01 && cur->isDirty() == wasDirty, "editorundo-undo-to-start-clean",
+           QStringLiteral("size %1 (was %2), dirty %3 (was %4)").arg(cur->settings()->paintOpSize()).arg(original)
+               .arg(cur->isDirty()).arg(wasDirty));
+    report(!undo->canUndo() && undo->canRedo(), "editorundo-stacks", QString());
+    undo->redo();
+    pump(10);
+    report(qRound(cur->settings()->paintOpSize()) == 33 && cur->isDirty(), "editorundo-redo",
+           QString::number(cur->settings()->paintOpSize()));
+
+    // Ctrl+Z while the editor has the keyboard: the brush, not the canvas
+    const bool shown = editor->isVisible();
+    QWidget *editorWindow = editor->window();
+    if (!shown) { editorWindow->show(); editor->show(); }
+    pump(5);
+    info(QStringLiteral("editor visible %1, window %2").arg(editor->isVisible()).arg(editorWindow->metaObject()->className()));
+    const int canvasUndoIndex = doc->undoStack()->index();
+    QKeyEvent ov(QEvent::ShortcutOverride, Qt::Key_Z, Qt::ControlModifier);
+    QApplication::sendEvent(editor, &ov);
+    QKeyEvent press(QEvent::KeyPress, Qt::Key_Z, Qt::ControlModifier);
+    QApplication::sendEvent(editor, &press);
+    pump(10);
+    report(ov.isAccepted() && qAbs(cur->settings()->paintOpSize() - original) < 0.01 && doc->undoStack()->index() == canvasUndoIndex,
+           "editorundo-ctrl-z", QString::number(cur->settings()->paintOpSize()));
+    if (!shown) editorWindow->hide();
+
+    // another brush: a fresh history
+    KisPaintOpPresetSP other = KisResourceServerProvider::instance()->paintOpPresetServer()
+                                   ->resource(QString(), QString(), QStringLiteral("b) Basic-5 Size Opacity"));
+    if (other) {
+        vm->paintOpBox()->resourceSelected(other);
+        pump(20);
+        report(!undo->canUndo() && !undo->canRedo(), "editorundo-new-brush-new-history", QString());
+    }
+}
 bool runNamed(const QString &name, KisMainWindow *w)
 {
     const QList<QPair<QString, std::function<void(KisMainWindow *)>>> tests = {
@@ -4220,6 +4302,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("lassofill"), testLassoFill},
         {QStringLiteral("menuletter"), testMenuLetter},
         {QStringLiteral("cursorlook"), testCursorLook},
+        {QStringLiteral("editorundo"), testEditorUndo},
         {QStringLiteral("laststroke"), testLastStroke},
         {QStringLiteral("blendertransform"), testBlenderTransform},
         {QStringLiteral("strokepoints"), testStrokePoints},

@@ -7,6 +7,7 @@
  */
 
 #include "widgets/kis_paintop_presets_editor.h"
+#include "GigaPresetEditorUndo.h"
 
 #include <QList>
 #include <QHBoxLayout>
@@ -74,6 +75,8 @@ struct KisPaintOpPresetsEditor::Private
     KisSignalAutoConnectionsStore widgetConnections;
 
     lager::state<KisLodAvailabilityData, lager::automatic_tag> lodAvailabilityData;
+
+    GigaPresetEditorUndo *gigaUndo {nullptr}; // Giga Sketch: undo/redo of brush changes
 };
 
 KisPaintOpPresetsEditor::KisPaintOpPresetsEditor(KisCanvasResourceProvider * resourceProvider,
@@ -93,6 +96,10 @@ KisPaintOpPresetsEditor::KisPaintOpPresetsEditor(KisCanvasResourceProvider * res
     m_d->favoriteResManager = favoriteResourceManager;
 
     m_d->uiWdgPaintOpPresetSettings.setupUi(this);
+
+    // Giga Sketch: Undo/Redo buttons (and Ctrl+Z inside the editor) for brush changes
+    m_d->gigaUndo = new GigaPresetEditorUndo(resourceProvider, this, m_d->uiWdgPaintOpPresetSettings.reloadPresetButton);
+    connect(m_d->gigaUndo, &GigaPresetEditorUndo::sigApplied, this, &KisPaintOpPresetsEditor::slotUpdatePresetSettings);
 
     m_d->layout = new QGridLayout(m_d->uiWdgPaintOpPresetSettings.frmOptionWidgetContainer);
 
@@ -892,6 +899,7 @@ void KisPaintOpPresetsEditor::updateThemedIcons()
     m_d->uiWdgPaintOpPresetSettings.newPresetEngineButton->setIcon(KisIconUtils::loadIcon("list-add"));
     m_d->uiWdgPaintOpPresetSettings.bnBlacklistPreset->setIcon(KisIconUtils::loadIcon("deletelayer"));
     m_d->uiWdgPaintOpPresetSettings.reloadPresetButton->setIcon(KisIconUtils::loadIcon("reload-preset-16"));
+    if (m_d->gigaUndo) m_d->gigaUndo->updateThemedIcons(); // Giga Sketch
     m_d->uiWdgPaintOpPresetSettings.renameBrushPresetButton->setIcon(KisIconUtils::loadIcon("document-edit"));
     m_d->uiWdgPaintOpPresetSettings.dirtyPresetIndicatorButton->setIcon(KisIconUtils::loadIcon("warning"));
     m_d->uiWdgPaintOpPresetSettings.brokenPresetIndicatorButton->setIcon(KisIconUtils::loadIcon("broken-preset"));
