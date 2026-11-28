@@ -13,6 +13,7 @@
 
 #include "kis_paintop_box.h"
 #include "GigaBrushPopup.h"
+#include "GigaQuickBar.h"
 
 #include <QHBoxLayout>
 #include <QToolButton>
@@ -458,6 +459,13 @@ KisPaintopBox::KisPaintopBox(KisViewManager *viewManager, QWidget *parent, const
     KisActionRegistry::instance()->propertizeAction("mirror_actions", action);
     action->setDefaultWidget(mirrorActions);
     viewManager->actionCollection()->addAction("mirror_actions", action);
+
+    // Giga Sketch: recent brushes, recent colors and palette swatches on the
+    // right of the top bar (placed after expanding_spacer_1 in gigasketch.xmlgui).
+    action = new QWidgetAction(this);
+    KisActionRegistry::instance()->propertizeAction("giga_quick_bar", action);
+    action->setDefaultWidget(new GigaQuickBar(viewManager, m_resourceProvider, this));
+    viewManager->actionCollection()->addAction("giga_quick_bar", action);
 
     action = new QWidgetAction(this);
     KisActionRegistry::instance()->propertizeAction(ResourceType::Workspaces, action);
@@ -1393,6 +1401,11 @@ void KisPaintopBox::gigaUpdateBarForTool(bool paintTool)
         if (QAction *action = m_viewManager->actionCollection()->action(QString::fromLatin1(name))) {
             action->setVisible(paintTool);
         }
+    }
+    // The quick bar stays (colors are useful with every tool); only its recent
+    // brushes hide.
+    if (QWidgetAction *quick = qobject_cast<QWidgetAction *>(m_viewManager->actionCollection()->action(QStringLiteral("giga_quick_bar")))) {
+        if (GigaQuickBar *bar = qobject_cast<GigaQuickBar *>(quick->defaultWidget())) bar->setPaintToolActive(paintTool);
     }
 }
 
