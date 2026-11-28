@@ -4198,6 +4198,113 @@ void testQuickBar(KisMainWindow *w)
     bar->setSectionVisible(GigaQuickBar::Brushes, true);
 }
 
+
+// Giga Sketch: stabilizer saved with the brush (KisSmoothingOptions::gigaSetCurrentPreset).
+void testBrushStabilizer(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    KisCanvas2 *canvas = view ? view->canvasBase() : nullptr;
+    if (!doc || !canvas) { report(false, "setup", QStringLiteral("no document/canvas")); return; }
+    KisViewManager *vm = view->viewManager();
+    w->setActiveView(view);
+    vm->setCurrentView(view);
+    pump(10);
+    KoToolManager::instance()->switchToolRequested(QStringLiteral("KritaShape/KisToolBrush"));
+    pump(20);
+    KisTool *brush = dynamic_cast<KisTool *>(KoToolManager::instance()->toolById(canvas, QStringLiteral("KritaShape/KisToolBrush")));
+    if (!brush) { report(false, "setup", QStringLiteral("no brush tool")); return; }
+    brush->optionWidgets();
+    pump(5);
+    QObject *optObj = nullptr;
+    QMetaObject::invokeMethod(brush, "gigaSmoothingOptions", Qt::DirectConnection, Q_RETURN_ARG(QObject *, optObj));
+    KisSmoothingOptions *o = qobject_cast<KisSmoothingOptions *>(optObj);
+    if (!o) { report(false, "setup", QStringLiteral("no smoothing options")); return; }
+    KoCanvasResourceProvider *res = canvas->resourceManager();
+    auto wait = [](int ms) { QElapsedTimer t; t.start(); while (t.elapsed() < ms) { pump(1); QThread::msleep(5); } };
+
+    KisPaintOpPresetResourceServer *server = KisResourceServerProvider::instance()->paintOpPresetServer();
+    KisPaintOpPresetSP a = server->resource(QString(), QString(), QStringLiteral("b) Basic-5 Size Opacity"));
+    KisPaintOpPresetSP b = server->resource(QString(), QString(), QStringLiteral("c) Pencil-2"));
+    if (!a || !b) { report(false, "setup", QStringLiteral("presets missing")); return; }
+    auto current = [&]() { return res->resource(KoCanvasResource::CurrentPaintOpPreset).value<KisPaintOpPresetSP>(); };
+    auto pick = [&](KisPaintOpPresetSP p) { vm->paintOpBox()->resourceSelected(p); pump(20); };
+
+    // the tool's own setting: Basic
+    pick(a);
+    o->setSmoothingType(KisSmoothingOptions::SIMPLE_SMOOTHING);
+    wait(700); // the config write is delayed 500 ms
+    report(!o->gigaIsSavedWithPreset(), "brushstab-default-not-saved", QString());
+
+    // 1. popup checkbox: brush A keeps its own stabilizer
+    GigaBrushPopup::setRightClickMode(GigaBrushPopup::BrushPopup);
+    GigaBrushPopup *popup = dynamic_cast<GigaBrushPopup *>(brush->popupWidget());
+    if (!popup) { report(false, "setup", QStringLiteral("no brush popup")); return; }
+    popup->setTool(brush);
+    popup->popup(canvas->canvasWidget()->rect().center());
+    pump(10);
+    report(popup->smoothingSavedCheck() && popup->smoothingSavedCheck()->isVisible()
+           && !popup->smoothingSavedCheck()->isChecked(), "brushstab-popup-checkbox", QString());
+    popup->smoothingSavedCheck()->setChecked(true);
+    pump(5);
+    popup->smoothingModeCombo()->setCurrentIndex(KisSmoothingOptions::STABILIZER);
+    pump(5);
+    popup->dismiss();
+    wait(700);
+    KisPaintOpPresetSP cur = current();
+    report(cur && cur->settings()->getBool("GigaStabilizer/Saved")
+           && cur->settings()->getInt("GigaStabilizer/Type") == KisSmoothingOptions::STABILIZER,
+           "brushstab-written-to-brush", cur ? QString::number(cur->settings()->getInt("GigaStabilizer/Type", -1)) : QString());
+    report(KisConfig(true).lineSmoothingType() == KisSmoothingOptions::SIMPLE_SMOOTHING, "brushstab-tool-config-untouched",
+           QString::number(KisConfig(true).lineSmoothingType()));
+
+    // 2. brush B (no saved stabilizer): the tool's own comes back
+    pick(b);
+    report(o->smoothingType() == KisSmoothingOptions::SIMPLE_SMOOTHING && !o->gigaIsSavedWithPreset(),
+           "brushstab-other-brush-tool-setting", QString::number(o->smoothingType()));
+
+    // 3. back to A: its stabilizer again, Tool Options shows it
+    pick(a);
+    report(o->smoothingType() == KisSmoothingOptions::STABILIZER && o->gigaIsSavedWithPreset(),
+           "brushstab-back-to-brush", QString::number(o->smoothingType()));
+    QComboBox *toolCombo = nullptr;
+    for (QWidget *ow : brush->optionWidgets()) {
+        for (QComboBox *cb : ow->findChildren<QComboBox *>()) {
+            if (cb->count() == 6 && cb->itemText(5).contains(QStringLiteral("Curve"))) toolCombo = cb;
+        }
+    }
+    report(!toolCombo || toolCombo->currentIndex() == KisSmoothingOptions::STABILIZER, "brushstab-tooloptions",
+           toolCombo ? QString::number(toolCombo->currentIndex()) : QStringLiteral("no combo found"));
+
+    // 4. edits while A is current go to A, not to the tool
+    o->setCurveAmount(0.9);
+    wait(700);
+    report(qAbs(current()->settings()->getDouble("GigaStabilizer/CurveAmount") - 0.9) < 1e-6
+           && qAbs(KisConfig(true).readEntry<qreal>("GigaCurveSmoothingAmount", 0.5) - 0.9) > 1e-6,
+           "brushstab-edits-go-to-brush", QStringLiteral("brush %1, config %2, bound %3")
+               .arg(current()->settings()->getDouble("GigaStabilizer/CurveAmount", -1))
+               .arg(KisConfig(true).readEntry<qreal>("GigaCurveSmoothingAmount", -1)).arg(o->gigaIsSavedWithPreset()));
+
+    // 4b. a change in the brush editor rewrites the preset from its pages: the saved stabilizer stays
+    QMetaObject::invokeMethod(vm->paintOpBox(), "slotGuiChangedCurrentPreset", Qt::DirectConnection);
+    pump(5);
+    report(current()->settings()->getBool("GigaStabilizer/Saved", false)
+           && current()->settings()->getInt("GigaStabilizer/Type", -1) == KisSmoothingOptions::STABILIZER,
+           "brushstab-survives-editor-change", QString());
+
+    // 5. unchecking: A forgets it, the tool's own comes back
+    popup->popup(canvas->canvasWidget()->rect().center());
+    pump(10);
+    report(popup->smoothingSavedCheck()->isChecked(), "brushstab-popup-shows-saved", QString());
+    popup->smoothingSavedCheck()->setChecked(false);
+    pump(5);
+    popup->dismiss();
+    pump(5);
+    report(!current()->settings()->getBool("GigaStabilizer/Saved", false)
+           && o->smoothingType() == KisSmoothingOptions::SIMPLE_SMOOTHING, "brushstab-unsave",
+           QString::number(o->smoothingType()));
+}
+
 bool runNamed(const QString &name, KisMainWindow *w)
 {
     const QList<QPair<QString, std::function<void(KisMainWindow *)>>> tests = {
@@ -4220,6 +4327,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("lassofill"), testLassoFill},
         {QStringLiteral("menuletter"), testMenuLetter},
         {QStringLiteral("cursorlook"), testCursorLook},
+        {QStringLiteral("brushstab"), testBrushStabilizer},
         {QStringLiteral("laststroke"), testLastStroke},
         {QStringLiteral("blendertransform"), testBlenderTransform},
         {QStringLiteral("strokepoints"), testStrokePoints},

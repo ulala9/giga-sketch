@@ -350,6 +350,11 @@ void GigaBrushPopup::slotPresetChosen(KoResourceSP resource)
 void GigaBrushPopup::slotCanvasResourceChanged(int key, const QVariant &)
 {
     if (!isVisible() || m_syncing) return;
+    if (key == KoCanvasResource::CurrentPaintOpPreset) {
+        // Giga Sketch: the new brush may keep its own stabilizer. The tool
+        // switches its smoothing options in its own handler; read them after.
+        QTimer::singleShot(0, this, [this]() { if (isVisible()) syncSmoothing(); });
+    }
     // e.g. [ and ] while the popup is open, or a brush picked elsewhere.
     if (key == KoCanvasResource::Size || key == KoCanvasResource::Fade || key == KoCanvasResource::CurrentPaintOpPreset) {
         syncFromCanvas();
@@ -470,6 +475,23 @@ void GigaBrushPopup::buildSmoothingSection(QLayout *layout)
                               << i18nc("@item:inlistbox Brush Smoothing", "Smooth Curve"));
     m_smoothingMode->setToolTip(i18n("How the brush smooths your stroke. The same setting as Brush Smoothing in Tool Options."));
     v->addWidget(makeRow(section, new QLabel(i18n("Stabilizer:")), m_smoothingMode));
+
+    // Giga Sketch: the brush can keep its own stabilizer (switching brushes
+    // then switches the stabilizer too).
+    m_smoothingSaved = new QCheckBox(i18n("Save with this brush"), section);
+    m_smoothingSaved->setObjectName(QStringLiteral("GigaBrushPopupSmoothingSaved"));
+    m_smoothingSaved->setToolTip(i18n("This brush keeps its own stabilizer: picking it switches the stabilizer too, "
+                                      "and changes here are saved with the brush (save the brush to keep them). "
+                                      "Brushes without it use the tool's stabilizer."));
+    v->addWidget(m_smoothingSaved);
+    connect(m_smoothingSaved, &QCheckBox::toggled, this, [this](bool on) {
+        if (m_syncing) return;
+        if (KisSmoothingOptions *o = smoothing()) {
+            o->gigaSetSavedWithPreset(on);
+            pushSmoothingToTool();
+            syncSmoothing();
+        }
+    });
 
     auto percentSlider = [section](const QString &tip) {
         KisSliderSpinBox *slider = new KisSliderSpinBox(section);
@@ -624,6 +646,7 @@ void GigaBrushPopup::syncSmoothing()
     if (o) {
         m_syncing = true;
         m_smoothingMode->setCurrentIndex(int(o->smoothingType()));
+        m_smoothingSaved->setChecked(o->gigaIsSavedWithPreset());
         m_curveAmount->setValue(qRound(o->curveAmount() * 100));
         m_curveSpeed->setValue(qRound(o->curveSpeedInfluence() * 100));
         m_curvePressure->setValue(qRound(o->curvePressureInfluence() * 100));

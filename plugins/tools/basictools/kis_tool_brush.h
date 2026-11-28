@@ -114,6 +114,12 @@ public Q_SLOTS:
     /// Giga Sketch: this tool's smoothing options, for the brush popup (the
     /// accessor in KisToolFreehand is protected). Called by name, see above.
     QObject *gigaSmoothingOptions() const;
+    /// Giga Sketch: a brush can keep its own stabilizer; tell the smoothing
+    /// options which brush is current (see KisSmoothingOptions::gigaSetCurrentPreset).
+    void gigaUpdatePresetStabilizer();
+
+public:
+    void canvasResourceChanged(int key, const QVariant &v) override;
 
 Q_SIGNALS:
     void smoothnessQualityChanged();

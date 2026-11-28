@@ -11,6 +11,7 @@
 #include <QSharedPointer>
 #include <QScopedPointer>
 #include <kritaui_export.h>
+#include <kis_types.h>
 
 
 class KRITAUI_EXPORT KisSmoothingOptions : public QObject
@@ -102,13 +103,31 @@ public:
     bool curveShowLagLine() const;
     void setCurveShowLagLine(bool value);
 
+    // Giga Sketch: stabilizer saved with the brush preset.
+    // The tool calls gigaSetCurrentPreset() whenever the brush changes. If that
+    // preset has a saved stabilizer ("GigaStabilizer/Saved"), these options
+    // switch to it, and later edits are written into the preset (it shows as
+    // modified) instead of the config. A preset without one brings the tool's
+    // own settings back. The config always keeps the tool's own settings.
+    void gigaSetCurrentPreset(KisPaintOpSettingsSP settings);
+    /// The current preset keeps its own stabilizer (checkbox in the brush popup).
+    void gigaSetSavedWithPreset(bool saved);
+    bool gigaIsSavedWithPreset() const;
+    static bool gigaPresetHasStabilizer(const KisPropertiesConfiguration *settings);
+
 Q_SIGNALS:
     void sigSmoothingTypeChanged();
+    /// Giga Sketch: all values were replaced at once (brush switch).
+    void sigGigaValuesReplaced();
 
 private Q_SLOTS:
     void slotWriteConfig();
 
 private:
+    void gigaWriteValues(KisPropertiesConfiguration *config) const;
+    void gigaReadValues(const KisPropertiesConfiguration *config);
+    void gigaFlushPendingWrite();
+
     struct Private;
     const QScopedPointer<Private> m_d;
 };

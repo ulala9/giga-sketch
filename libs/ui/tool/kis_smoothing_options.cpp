@@ -7,6 +7,8 @@
 
 #include "kis_config.h"
 #include "kis_signal_compressor.h"
+#include <brushengine/kis_paintop_settings.h>
+#include <kis_properties_configuration.h>
 
 struct KisSmoothingOptions::Private {
     Private(bool useSavedSmoothing)
@@ -68,6 +70,11 @@ struct KisSmoothingOptions::Private {
     bool curveCatchUp;
     int curveCatchUpTime;
     bool curveShowLagLine;
+
+    // Giga Sketch: stabilizer saved with the brush preset
+    KisPaintOpSettingsSP gigaPreset;       // the current brush's settings
+    bool gigaBound {false};                // values come from (and go to) gigaPreset
+    KisPropertiesConfigurationSP gigaOwn;  // the tool's own values while bound
 };
 
 KisSmoothingOptions::KisSmoothingOptions(bool useSavedSmoothing)
@@ -276,6 +283,12 @@ void KisSmoothingOptions::setCurveShowLagLine(bool value)
 
 void KisSmoothingOptions::slotWriteConfig()
 {
+    // Giga Sketch: while the brush keeps its own stabilizer, edits go there.
+    if (m_d->gigaBound && m_d->gigaPreset) {
+        gigaWriteValues(m_d->gigaPreset.data());
+        return;
+    }
+
     KisConfig cfg(false);
     cfg.setLineSmoothingType(m_d->smoothingType);
     cfg.setLineSmoothingDistanceMin(m_d->smoothnessDistanceMin);
@@ -294,4 +307,133 @@ void KisSmoothingOptions::slotWriteConfig()
     cfg.writeEntry<bool>("GigaCurveSmoothingCatchUp", m_d->curveCatchUp);
     cfg.writeEntry<int>("GigaCurveSmoothingCatchUpTime", m_d->curveCatchUpTime);
     cfg.writeEntry<bool>("GigaCurveSmoothingShowLagLine", m_d->curveShowLagLine);
+}
+
+// ---------------------------------------------------------------------------
+// Giga Sketch: stabilizer saved with the brush preset
+// ---------------------------------------------------------------------------
+
+namespace {
+const char *GIGA_SAVED = "GigaStabilizer/Saved";
+}
+
+bool KisSmoothingOptions::gigaPresetHasStabilizer(const KisPropertiesConfiguration *settings)
+{
+    return settings && settings->getBool(GIGA_SAVED, false);
+}
+
+void KisSmoothingOptions::gigaWriteValues(KisPropertiesConfiguration *c) const
+{
+    c->setProperty(GIGA_SAVED, true);
+    c->setProperty("GigaStabilizer/Type", int(m_d->smoothingType));
+    c->setProperty("GigaStabilizer/DistanceMin", m_d->smoothnessDistanceMin);
+    c->setProperty("GigaStabilizer/DistanceMax", m_d->smoothnessDistanceMax);
+    c->setProperty("GigaStabilizer/DistanceKeepAspect", m_d->smoothnessDistanceKeepAspectRatio);
+    c->setProperty("GigaStabilizer/TailAggressiveness", m_d->tailAggressiveness);
+    c->setProperty("GigaStabilizer/SmoothPressure", m_d->smoothPressure);
+    c->setProperty("GigaStabilizer/ScalableDistance", m_d->useScalableDistance);
+    c->setProperty("GigaStabilizer/DelayDistance", m_d->delayDistance);
+    c->setProperty("GigaStabilizer/UseDelayDistance", m_d->useDelayDistance);
+    c->setProperty("GigaStabilizer/FinishStabilizedCurve", m_d->finishStabilizedCurve);
+    c->setProperty("GigaStabilizer/StabilizeSensors", m_d->stabilizeSensors);
+    c->setProperty("GigaStabilizer/CurveAmount", m_d->curveAmount);
+    c->setProperty("GigaStabilizer/CurveSpeedInfluence", m_d->curveSpeedInfluence);
+    c->setProperty("GigaStabilizer/CurvePressureInfluence", m_d->curvePressureInfluence);
+    c->setProperty("GigaStabilizer/CurveCatchUp", m_d->curveCatchUp);
+    c->setProperty("GigaStabilizer/CurveCatchUpTime", m_d->curveCatchUpTime);
+    c->setProperty("GigaStabilizer/CurveShowLagLine", m_d->curveShowLagLine);
+}
+
+void KisSmoothingOptions::gigaReadValues(const KisPropertiesConfiguration *c)
+{
+    // Missing keys keep the current value.
+    int type = c->getInt("GigaStabilizer/Type", int(m_d->smoothingType));
+    if (type < NO_SMOOTHING || type > CURVE_SMOOTHING) type = SIMPLE_SMOOTHING;
+    m_d->smoothingType = SmoothingType(type);
+    m_d->smoothnessDistanceMin = c->getDouble("GigaStabilizer/DistanceMin", m_d->smoothnessDistanceMin);
+    m_d->smoothnessDistanceMax = c->getDouble("GigaStabilizer/DistanceMax", m_d->smoothnessDistanceMax);
+    m_d->smoothnessDistanceKeepAspectRatio = c->getBool("GigaStabilizer/DistanceKeepAspect", m_d->smoothnessDistanceKeepAspectRatio);
+    m_d->tailAggressiveness = c->getDouble("GigaStabilizer/TailAggressiveness", m_d->tailAggressiveness);
+    m_d->smoothPressure = c->getBool("GigaStabilizer/SmoothPressure", m_d->smoothPressure);
+    m_d->useScalableDistance = c->getBool("GigaStabilizer/ScalableDistance", m_d->useScalableDistance);
+    m_d->delayDistance = c->getDouble("GigaStabilizer/DelayDistance", m_d->delayDistance);
+    m_d->useDelayDistance = c->getBool("GigaStabilizer/UseDelayDistance", m_d->useDelayDistance);
+    m_d->finishStabilizedCurve = c->getBool("GigaStabilizer/FinishStabilizedCurve", m_d->finishStabilizedCurve);
+    m_d->stabilizeSensors = c->getBool("GigaStabilizer/StabilizeSensors", m_d->stabilizeSensors);
+    m_d->curveAmount = c->getDouble("GigaStabilizer/CurveAmount", m_d->curveAmount);
+    m_d->curveSpeedInfluence = c->getDouble("GigaStabilizer/CurveSpeedInfluence", m_d->curveSpeedInfluence);
+    m_d->curvePressureInfluence = c->getDouble("GigaStabilizer/CurvePressureInfluence", m_d->curvePressureInfluence);
+    m_d->curveCatchUp = c->getBool("GigaStabilizer/CurveCatchUp", m_d->curveCatchUp);
+    m_d->curveCatchUpTime = qBound(0, c->getInt("GigaStabilizer/CurveCatchUpTime", m_d->curveCatchUpTime), 1000);
+    m_d->curveShowLagLine = c->getBool("GigaStabilizer/CurveShowLagLine", m_d->curveShowLagLine);
+}
+
+void KisSmoothingOptions::gigaFlushPendingWrite()
+{
+    // A pending write belongs to the old target (config or the old preset).
+    if (m_d->writeCompressor.isActive()) {
+        m_d->writeCompressor.stop();
+        slotWriteConfig();
+    }
+}
+
+void KisSmoothingOptions::gigaSetCurrentPreset(KisPaintOpSettingsSP settings)
+{
+    if (settings == m_d->gigaPreset && m_d->gigaBound == gigaPresetHasStabilizer(settings.data())) {
+        return;
+    }
+    gigaFlushPendingWrite();
+    m_d->gigaPreset = settings;
+
+    const bool saved = gigaPresetHasStabilizer(settings.data());
+    if (saved) {
+        if (!m_d->gigaBound) {
+            m_d->gigaOwn = new KisPropertiesConfiguration();
+            gigaWriteValues(m_d->gigaOwn.data());
+            m_d->gigaBound = true;
+        }
+        gigaReadValues(settings.data());
+    } else if (m_d->gigaBound) {
+        if (m_d->gigaOwn) gigaReadValues(m_d->gigaOwn.data());
+        m_d->gigaOwn.clear();
+        m_d->gigaBound = false;
+    } else {
+        return; // nothing changed
+    }
+    Q_EMIT sigSmoothingTypeChanged();
+    Q_EMIT sigGigaValuesReplaced();
+}
+
+void KisSmoothingOptions::gigaSetSavedWithPreset(bool saved)
+{
+    if (!m_d->gigaPreset || saved == m_d->gigaBound) return;
+    gigaFlushPendingWrite();
+
+    if (saved) {
+        // The brush takes the current settings; the tool's own stay as they are.
+        m_d->gigaOwn = new KisPropertiesConfiguration();
+        gigaWriteValues(m_d->gigaOwn.data());
+        m_d->gigaBound = true;
+        gigaWriteValues(m_d->gigaPreset.data());
+    } else {
+        // The brush forgets its stabilizer; the tool's own settings come back.
+        const QStringList keys = m_d->gigaPreset->getProperties().keys();
+        for (const QString &key : keys) {
+            if (key.startsWith(QLatin1String("GigaStabilizer/"))) {
+                m_d->gigaPreset->removeProperty(key);
+            }
+        }
+        // removeProperty() doesn't mark the preset modified; this does.
+        m_d->gigaPreset->setProperty(GIGA_SAVED, false);
+        if (m_d->gigaOwn) gigaReadValues(m_d->gigaOwn.data());
+        m_d->gigaOwn.clear();
+        m_d->gigaBound = false;
+        Q_EMIT sigSmoothingTypeChanged();
+        Q_EMIT sigGigaValuesReplaced();
+    }
+}
+
+bool KisSmoothingOptions::gigaIsSavedWithPreset() const
+{
+    return m_d->gigaBound;
 }

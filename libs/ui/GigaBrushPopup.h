@@ -77,6 +77,7 @@ public:
     KisDoubleSliderSpinBox *hardnessSlider() const { return m_hardness; }
     QWidget *smoothingSection() const { return m_smoothingSection; }
     QComboBox *smoothingModeCombo() const { return m_smoothingMode; }
+    QCheckBox *smoothingSavedCheck() const { return m_smoothingSaved; }
     KisSliderSpinBox *curveAmountSlider() const { return m_curveAmount; }
     KisDoubleSliderSpinBox *distanceSlowSlider() const { return m_distanceSlow; }
 
@@ -122,6 +123,7 @@ private:
     QPointer<KisTool> m_tool;
     QWidget *m_smoothingSection {nullptr};
     QComboBox *m_smoothingMode {nullptr};
+    QCheckBox *m_smoothingSaved {nullptr}; // Giga Sketch: stabilizer saved with the brush
     // Each setting sits in its own row widget (label + slider) so rows can be
     // shown per mode.
     QWidget *m_curveAmountRow {nullptr};

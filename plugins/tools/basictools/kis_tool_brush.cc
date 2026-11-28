@@ -27,6 +27,8 @@
 #include <kis_action_registry.h>
 #include "kis_cursor.h"
 #include "kis_config.h"
+#include <brushengine/kis_paintop_preset.h>
+#include <KoCanvasResourceProvider.h>
 #include "kis_slider_spin_box.h"
 #include "kundo2magicstring.h"
 
@@ -83,6 +85,10 @@ void KisToolBrush::activate(const QSet<KoShape*> &shapes)
 
     m_configGroup = KSharedConfig::openConfig()->group(toolId());
     optionWidgets(); // Ensure m_chkAssistant is initialized.
+    // Giga Sketch: this brush may keep its own stabilizer
+    connect(smoothingOptions().data(), &KisSmoothingOptions::sigGigaValuesReplaced,
+            this, &KisToolBrush::gigaSyncSmoothingWidgets, Qt::UniqueConnection);
+    gigaUpdatePresetStabilizer();
     QAction *toggleaction = action("toggle_assistant");
     connect(toggleaction, SIGNAL(triggered(bool)), m_chkAssistant, SLOT(toggle()), Qt::UniqueConnection);
 }
@@ -440,6 +446,24 @@ void KisToolBrush::setStabilizeSensors(bool value)
 bool KisToolBrush::stabilizeSensors() const
 {
     return smoothingOptions()->stabilizeSensors();
+}
+
+void KisToolBrush::canvasResourceChanged(int key, const QVariant &v)
+{
+    KisToolFreehand::canvasResourceChanged(key, v);
+    if (key == KoCanvasResource::CurrentPaintOpPreset && isActive()) {
+        gigaUpdatePresetStabilizer();
+    }
+}
+
+void KisToolBrush::gigaUpdatePresetStabilizer()
+{
+    // GUI thread. A stroke still landing (Smooth Curve tail) keeps the
+    // settings it started with: the helper reads them per event, and the
+    // tail only animates, so switching now is harmless.
+    KisPaintOpPresetSP preset = canvas() ? canvas()->resourceManager()->resource(KoCanvasResource::CurrentPaintOpPreset).value<KisPaintOpPresetSP>()
+                                         : KisPaintOpPresetSP();
+    smoothingOptions()->gigaSetCurrentPreset(preset ? preset->settings() : KisPaintOpSettingsSP());
 }
 
 QObject *KisToolBrush::gigaSmoothingOptions() const
