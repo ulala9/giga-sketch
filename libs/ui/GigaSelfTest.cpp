@@ -4198,6 +4198,123 @@ void testQuickBar(KisMainWindow *w)
     bar->setSectionVisible(GigaQuickBar::Brushes, true);
 }
 
+
+
+// Giga Sketch: moving grain (KisTextureOptionData::gigaGrainMode). With the grain moving at
+// Movement 0 every dab gets the same part of the pattern, so the line has streaks along the
+// stroke: neighbor pixels along a row differ much less than with the grain fixed to the canvas.
+void testMovingGrain(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    KisCanvas2 *canvas = view ? view->canvasBase() : nullptr;
+    if (!doc || !canvas) { report(false, "setup", QStringLiteral("no document/canvas")); return; }
+    KisImageSP image = doc->image();
+    KisViewManager *vm = view->viewManager();
+    w->setActiveView(view);
+    vm->setCurrentView(view);
+    pump(10);
+    auto pass = [&](int ms, bool waitIdle = true) {
+        QElapsedTimer t;
+        t.start();
+        while (t.elapsed() < ms) { pump(1); QThread::msleep(5); }
+        t.restart();
+        while (waitIdle && !image->isIdle() && t.elapsed() < 5000) { pump(1); QThread::msleep(5); }
+        pump(5);
+    };
+    KisNodeSP layer = image->root()->firstChild();
+    layer->paintDevice()->setDefaultPixel(KoColor::createTransparent(layer->paintDevice()->colorSpace()));
+    layer->paintDevice()->clear();
+    layer->setDirty();
+    vm->nodeManager()->slotNonUiActivatedNode(layer);
+    pump(5);
+    if (vm->activeNode() != layer) {
+        view->setCurrentNode(layer);
+        canvas->resourceManager()->setResource(KoCanvasResource::CurrentKritaNode, QVariant::fromValue(KisNodeWSP(layer)));
+    }
+    pass(100);
+
+    // a bundled pixel brush with a pattern
+    KisPaintOpPresetSP textured;
+    KisResourceModel model(ResourceType::PaintOpPresets);
+    for (int r = 0; r < model.rowCount() && !textured; r++) {
+        KisPaintOpPresetSP p = model.resourceForIndex(model.index(r, 0)).dynamicCast<KisPaintOpPreset>();
+        if (p && p->paintOp().id() == QLatin1String("paintbrush") && p->settings()->getBool("Texture/Pattern/Enabled")) textured = p;
+    }
+    if (!textured) { report(false, "setup", QStringLiteral("no textured preset")); return; }
+    // a plain round brush with that preset's pattern (the bundled textured brushes have
+    // fades and wet edges that hide what this test looks at)
+    KisPaintOpPresetSP plain = KisResourceServerProvider::instance()->paintOpPresetServer()
+                                   ->resource(QString(), QString(), QStringLiteral("b) Basic-5 Size Opacity"));
+    if (plain) {
+        Q_FOREACH (const QString &key, textured->settings()->getPropertiesKeys()) {
+            if (key.startsWith(QLatin1String("Texture/"))) plain->settings()->setProperty(key, textured->settings()->getProperty(key));
+        }
+        textured = plain;
+    }
+    vm->paintOpBox()->resourceSelected(textured);
+    pump(20);
+    KoToolManager::instance()->switchToolRequested(QStringLiteral("KritaShape/KisToolBrush"));
+    pump(20);
+    KisTool *brush = dynamic_cast<KisTool *>(KoToolManager::instance()->toolById(canvas, QStringLiteral("KritaShape/KisToolBrush")));
+    if (!brush) { report(false, "setup", QStringLiteral("no brush tool")); return; }
+    KoCanvasResourceProvider *res = canvas->resourceManager();
+    KisPaintOpPresetSP preset = res->resource(KoCanvasResource::CurrentPaintOpPreset).value<KisPaintOpPresetSP>();
+    preset->settings()->setPaintOpSize(40.0);
+    res->setResource(KoCanvasResource::Opacity, 1.0);
+    pass(50);
+    info(QStringLiteral("preset %1, texture mode %2").arg(preset->name())
+             .arg(preset->settings()->getInt("Texture/Pattern/TexturingMode")));
+
+    QWidget *cw = canvas->canvasWidget();
+    const QPointF centerImg = canvas->coordinatesConverter()->widgetToImage(QPointF(cw->rect().center()));
+    auto toWidget = [&](const QPointF &imagePt) { return canvas->coordinatesConverter()->imageToWidget(imagePt).toPoint(); };
+    auto setGrain = [&](int mode, qreal movement) {
+        preset->settings()->setProperty("Texture/Pattern/GigaGrainMode", mode);
+        preset->settings()->setProperty("Texture/Pattern/GigaGrainMovement", movement);
+        pump(5);
+    };
+
+    // Two taps at different places: moving grain gives both dabs the same part of the
+    // pattern (identical pixels), fixed grain shows different parts of it.
+    auto tapPair = [&](int idx) {
+        const QPointF p1(centerImg.x() - 200 + 0.5, centerImg.y() - 170 - 60 * idx + 0.5);
+        const QPointF p2 = p1 + QPointF(137, 0);
+        auto tap = [&](const QPointF &img) {
+            const QPoint wp = toWidget(img);
+            const QPointF doc = canvas->coordinatesConverter()->imageToDocument(img);
+            for (int phase = 0; phase < 2; phase++) {
+                QMouseEvent e(phase == 0 ? QEvent::MouseButtonPress : QEvent::MouseButtonRelease, wp, cw->mapToGlobal(wp),
+                              Qt::LeftButton, phase == 1 ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+                QSpontaneKeyEvent::setSpontaneous(&e);
+                KoPointerEvent ev(&e, doc);
+                if (phase == 0) brush->beginPrimaryAction(&ev); else brush->endPrimaryAction(&ev);
+            }
+            pass(300);
+        };
+        tap(p1);
+        tap(p2);
+        int diff = 0, painted = 0;
+        for (int dy = -15; dy <= 15; dy++) for (int dx = -15; dx <= 15; dx++) {
+            QColor a, b;
+            layer->paintDevice()->pixel(int(p1.x()) + dx, int(p1.y()) + dy, &a);
+            layer->paintDevice()->pixel(int(p2.x()) + dx, int(p2.y()) + dy, &b);
+            diff += qAbs(a.alpha() - b.alpha());
+            if (a.alpha() > 0) painted++;
+        }
+        return QPair<int, int>(diff, painted);
+    };
+    setGrain(0, 0.5);
+    const QPair<int, int> fixedTaps = tapPair(0);
+    setGrain(1, 0.0);
+    const QPair<int, int> movingTaps = tapPair(1);
+    const QString tapDetail = QStringLiteral("fixed diff %1 (%2 px), moving diff %3 (%4 px)")
+                                  .arg(fixedTaps.first).arg(fixedTaps.second).arg(movingTaps.first).arg(movingTaps.second);
+    report(fixedTaps.second > 50 && fixedTaps.first > 200, "grain-fixed-taps-differ", tapDetail);
+    report(movingTaps.second > 50 && movingTaps.first < fixedTaps.first / 4, "grain-moving-taps-same", tapDetail);
+
+    setGrain(0, 0.5);
+}
 bool runNamed(const QString &name, KisMainWindow *w)
 {
     const QList<QPair<QString, std::function<void(KisMainWindow *)>>> tests = {
@@ -4220,6 +4337,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("lassofill"), testLassoFill},
         {QStringLiteral("menuletter"), testMenuLetter},
         {QStringLiteral("cursorlook"), testCursorLook},
+        {QStringLiteral("movinggrain"), testMovingGrain},
         {QStringLiteral("laststroke"), testLastStroke},
         {QStringLiteral("blendertransform"), testBlenderTransform},
         {QStringLiteral("strokepoints"), testStrokePoints},

@@ -64,7 +64,9 @@ struct  PAINTOP_EXPORT KisTextureOptionData : boost::equality_comparable<KisText
                 lhs.cutOffLeft == rhs.cutOffLeft &&
                 lhs.cutOffRight == rhs.cutOffRight &&
                 lhs.invert == rhs.invert &&
-                lhs.autoInvertOnErase == rhs.autoInvertOnErase;
+                lhs.autoInvertOnErase == rhs.autoInvertOnErase &&
+                lhs.gigaGrainMode == rhs.gigaGrainMode &&
+                lhs.gigaGrainMovement == rhs.gigaGrainMovement;
 
     }
 
@@ -88,6 +90,14 @@ struct  PAINTOP_EXPORT KisTextureOptionData : boost::equality_comparable<KisText
     int cutOffRight {255};
     bool invert {false};
     bool autoInvertOnErase {false};
+
+    // Giga Sketch: where the pattern sits.
+    // 0 = fixed to the canvas (Krita's behavior), 1 = moves with the stroke:
+    // the pattern is placed relative to each dab and scrolls by
+    // gigaGrainMovement × the distance drawn (0 = stamped with every dab,
+    // streaky; 1 = rolls along like a paint roller).
+    int gigaGrainMode {0};
+    qreal gigaGrainMovement {0.5};
 
     bool read(const KisPropertiesConfiguration *setting);
     void write(KisPropertiesConfiguration *setting) const;

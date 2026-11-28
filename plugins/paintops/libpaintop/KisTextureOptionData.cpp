@@ -28,6 +28,9 @@ bool KisTextureOptionData::read(const KisPropertiesConfiguration *setting)
     cutOffRight = setting->getInt("Texture/Pattern/CutoffRight", 255);
     invert = setting->getBool("Texture/Pattern/Invert");
     autoInvertOnErase = setting->getBool("Texture/Pattern/AutoInvertOnErase");
+    // Giga Sketch: moving grain (stock Krita ignores these keys)
+    gigaGrainMode = qBound(0, setting->getInt("Texture/Pattern/GigaGrainMode", 0), 1);
+    gigaGrainMovement = qBound(0.0, setting->getDouble("Texture/Pattern/GigaGrainMovement", 0.5), 1.0);
 
     // TODO: we use a hack here and explicitly do not load MaximumOffsetX/Y
     // here, since they are updated by the model when a pattern is loaded.
@@ -58,6 +61,10 @@ void KisTextureOptionData::write(KisPropertiesConfiguration *setting) const
     setting->setProperty("Texture/Pattern/AutoInvertOnErase", autoInvertOnErase);
     setting->setProperty("Texture/Pattern/isRandomOffsetX", isRandomOffsetX);
     setting->setProperty("Texture/Pattern/isRandomOffsetY", isRandomOffsetY);
+    if (gigaGrainMode != 0) { // Giga Sketch: presets with fixed grain stay as they were
+        setting->setProperty("Texture/Pattern/GigaGrainMode", gigaGrainMode);
+        setting->setProperty("Texture/Pattern/GigaGrainMovement", gigaGrainMovement);
+    }
 }
 
 KisPaintopLodLimitations KisTextureOptionData::lodLimitations() const

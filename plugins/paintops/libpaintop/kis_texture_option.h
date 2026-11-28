@@ -65,6 +65,10 @@ private:
     bool m_isRandomOffsetX {false};
     bool m_isRandomOffsetY {false};
     KisTextureOptionData::TexturingMode m_texturingMode {KisTextureOptionData::MULTIPLY};
+    // Giga Sketch: moving grain (see KisTextureOptionData::gigaGrainMode)
+    int m_gigaGrainMode {0};
+    qreal m_gigaGrainMovement {0.5};
+    QPoint gigaPatternOrigin(const QPoint &dabOffset, const KisPaintInformation &info) const;
     bool m_useSoftTexturing {false};
     KoAbstractGradientSP m_gradient;
     KoCachedGradient m_cachedGradient;
