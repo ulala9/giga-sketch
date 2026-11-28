@@ -1040,3 +1040,76 @@ Judge text work by "no new failures": `ctest -R "[Tt]ext|[Ff]ont|[Ss]vg"`.
   dtor deletes the frame) → never delete the chooser/palette view yourself.
 - Self-test `quickbar` (switches to Photoshop mode, widens the window to 2000 px). Gotcha: the palette undo stack
   can stay canUndo() forever → never loop `while (canUndo()) undo()`.
+
+## Brush editor (Phase 7, 9 branches, 2026-11-28)
+- **Taper** (`feature/brush-taper`): settings `GigaTaperSettings` (`libs/image/brushengine/GigaTaper.{h,cpp}`, preset
+  keys `GigaTaper/StartLength|EndLength` (× brush diameter), `Size`, `Opacity`, `UsePressure`; written only once used).
+  `KisPaintInformation` has `gigaTaperSize()/gigaTaperOpacity()` (default 1, mixed in `mixOtherImpl` like pressure;
+  Private is rebuilt there, so they are set after). `KisSizeOption` is now `class KisSizeOption : KisStandardOption<…>`
+  whose `apply()` multiplies by it (even when Size is unchecked); `KisOpacityOption::apply` (both) and
+  `KisFlowOpacityOption2::apply` multiply by the opacity factor. Helper (`kis_tool_freehand_helper.cpp`, GUI thread):
+  `taperBegin()` in initPaintImpl reads the preset; the low-level `paintAt/paintLine/paintBezierCurve(int id, …)` call
+  `taperApply()` (arc length per stroke info id, so mirror/multibrush hands work; a single dab at distance 0 = tap is
+  never tapered). End taper: `taperHoldsEnd` in Smooth Curve keeps `taperEndPx` of segments in `taperHeld`
+  (`curvePaintSegments`); pen-up: `taperStartTail()` runs the tail on a *copy* of KisCurveSmoother (8 ms steps) so
+  every remaining segment and its distance to the end are known, then `taperTailStep()` plays them back on the tail
+  timer; without a tail `curveEnd()` → `taperFlushEnd()`. The held part is drawn with the lag line (even with Show Lag
+  Line off). Editor page `libs/ui/GigaTaperOption.{h,cpp}`, added once by `KisPaintOpSettingsWidget::setConfiguration`
+  for the engine ids in `GigaTaperOption::supportsPaintOp` (not MyPaint/grid/particle/...).
+- **Stabilizer per brush** (`feature/brush-stabilizer-per-preset`): `KisSmoothingOptions::gigaSetCurrentPreset()`
+  (called by `KisToolBrush` on activate and `canvasResourceChanged(CurrentPaintOpPreset)`); keys
+  `GigaStabilizer/Saved` + every smoothing value. Bound → `slotWriteConfig()` writes into the preset instead of the
+  config; the tool's own values are kept in `gigaOwn` and come back for brushes without one. Pending compressed writes
+  are flushed before switching target. Popup checkbox `smoothingSavedCheck()`.
+  **Gotcha (fixed here for all Giga keys):** `KisPaintopBox::slotGuiChangedCurrentPreset()` calls
+  `preset->settings()->resetSettings()` before the editor pages write back → every key no page owns was wiped on any
+  editor edit (stabilizer, Blob). It now passes all `Giga*` keys as preserved.
+- **Moving grain** (`feature/brush-moving-grain`): `KisTextureOptionData::gigaGrainMode` (0 fixed, 1 moving) +
+  `gigaGrainMovement`, keys `Texture/Pattern/GigaGrainMode|GigaGrainMovement` (written only when moving), lager
+  cursors in KisTextureOptionModel, controls made in code at the bottom of `gridLayout_2` in KisTextureChooser.
+  `KisTextureOption::gigaPatternOrigin()` replaces the dab's canvas offset by (Movement × totalStrokeLength, 0) in the
+  three apply paths (paint threads; info only). Pixel brush applies texture in `KisDabCacheUtils::postProcessDab`.
+  Self-test compares two taps (identical pixels when moving); the bundled textured presets are bad test subjects
+  (wet edges/fades), so the test copies the `Texture/` keys onto "b) Basic-5".
+- **Editor undo** (`feature/brush-editor-undo`): `libs/ui/widgets/GigaPresetEditorUndo.{h,cpp}`, created in the
+  editor ctor next to `reloadPresetButton` (finds its box layout). Snapshots = `settings->getProperties()` on
+  `updateProxy()->sigSettingsChanged`, 400 ms compression, 100 steps, reset on `sigPaintOpPresetChanged`. Apply =
+  `resetSettings()` + setProperty each key inside `KisPaintOpPreset::UpdatedPostponer`, same settings object (never
+  `setSettings()`: others hold the settings SP), then `notifyUniformPropertiesChanged()`. Undo to the start restores
+  the dirty flag. Ctrl+Z via a qApp event filter (ShortcutOverride accepted) only inside the visible editor.
+- **Clearer saving** (`feature/brush-save-clarity`): `libs/ui/GigaSavedPresets` (in-memory saved look per resource id,
+  first clean look + after save; `isBundled()` = storageLocation ends with `.bundle`; `testAnswer()` for tests).
+  Badge = Krita's `dirtyPresetIndicatorButton` with text (KAcceleratorManager::setNoAccel, else KDE adds "&").
+  `KisPaintOpPresetsEditor::gigaShowSaved(bool)` (Compare) reads the saved config into the pages with the settings
+  widget's signals blocked + a clone into the live preview. "Reset this section": new action in
+  KisCategorizedListView's right-click menu → `KisPaintOpSettingsWidget::gigaResetSection()` →
+  `option->startReadOptionSetting(saved)` + `sigConfigurationItemChanged`. Gotcha: two pages are labeled
+  "Brush Tip" (the second is Masked Brush's).
+- **Pressure dot** (`feature/brush-pressure-feedback`): `libs/ui/GigaPenPressure` gets every painting event from
+  `KisPaintingInformationBuilder::createPaintingInformation` (raw + after the global curve), emits ≤ 30/s only while
+  connected (`connectNotify` count). `KisCurveWidget::setGigaShowPenInput()` (members in kis_curve_widget_p.h) draws the
+  dot/guide (fades 1–1.5 s) and the global tablet curve (dashed); `KisCurveOptionWidget` turns it on for sensor id
+  `pressure` (and once at creation; lager `bind` only fires on change).
+- **Scratchpad replay** (`feature/brush-test-pad`): `libs/ui/widgets/GigaScratchReplay` (friend of KisScratchPad).
+  Records pad stroke events (doc point, pressure, tilt, rotation, ms, tablet?) and a COW copy of the pad device at the
+  press; replays 150 ms after `sigSettingsChanged` / preset change: `KisScratchPad::gigaRestoreDevice()` (needs the
+  pad's file-local scheduler lock adapter), then synthetic QTabletEvent (own static QPointingDevice "Giga Sketch
+  scratchpad replay") or QMouseEvent → the pad's private begin/do/endStroke at the recorded pace (4 ms ticker). Config
+  `gigaScratchpadReplay`.
+- **Findability** (`feature/brush-editor-findability`): search box + description label built in
+  `KisPaintOpSettingsWidget`'s ctor (list column / page column); help texts and keywords keyed by the options' i18n
+  labels in `gigaOptionHelp()`; filtering by each option's own category (`model->categoryName(option->category())`;
+  injected pages sit at the end of the rows, not under their header). Stroke previews:
+  `libs/ui/widgets/GigaPresetStrokeThumbnails` (one private 320×72 KisImage, FreehandStrokeStrategy like the live
+  preview, polls `isIdle()`, 3 s timeout, cache `<cache>/brush-strokes/<md5>-<textcolor>.png`; skips
+  duplicate/filter/deform); drawn by `KisPresetDelegate` in detail rows wider than 260 px. "Size Range" page
+  `libs/ui/GigaSizeRangeOption` (`GigaSizeRange/Min|Max`), applied by `KisPaintopBox::gigaApplySizeRange()` (per
+  preset, signals blocked) and `GigaBrushPopup::syncFromCanvas`. The options-bar size sliders aren't children of the
+  paintop box: find them by class `GigaBrushSizeSpinBox` in allWidgets.
+- **Editor panel** (`feature/brush-editor-panel`): `libs/ui/GigaBrushEditorDock` (+ factory, created in KisMainWindow
+  right after the toolbox, `DockMinimized` = hidden). Shown → `KisPaintopBox::gigaSetEditorHost(container)` reparents
+  the editor; the box's event filter on the toolbar button and `togglePresetEditor()` raise the dock instead of the
+  (empty) popup; closed (isHidden, not just tabbed away) → `setPopupWidget(editor)` makes a new popup frame.
+- Feature branches were made from `git diff` of the build checkout; `resolve_drop`-style automatic conflict
+  resolution once left half a block of another branch behind → syntax-check each branch alone: compile its changed
+  .cpp files with build/compile_commands.json, source root swapped to the worktree, `-fsyntax-only`.

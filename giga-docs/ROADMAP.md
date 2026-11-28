@@ -4,7 +4,7 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-11-27 (quick bar merged)
+Last updated: 2026-11-28 (Phase 7 brush editor: 9 branches built, waiting for the hand test)
 
 ## Resume here
 - **Next up (user, 2026-11-27), in this order:**
@@ -15,6 +15,8 @@ Last updated: 2026-11-27 (quick bar merged)
      default 1× = Krita's speed); applies to brush tools, Enclose and Fill brush subtools, Liquify. Self-test
      `resizespeed`. Proportional (percent per pixel) mode offered, not built.
   3. ~~Quick bar~~ merged 2026-11-27 (`feature/quick-swatch-bar`, user OK'd).
+  4. **Brush editor (user, 2026-11-28: "implement all of that")**: all 9 branches of Phase 7 built 2026-11-28, in
+     giga-test, waiting for the hand test. Checklist per branch in Phase 7 below.
 - **Waiting for the user's hand test (in giga-test):** `feature/brush-resize-speed`, `feature/lasso-stabilizer` (Freehand Selection and Lasso Fill
   Tool Options > Stabilizer: None/Basic/Weighted/Stabilizer/Smooth Curve, shared by both tools, separate from the
   brush; check: slow curves, fast flicks, resting mid-lasso, Ctrl+click points, lag line, zoomed in/out; self-test
@@ -37,7 +39,10 @@ Last updated: 2026-11-27 (quick bar merged)
   feature branch: `git switch giga-test && git merge --no-ff <branch>` → `ninja install`, so the user always tests
   everything at once. After a feature merges into `giga-main`: merge `giga-main` into `giga-test`. If `giga-test`
   gets messy, recreate it: `git branch -D giga-test`, start from `giga-main`, re-merge the pending branches.
-  Pending in `giga-test` now: `feature/brush-resize-speed`, `feature/lasso-stabilizer`, `feature/blob-brush` (Blob *Brush*, waiting for hand test) and `feature/giga-tool-icons`
+  Pending in `giga-test` now: `feature/brush-resize-speed`, `feature/lasso-stabilizer`, `feature/blob-brush` (Blob *Brush*, waiting for hand test),
+  the 9 Phase 7 branches (`feature/brush-taper`, `feature/brush-stabilizer-per-preset`, `feature/brush-moving-grain`,
+  `feature/brush-editor-undo`, `feature/brush-save-clarity`, `feature/brush-pressure-feedback`, `feature/brush-test-pad`,
+  `feature/brush-editor-findability`, `feature/brush-editor-panel`) and `feature/giga-tool-icons`
   (batch 2, unreviewed, extreme low priority). The old Blob *layer* is kept only as branch `archive/blob-layer`.
   To avoid full rebuilds, merges into `giga-test` can be recorded without touching files (see NOTES.md "giga-test without rebuilds").
 - Edit ROADMAP/NOTES on `giga-main` in a side worktree (`git worktree add <scratch> giga-main`) to avoid branch
@@ -198,6 +203,38 @@ Last updated: 2026-11-27 (quick bar merged)
   a top-bar button right after a stroke; editing strokes other than the last one (would need a vector stroke layer —
   much bigger, out of scope so far).
 
+## Phase 7 — Brush editor (user request 2026-11-28)
+All built 2026-11-28 from the plan the user OK'd, one branch each, in giga-test, **waiting for the hand test**. Each
+has a self-test; all branches syntax-checked alone on giga-main. Merge order doesn't matter (conflicts are only in
+GigaSelfTest.cpp / CMakeLists.txt / kis_paintop_settings_widget.cpp, all additive).
+- [ ] **Start/end taper** (`feature/brush-taper`): brush editor page "Taper" (every engine using the shared
+  Size/Opacity options): Start, End (× brush size), Tip size, Tip opacity, "Firm pressure keeps the tips full".
+  End taper only with the Smooth Curve stabilizer (user decision): the last End length of the line waits (thin
+  line) until the pen lifts. Check: fast flicks, slow curves, lifting mid-curve, short strokes, multibrush/mirror,
+  Transform Last Stroke on a tapered stroke. Self-test `brushtaper`.
+- [ ] **Stabilizer saved with the brush** (`feature/brush-stabilizer-per-preset`): brush popup > Stabilizer > "Save
+  with this brush". Check: switch between a saved brush and others (tool's own setting comes back), edit while a
+  saved brush is current (brush shows modified), save the brush, restart. Self-test `brushstab`.
+- [ ] **Grain that moves** (`feature/brush-moving-grain`): Pattern page "Grain: Fixed to canvas / Moves with
+  stroke" + Movement 0..1. Check the look (Movement 0 = streaky, 1 = rolls) and that painting doesn't get slower.
+  Self-test `movinggrain`.
+- [ ] **Undo in the brush editor** (`feature/brush-editor-undo`): Undo/Redo buttons next to Reload, Ctrl+Z /
+  Ctrl+Shift+Z while the editor has focus (canvas Ctrl+Z untouched). Self-test `editorundo`.
+- [ ] **Clearer saving** (`feature/brush-save-clarity`): "Unsaved changes" badge, hold "Compare" to see the saved
+  brush, option list right-click "Reset this section to the saved brush", Save on a bundled brush asks (Save as New
+  is the default). Self-test `brushsave`.
+- [ ] **Live pressure dot** (`feature/brush-pressure-feedback`): Pressure curve pages show a dot at the pen's
+  pressure while drawing + the global tablet curve dashed. Check with the tablet. Self-test `pressuredot`.
+- [ ] **Scratchpad repeats the last stroke** (`feature/brush-test-pad`): after a brush change the pad repaints your
+  last test stroke at its original pace; toggle in the pad's top-right corner. The pad was already resizable
+  (editor splitter), size unchanged. Self-test `testpad`.
+- [ ] **Find things** (`feature/brush-editor-findability`): "Find option..." search, one-line page description,
+  sample strokes in the brush list's detail view (background, cached), "Size Range" page (size sliders follow it).
+  Self-test `brushfind`.
+- [ ] **Brush editor as a panel** (`feature/brush-editor-panel`): Window > Dockers > Brush Editor; while open, the
+  editor lives in it (dock/float/tab), toolbar button raises it; closing puts it back in the popup. Check in all
+  three interface modes and with in-window floating. Self-test `brusheditorpanel`.
+
 ## Performance
 - [x] **Background memory trim** (user request 2026-11-17, `feature/background-memory-trim`, merged 2026-11-17,
   hand-tested): after 30 s unfocused (Preferences > Performance > "In background", 5–3600 s) tiles go to the swap
@@ -224,6 +261,13 @@ Last updated: 2026-11-27 (quick bar merged)
   whole selection; builds on `feature/refboard-multi-select`).
 
 ## Decisions log
+- 2026-11-28: Brush editor plan (9 branches) OK'd by the user ("Ok"), incl. end taper only in Smooth Curve mode.
+  Implementation choices: taper lengths are in brush sizes; taper factors ride on KisPaintInformation and the shared
+  Size/Opacity options multiply them (KisSizeOption is now a small subclass instead of a typedef); the end taper
+  holds back the line's end in Smooth Curve and precomputes the catch-up tail so the taper is exact. Stabilizer per
+  brush: a brush without one brings the tool's own setting back (not "leave alone"), the config always keeps the
+  tool's own. Compare never changes the preset (pages + preview only). Brush editor panel = a normal dock that the
+  editor moves into while it's open (no preference needed).
 - 2026-11-27: Quick bar fills the free space (user): 22 px swatches, palette row ends in empty dotted slots
   (click = add current color) instead of new controls (view/layer controls were offered, not built).
 - 2026-11-27: Quick bar palette = its own choice (user picked "a"), not tied to the Palette panel; edits go to the
