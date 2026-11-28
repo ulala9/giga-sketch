@@ -116,7 +116,14 @@ void GigaScratchReplay::slotPresetChanged()
 
 void GigaScratchReplay::record(Phase phase, KoPointerEvent *event)
 {
-    if (m_replaying) return;
+    if (m_sending) return; // our own replayed events
+    if (m_replaying) {
+        // The user draws on the pad while a replay plays: end the replay's
+        // stroke first, so the pad's single stroke helper is free for theirs.
+        // (Feeding both into one helper left a stroke open forever, and the
+        // pad's next waiting lock showed "Waiting for the action to complete".)
+        stopReplay();
+    }
     if (phase == Press) {
         m_debounce.stop();
         m_events.clear();
@@ -185,6 +192,8 @@ void GigaScratchReplay::send(const Sample &s)
     const QPointF widgetPos = m_pad->documentToWidget().map(s.point);
     const QPointF globalPos = m_pad->mapToGlobal(widgetPos);
     const bool press = s.phase == Press, release = s.phase == Release;
+    m_sending = true;
+    struct Done { bool &f; ~Done() { f = false; } } done{m_sending};
     const Qt::MouseButtons buttons = release ? Qt::NoButton : Qt::LeftButton;
 
     if (s.tablet) {

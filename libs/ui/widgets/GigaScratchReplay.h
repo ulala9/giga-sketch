@@ -91,6 +91,7 @@ private:
     int m_next {0};
     bool m_replaying {false};
     bool m_recording {false};
+    bool m_sending {false};   // inside send(): events are ours, not the user's
     QToolButton *m_toggle {nullptr};
     QMetaObject::Connection m_presetConnection;
 };

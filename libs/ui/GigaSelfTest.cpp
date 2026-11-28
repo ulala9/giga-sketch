@@ -4308,6 +4308,35 @@ void testScratchReplay(KisMainWindow *w)
     }
 
     // replay off: a change leaves the pad alone
+    // regression (user report 2026-11-28, 2nd): drawing on the pad while a replay plays
+    {
+        cur->settings()->setPaintOpSize(12);
+        QElapsedTimer t;
+        t.start();
+        while (!replay->isReplaying() && t.elapsed() < 2000) wait(5);
+        const bool wasReplaying = replay->isReplaying();
+        wait(60); // mid-replay
+        QElapsedTimer one;
+        one.start();
+        const int y2 = y + 30;
+        ev(QEvent::MouseButtonPress, QPoint(x0, y2), Qt::LeftButton);
+        for (int i = 1; i <= 15; i++) { ev(QEvent::MouseMove, QPoint(x0 + (x1 - x0) * i / 15, y2), Qt::LeftButton); wait(8); }
+        ev(QEvent::MouseButtonRelease, QPoint(x1, y2), Qt::NoButton);
+        const qint64 took = one.elapsed();
+        wait(400);
+        // the pad must not be stuck: a fill (Krita's waiting lock) finishes quickly
+        QElapsedTimer f;
+        f.start();
+        pad->fillDefault();
+        const qint64 fillTook = f.elapsed();
+        report(wasReplaying && !replay->isReplaying() && replay->recordedEvents() >= 10 && took < 1500 && fillTook < 1500,
+               "testpad-draw-during-replay",
+               QStringLiteral("was replaying %1, recorded %2, stroke %3 ms, fill %4 ms").arg(wasReplaying)
+                   .arg(replay->recordedEvents()).arg(took).arg(fillTook));
+        wait(600);
+        while (replay->isReplaying()) wait(20);
+    }
+
     const int beforeOff = thickness();
     replay->setEnabled(false);
     cur->settings()->setPaintOpSize(beforeOff > 12 ? 6 : 24);
