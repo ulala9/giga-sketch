@@ -1096,6 +1096,10 @@ Judge text work by "no new failures": `ctest -R "[Tt]ext|[Ff]ont|[Ss]vg"`.
   pad's file-local scheduler lock adapter), then synthetic QTabletEvent (own static QPointingDevice "Giga Sketch
   scratchpad replay") or QMouseEvent → the pad's private begin/do/endStroke at the recorded pace (4 ms ticker). Config
   `gigaScratchpadReplay`.
+  **Gotcha (user hit it 2026-11-28):** never take `KisUpdateSchedulerLockWithFeedback` (or any barrier lock with
+  the "Waiting for the action to complete" dialog) from something timer-driven: the dialog's event loop runs our
+  timers, a nested replay started a stroke inside the wait → endless wait. Replay restore uses `tryBarrierLock()` +
+  40 ms retry; the pad's fills call `gigaStopReplay()` before their waiting lock.
 - **Findability** (`feature/brush-editor-findability`): search box + description label built in
   `KisPaintOpSettingsWidget`'s ctor (list column / page column); help texts and keywords keyed by the options' i18n
   labels in `gigaOptionHelp()`; filtering by each option's own category (`model->categoryName(option->category())`;
