@@ -8,6 +8,7 @@
 #include "kis_paintop_settings_widget.h"
 #include "kis_paintop_option.h"
 #include "kis_paintop_options_model.h"
+#include "GigaTaperOption.h"
 
 #include <QHBoxLayout>
 #include <QList>
@@ -41,6 +42,7 @@ struct KisPaintOpSettingsWidget::Private
     KisPaintOpOptionListModel*  model;
     QStackedWidget*             optionsStack;
     std::optional<lager::reader<KisPaintopLodLimitations>> lodLimitations;
+    bool gigaTaperAdded {false}; // Giga Sketch: "Taper" page added
 };
 
 KisPaintOpSettingsWidget::KisPaintOpSettingsWidget(QWidget * parent)
@@ -118,6 +120,17 @@ void KisPaintOpSettingsWidget::addPaintOpOption(KisPaintOpOption *option, QStrin
 void KisPaintOpSettingsWidget::setConfiguration(const KisPropertiesConfigurationSP  config)
 {
     Q_ASSERT(!config->getString("paintop").isEmpty());
+
+    // Giga Sketch: every engine that uses Krita's shared Size/Opacity options
+    // gets a "Taper" page (GigaTaperOption), added once, at the end of the
+    // General group, without touching the engines' own widgets.
+    if (!m_d->gigaTaperAdded) {
+        m_d->gigaTaperAdded = true;
+        if (GigaTaperOption::supportsPaintOp(config->getString("paintop"))) {
+            addPaintOpOption(new GigaTaperOption());
+        }
+    }
+
     KisLockedPropertiesProxySP propertiesProxy = KisLockedPropertiesServer::instance()->createLockedPropertiesProxy(config);
     int indexcount = 0;
     Q_FOREACH (KisPaintOpOption* option, m_d->paintOpOptions) {

@@ -295,6 +295,15 @@ public:
      */
     void setTiltDirectionOffset(qreal angle);
 
+    /**
+     * Giga Sketch: start/end taper factors (see GigaTaper.h), 1.0 = no taper.
+     * Set by the freehand helper, multiplied in by the shared Size and
+     * Opacity options. Interpolated between points like pressure.
+     */
+    qreal gigaTaperSize() const;
+    qreal gigaTaperOpacity() const;
+    void setGigaTaper(qreal sizeFactor, qreal opacityFactor);
+
     void toXML(QDomDocument&, QDomElement&) const;
 
     static KisPaintInformation fromXML(const QDomElement&);

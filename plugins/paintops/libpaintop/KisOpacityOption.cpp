@@ -7,6 +7,7 @@
 
 #include <kis_properties_configuration.h>
 #include <kis_painter.h>
+#include <brushengine/kis_paint_information.h>
 #include <kis_node.h>
 #include <kis_indirect_painting_support.h>
 
@@ -25,6 +26,12 @@ KisOpacityOption::KisOpacityOption(const KisPropertiesConfiguration *setting, Ki
 
 void KisOpacityOption::apply(KisPainter* painter, const KisPaintInformation& info) const
 {
-    const qreal opacity = isChecked() ? computeSizeLikeValue(info, !m_indirectPaintingActive) : 1.0;
+    const qreal opacity = (isChecked() ? computeSizeLikeValue(info, !m_indirectPaintingActive) : 1.0)
+                          * info.gigaTaperOpacity(); // Giga Sketch: taper
     painter->setOpacityUpdateAverage(opacity);
+}
+
+qreal KisOpacityOption::apply(const KisPaintInformation &info) const
+{
+    return BaseClass::apply(info) * info.gigaTaperOpacity(); // Giga Sketch: taper
 }

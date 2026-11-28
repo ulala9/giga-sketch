@@ -7,6 +7,7 @@
 #include "kis_tool_freehand_helper.h"
 #include "KisQuickShapeRecognizer.h"
 #include "GigaLastStroke.h"
+#include <brushengine/GigaTaper.h>
 #include <QGuiApplication>
 
 #include <QTimer>
@@ -124,6 +125,48 @@ struct KisToolFreehandHelper::Private
     // Pen lifted, line still gliding in; the stroke ends when it lands.
     bool curveTailPending {false};
     QTimer curveTailTimer;
+
+    // Giga Sketch brush taper (brushengine/GigaTaper.h). GUI thread only.
+    GigaTaperSettings taper;           // read from the preset when a stroke starts
+    qreal taperStartPx {0.0};          // start taper length, image px (0 = off)
+    qreal taperEndPx {0.0};            // end taper length, image px (0 = off)
+    QVector<qreal> taperDistance;      // per stroke info (mirror hands): length sent so far
+    qreal taperEnd1 {1.0};             // end-taper ramps of the job being sent
+    qreal taperEnd2 {1.0};
+    bool taperHoldsEnd {false};        // Smooth Curve + end taper: hold back the line's end
+    struct TaperSegment {
+        KisCurveSmoother::Segment segment;
+        qreal length {0.0};
+        qreal end1 {1.0};
+        qreal end2 {1.0};
+        int time {0};                  // tail playback time (ms since stroke start)
+    };
+    QVector<TaperSegment> taperHeld;   // segments not painted yet, oldest first
+    qreal taperHeldLength {0.0};
+    bool taperTailActive {false};      // pen lifted: playing back a precomputed tail
+    int taperTailIndex {0};
+    KisCurveSmoother taperTailFinalState; // the smoother after the tail landed
+
+    /// End-taper ramps of the held segments, from their distance to the
+    /// stroke's end (walking backward from the tip).
+    void assignTaperEndRamps() {
+        qreal toEnd = 0.0;
+        for (int i = taperHeld.size() - 1; i >= 0; i--) {
+            TaperSegment &held = taperHeld[i];
+            held.end2 = GigaTaperSettings::ramp(toEnd, taperEndPx);
+            toEnd += held.length;
+            held.end1 = GigaTaperSettings::ramp(toEnd, taperEndPx);
+        }
+    }
+
+    static qreal segmentLength(const KisCurveSmoother::Segment &s) {
+        // Average of chord and control polygon: close to the Bézier's length.
+        const QPointF p1 = s.p1.pos(), p2 = s.p2.pos();
+        const qreal chord = kisDistance(p1, p2);
+        const qreal poly = kisDistance(p1, s.control1) + kisDistance(s.control1, s.control2)
+                         + kisDistance(s.control2, p2);
+        return 0.5 * (chord + poly);
+    }
 
     // Giga Sketch QuickShape: hold the pen still at the end of a stroke and
     // it snaps to a line/arc/ellipse/rectangle/polygon (Procreate-style).
@@ -298,8 +341,17 @@ KisOptimizedBrushOutline KisToolFreehandHelper::paintOpOutline(const QPointF &sa
     // Giga Sketch: Smooth Curve "lag line" preview. A thin line from where
     // the paint has reached to the pen, drawn with the brush outline (a
     // canvas decoration, not pixels).
-    if (m_d->usingCurveSmoother && m_d->smoothingOptions->curveShowLagLine()) {
-        const QPolygonF pending = m_d->curveSmoother.pendingPath();
+    // With an end taper the held-back end of the line is shown the same way,
+    // even when "Show Lag Line" is off: it is paint that hasn't landed yet.
+    if ((m_d->usingCurveSmoother && m_d->smoothingOptions->curveShowLagLine())
+            || (m_d->taperHoldsEnd && (m_d->usingCurveSmoother || m_d->taperTailActive))) {
+        QPolygonF pending = taperHeldPath();
+        if (!m_d->taperTailActive) {
+            const QPolygonF rest = m_d->curveSmoother.pendingPath();
+            for (const QPointF &pt : rest) {
+                if (pending.isEmpty() || pending.last() != pt) pending << pt;
+            }
+        }
         if (pending.size() >= 2) {
             QPainterPath lagLine;
             lagLine.addPolygon(pending);
@@ -460,6 +512,8 @@ void KisToolFreehandHelper::initPaintImpl(qreal startAngle,
     }
 
     m_d->strokeId = m_d->strokesFacade->startStroke(stroke);
+
+    taperBegin(); // Giga Sketch: read this brush's taper
 
     m_d->history.clear();
     m_d->distanceHistory.clear();
@@ -885,7 +939,9 @@ void KisToolFreehandHelper::endPaint()
             if (m_d->airbrushingTimer.isActive()) {
                 m_d->airbrushingTimer.stop();
             }
-            m_d->curveSmoother.startTail(elapsedStrokeTime(), tailTime);
+            if (!taperStartTail(elapsedStrokeTime(), tailTime)) {
+                m_d->curveSmoother.startTail(elapsedStrokeTime(), tailTime);
+            }
             m_d->curveTailPending = true;
             m_d->curveTailTimer.start();
             return; // endPaintImpl() runs when the tail lands
@@ -972,6 +1028,10 @@ void KisToolFreehandHelper::cancelPaint()
     // Smooth Curve: drop the pending tail, nothing more gets painted.
     m_d->curveRestTimer.stop();
     m_d->usingCurveSmoother = false;
+    m_d->taperHeld.clear(); // Giga Sketch taper: held-back end is dropped too
+    m_d->taperHeldLength = 0.0;
+    m_d->taperHoldsEnd = false;
+    m_d->taperTailActive = false;
 
     // see a comment in endPaint()
     m_d->strokeInfos.clear();
@@ -1184,6 +1244,12 @@ void KisToolFreehandHelper::curveStart(const KisPaintInformation &firstPaintInfo
 
     m_d->curveSmoother.begin(firstPaintInfo, params);
     m_d->usingCurveSmoother = true;
+    // Giga Sketch taper: the end taper needs the end of the line held back
+    // until the pen lifts (only this mode can do that).
+    m_d->taperHoldsEnd = m_d->taperEndPx > 0.0;
+    m_d->taperHeld.clear();
+    m_d->taperHeldLength = 0.0;
+    m_d->taperTailActive = false;
     m_d->lastCurveEventTime = elapsedStrokeTime();
 
     if (m_d->smoothingOptions->curveCatchUp()) {
@@ -1198,7 +1264,11 @@ void KisToolFreehandHelper::curveEnd()
 
     QVector<KisCurveSmoother::Segment> segments;
     m_d->curveSmoother.end(m_d->smoothingOptions->curveCatchUp(), segments);
-    curvePaintSegments(segments);
+    if (m_d->taperHoldsEnd) {
+        taperFlushEnd(segments); // Giga Sketch: paint the held end, tapered
+    } else {
+        curvePaintSegments(segments);
+    }
     m_d->previousPaintInformation = m_d->curveSmoother.lastSmoothedInfo();
     m_d->usingCurveSmoother = false;
 }
@@ -1239,6 +1309,9 @@ void KisToolFreehandHelper::quickShapeTimeout()
     m_d->strokeTimeoutTimer.stop();
     m_d->curveRestTimer.stop();
     m_d->usingCurveSmoother = false;
+    m_d->taperHoldsEnd = false; // Giga Sketch taper: the stroke is replaced anyway
+    m_d->taperHeld.clear();
+    m_d->taperHeldLength = 0.0;
     m_d->haveTangent = false;
     if (m_d->stabilizerPollTimer.isActive()) m_d->stabilizerPollTimer.stop();
     if (m_d->stabilizerDelayedPaintHelper.running()) m_d->stabilizerDelayedPaintHelper.cancel();
@@ -1337,10 +1410,15 @@ void KisToolFreehandHelper::curveTailTimeout()
         return;
     }
 
-    QVector<KisCurveSmoother::Segment> segments;
-    const bool landed = m_d->curveSmoother.tailStep(elapsedStrokeTime(), segments);
-    curvePaintSegments(segments);
-    m_d->previousPaintInformation = m_d->curveSmoother.lastSmoothedInfo();
+    bool landed = false;
+    if (m_d->taperTailActive) {
+        landed = taperTailStep(elapsedStrokeTime(), false); // Giga Sketch taper
+    } else {
+        QVector<KisCurveSmoother::Segment> segments;
+        landed = m_d->curveSmoother.tailStep(elapsedStrokeTime(), segments);
+        curvePaintSegments(segments);
+        m_d->previousPaintInformation = m_d->curveSmoother.lastSmoothedInfo();
+    }
     Q_EMIT requestExplicitUpdateOutline();
 
     if (landed) {
@@ -1361,10 +1439,14 @@ void KisToolFreehandHelper::finishPendingTail()
     if (!m_d->curveTailPending) return;
 
     m_d->curveTailTimer.stop();
-    QVector<KisCurveSmoother::Segment> segments;
-    m_d->curveSmoother.end(true, segments); // jump the rest of the way
-    curvePaintSegments(segments);
-    m_d->previousPaintInformation = m_d->curveSmoother.lastSmoothedInfo();
+    if (m_d->taperTailActive) {
+        taperTailStep(elapsedStrokeTime(), true); // Giga Sketch taper: paint the rest now
+    } else {
+        QVector<KisCurveSmoother::Segment> segments;
+        m_d->curveSmoother.end(true, segments); // jump the rest of the way
+        curvePaintSegments(segments);
+        m_d->previousPaintInformation = m_d->curveSmoother.lastSmoothedInfo();
+    }
     m_d->curveTailPending = false;
     m_d->usingCurveSmoother = false;
     endPaintImpl();
@@ -1374,9 +1456,196 @@ void KisToolFreehandHelper::curvePaintSegments(const QVector<KisCurveSmoother::S
 {
     // Each segment becomes one Bézier job. The brush engine stamps dabs
     // along it on its worker threads, exactly like the Basic smoothing mode.
-    for (const KisCurveSmoother::Segment &segment : segments) {
-        paintBezierCurve(segment.p1, segment.control1, segment.control2, segment.p2);
+    if (!m_d->taperHoldsEnd) {
+        for (const KisCurveSmoother::Segment &segment : segments) {
+            paintBezierCurve(segment.p1, segment.control1, segment.control2, segment.p2);
+        }
+        return;
     }
+
+    // Giga Sketch taper: keep the last taperEndPx of the line unpainted
+    // (shown as a thin line) so it can be tapered when the pen lifts.
+    for (const KisCurveSmoother::Segment &segment : segments) {
+        Private::TaperSegment held;
+        held.segment = segment;
+        held.length = Private::segmentLength(segment);
+        m_d->taperHeld.append(held);
+        m_d->taperHeldLength += held.length;
+    }
+    while (!m_d->taperHeld.isEmpty() &&
+           m_d->taperHeldLength - m_d->taperHeld.first().length >= m_d->taperEndPx) {
+        const Private::TaperSegment front = m_d->taperHeld.takeFirst();
+        m_d->taperHeldLength -= front.length;
+        taperPaintSegment(front.segment, 1.0, 1.0);
+    }
+}
+
+void KisToolFreehandHelper::taperBegin()
+{
+    m_d->taper = GigaTaperSettings();
+    m_d->taperStartPx = 0.0;
+    m_d->taperEndPx = 0.0;
+    m_d->taperDistance.clear();
+    m_d->taperEnd1 = m_d->taperEnd2 = 1.0;
+    m_d->taperHoldsEnd = false;
+    m_d->taperHeld.clear();
+    m_d->taperHeldLength = 0.0;
+    m_d->taperTailActive = false;
+
+    KisPaintOpPresetSP preset = m_d->resources ? m_d->resources->currentPaintOpPreset() : KisPaintOpPresetSP();
+    if (!preset || !preset->settings()) return;
+
+    m_d->taper = GigaTaperSettings::read(preset->settings().data());
+    if (!m_d->taper.isActive()) return;
+
+    // Lengths are in brush sizes, so a taper looks the same on a thin liner
+    // and on a big brush.
+    const qreal diameter = qMax(qreal(1.0), preset->settings()->paintOpSize());
+    m_d->taperStartPx = m_d->taper.startLength * diameter;
+    m_d->taperEndPx = m_d->taper.endLength * diameter;
+}
+
+void KisToolFreehandHelper::taperApply(int strokeInfoId, KisPaintInformation &pi1,
+                                       KisPaintInformation *pi2, qreal length)
+{
+    if (!m_d->taper.isActive()) return;
+
+    if (m_d->taperDistance.size() <= strokeInfoId) {
+        m_d->taperDistance.resize(strokeInfoId + 1);
+    }
+    qreal &distance = m_d->taperDistance[strokeInfoId];
+
+    // A single dab at the very start (a tap) is never tapered away.
+    if (!pi2 && distance <= 0.0) return;
+
+    const qreal start1 = GigaTaperSettings::ramp(distance, m_d->taperStartPx);
+    const qreal r1 = start1 * m_d->taperEnd1;
+    pi1.setGigaTaper(m_d->taper.sizeFactor(r1, pi1.pressure()),
+                     m_d->taper.opacityFactor(r1, pi1.pressure()));
+
+    if (pi2) {
+        distance += qMax(qreal(0.0), length);
+        const qreal start2 = GigaTaperSettings::ramp(distance, m_d->taperStartPx);
+        const qreal r2 = start2 * m_d->taperEnd2;
+        pi2->setGigaTaper(m_d->taper.sizeFactor(r2, pi2->pressure()),
+                          m_d->taper.opacityFactor(r2, pi2->pressure()));
+    }
+}
+
+void KisToolFreehandHelper::taperPaintSegment(const KisCurveSmoother::Segment &segment,
+                                              qreal end1, qreal end2)
+{
+    // The end ramps are picked up by the low-level paintBezierCurve(), also
+    // for every hand of the multibrush (it overrides the high-level call).
+    m_d->taperEnd1 = end1;
+    m_d->taperEnd2 = end2;
+    paintBezierCurve(segment.p1, segment.control1, segment.control2, segment.p2);
+    m_d->taperEnd1 = m_d->taperEnd2 = 1.0;
+    m_d->previousPaintInformation = segment.p2;
+}
+
+void KisToolFreehandHelper::taperFlushEnd(const QVector<KisCurveSmoother::Segment> &finalSegments)
+{
+    for (const KisCurveSmoother::Segment &segment : finalSegments) {
+        Private::TaperSegment held;
+        held.segment = segment;
+        held.length = Private::segmentLength(segment);
+        m_d->taperHeld.append(held);
+        m_d->taperHeldLength += held.length;
+    }
+
+    m_d->assignTaperEndRamps();
+
+    for (const Private::TaperSegment &held : std::as_const(m_d->taperHeld)) {
+        taperPaintSegment(held.segment, held.end1, held.end2);
+    }
+    m_d->taperHeld.clear();
+    m_d->taperHeldLength = 0.0;
+    m_d->taperHoldsEnd = false;
+}
+
+bool KisToolFreehandHelper::taperStartTail(int nowMs, int durationMs)
+{
+    if (!m_d->taperHoldsEnd) return false;
+
+    // The tail's path is decided by the smoother alone (easing toward the
+    // pen-up point), so run it to the end right away on a copy. Then the
+    // whole rest of the line is known and the end taper can be exact; the
+    // segments are played back over time like the normal tail.
+    KisCurveSmoother sim = m_d->curveSmoother;
+    sim.startTail(nowMs, durationMs);
+
+    const int step = 8; // same rate as curveTailTimer
+    int t = nowMs;
+    bool landed = false;
+    for (int i = 0; i < 2000 && !landed; i++) {
+        t += step;
+        QVector<KisCurveSmoother::Segment> segments;
+        landed = sim.tailStep(t, segments);
+        for (const KisCurveSmoother::Segment &segment : segments) {
+            Private::TaperSegment held;
+            held.segment = segment;
+            held.length = Private::segmentLength(segment);
+            held.time = t;
+            m_d->taperHeld.append(held);
+            m_d->taperHeldLength += held.length;
+        }
+    }
+    if (!landed) {
+        QVector<KisCurveSmoother::Segment> segments;
+        sim.end(true, segments);
+        for (const KisCurveSmoother::Segment &segment : segments) {
+            Private::TaperSegment held;
+            held.segment = segment;
+            held.length = Private::segmentLength(segment);
+            held.time = t;
+            m_d->taperHeld.append(held);
+            m_d->taperHeldLength += held.length;
+        }
+    }
+
+    m_d->assignTaperEndRamps();
+
+    m_d->taperTailFinalState = sim;
+    m_d->taperTailActive = true;
+    m_d->taperTailIndex = 0;
+    return true;
+}
+
+bool KisToolFreehandHelper::taperTailStep(int nowMs, bool finishNow)
+{
+    // Segments held back before the lift have time 0: they go out at once.
+    while (m_d->taperTailIndex < m_d->taperHeld.size() &&
+           (finishNow || m_d->taperHeld[m_d->taperTailIndex].time <= nowMs)) {
+        const Private::TaperSegment &held = m_d->taperHeld[m_d->taperTailIndex];
+        taperPaintSegment(held.segment, held.end1, held.end2);
+        m_d->taperTailIndex++;
+    }
+
+    if (m_d->taperTailIndex < m_d->taperHeld.size()) return false;
+
+    m_d->curveSmoother = m_d->taperTailFinalState;
+    m_d->previousPaintInformation = m_d->curveSmoother.lastSmoothedInfo();
+    m_d->taperHeld.clear();
+    m_d->taperHeldLength = 0.0;
+    m_d->taperTailActive = false;
+    m_d->taperHoldsEnd = false;
+    return true;
+}
+
+QPolygonF KisToolFreehandHelper::taperHeldPath() const
+{
+    QPolygonF path;
+    for (int i = m_d->taperTailActive ? m_d->taperTailIndex : 0; i < m_d->taperHeld.size(); i++) {
+        const KisCurveSmoother::Segment &s = m_d->taperHeld[i].segment;
+        if (path.isEmpty()) path << s.p1.pos();
+        // a few points along the curve, enough for a thin preview line
+        for (int k = 1; k <= 4; k++) {
+            const qreal t = k / 4.0, u = 1.0 - t;
+            path << u*u*u * s.p1.pos() + 3*u*u*t * s.control1 + 3*u*t*t * s.control2 + t*t*t * s.p2.pos();
+        }
+    }
+    return path;
 }
 
 void KisToolFreehandHelper::curveRestTimeout()
@@ -1460,8 +1729,11 @@ qreal KisToolFreehandHelper::currentPhysicalZoom() const
 }
 
 void KisToolFreehandHelper::paintAt(int strokeInfoId,
-                                    const KisPaintInformation &pi)
+                                    const KisPaintInformation &piIn)
 {
+    KisPaintInformation pi(piIn);
+    taperApply(strokeInfoId, pi, nullptr, 0.0); // Giga Sketch taper
+
     m_d->hasPaintAtLeastOnce = true;
     m_d->strokesFacade->addJob(m_d->strokeId,
                                new FreehandStrokeStrategy::Data(strokeInfoId, pi));
@@ -1475,9 +1747,13 @@ void KisToolFreehandHelper::paintAt(int strokeInfoId,
 }
 
 void KisToolFreehandHelper::paintLine(int strokeInfoId,
-                                      const KisPaintInformation &pi1,
-                                      const KisPaintInformation &pi2)
+                                      const KisPaintInformation &pi1In,
+                                      const KisPaintInformation &pi2In)
 {
+    KisPaintInformation pi1(pi1In);
+    KisPaintInformation pi2(pi2In);
+    taperApply(strokeInfoId, pi1, &pi2, kisDistance(pi1.pos(), pi2.pos())); // Giga Sketch taper
+
     m_d->hasPaintAtLeastOnce = true;
     m_d->strokesFacade->addJob(m_d->strokeId,
                                new FreehandStrokeStrategy::Data(strokeInfoId, pi1, pi2));
@@ -1492,11 +1768,18 @@ void KisToolFreehandHelper::paintLine(int strokeInfoId,
 }
 
 void KisToolFreehandHelper::paintBezierCurve(int strokeInfoId,
-                                             const KisPaintInformation &pi1,
+                                             const KisPaintInformation &pi1In,
                                              const QPointF &control1,
                                              const QPointF &control2,
-                                             const KisPaintInformation &pi2)
+                                             const KisPaintInformation &pi2In)
 {
+    // Giga Sketch taper
+    KisPaintInformation pi1(pi1In);
+    KisPaintInformation pi2(pi2In);
+    if (m_d->taper.isActive()) {
+        KisCurveSmoother::Segment s{pi1, control1, control2, pi2};
+        taperApply(strokeInfoId, pi1, &pi2, Private::segmentLength(s));
+    }
 
 #ifdef DEBUG_BEZIER_CURVES
     KisPaintInformation tpi1;

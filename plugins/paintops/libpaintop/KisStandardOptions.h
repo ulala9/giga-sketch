@@ -8,6 +8,7 @@
 
 #include <KisCurveOption.h>
 #include "kis_properties_configuration.h"
+#include <brushengine/kis_paint_information.h>
 
 #include <KisStandardOptionData.h>
 #include <KisSizeOptionData.h>
@@ -42,7 +43,22 @@ public:
 };
 
 using KisFlowOption = KisStandardOption<KisFlowOptionData>;
-using KisSizeOption = KisStandardOption<KisSizeOptionData>;
+/**
+ * Giga Sketch: the Size option also applies the stroke's start/end taper
+ * (KisPaintInformation::gigaTaperSize(), 1.0 = no taper, see GigaTaper.h).
+ * The taper is applied even when the Size option itself is unchecked.
+ * Was: using KisSizeOption = KisStandardOption<KisSizeOptionData>;
+ */
+class KisSizeOption : public KisStandardOption<KisSizeOptionData>
+{
+public:
+    using KisStandardOption<KisSizeOptionData>::KisStandardOption;
+
+    qreal apply(const KisPaintInformation & info) const
+    {
+        return KisStandardOption<KisSizeOptionData>::apply(info) * info.gigaTaperSize();
+    }
+};
 using KisRatioOption = KisStandardOption<KisRatioOptionData>;
 using KisRateOption = KisStandardOption<KisRateOptionData>;
 using KisSoftnessOption = KisStandardOption<KisSoftnessOptionData>;

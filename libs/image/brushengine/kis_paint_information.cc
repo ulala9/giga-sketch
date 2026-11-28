@@ -81,6 +81,8 @@ struct KisPaintInformation::Private {
         }
 
         levelOfDetail = rhs.levelOfDetail;
+        gigaTaperSize = rhs.gigaTaperSize;       // Giga Sketch
+        gigaTaperOpacity = rhs.gigaTaperOpacity; // Giga Sketch
     }
 
 
@@ -100,6 +102,8 @@ struct KisPaintInformation::Private {
     bool canvasMirroredH {false};
     bool canvasMirroredV {false};
     qreal tiltDirectionOffset {0};    // [0.0, 360.0) degrees
+    qreal gigaTaperSize {1.0};       // Giga Sketch: taper factors, see GigaTaper.h
+    qreal gigaTaperOpacity {1.0};
 
     boost::optional<qreal> drawingAngleOverride;
     bool sanityIsRegistered = false;
@@ -290,6 +294,22 @@ bool KisPaintInformation::canvasMirroredH() const
 void KisPaintInformation::setCanvasMirroredH(bool value)
 {
     d->canvasMirroredH = value;
+}
+
+qreal KisPaintInformation::gigaTaperSize() const
+{
+    return d->gigaTaperSize;
+}
+
+qreal KisPaintInformation::gigaTaperOpacity() const
+{
+    return d->gigaTaperOpacity;
+}
+
+void KisPaintInformation::setGigaTaper(qreal sizeFactor, qreal opacityFactor)
+{
+    d->gigaTaperSize = sizeFactor;
+    d->gigaTaperOpacity = opacityFactor;
 }
 
 bool KisPaintInformation::canvasMirroredV() const
@@ -634,6 +654,9 @@ void KisPaintInformation::mixOtherImpl(const QPointF &p, qreal t, const KisPaint
         qreal perspective = (1 - t) * other.perspective() + t * this->perspective();
         qreal time = mixTime ? ((1 - t) * other.currentTime() + t * this->currentTime()) : this->currentTime();
         qreal speed = (1 - t) * other.drawingSpeed() + t * this->drawingSpeed();
+        // Giga Sketch: taper factors, mixed like pressure (Private is rebuilt below)
+        const qreal gigaTaperSize = (1 - t) * other.d->gigaTaperSize + t * this->d->gigaTaperSize;
+        const qreal gigaTaperOpacity = (1 - t) * other.d->gigaTaperOpacity + t * this->d->gigaTaperOpacity;
 
         KIS_ASSERT_RECOVER_NOOP(other.isHoveringMode() == this->isHoveringMode());
         *(this->d) = Private(p, pressure, xTilt, yTilt, rotation, tangentialPressure, perspective, time, speed, other.isHoveringMode());
@@ -645,6 +668,8 @@ void KisPaintInformation::mixOtherImpl(const QPointF &p, qreal t, const KisPaint
         // this->d->isHoveringMode = other.isHoveringMode();
         this->d->levelOfDetail = other.d->levelOfDetail;
         this->d->tiltDirectionOffset = other.d->tiltDirectionOffset;
+        this->d->gigaTaperSize = gigaTaperSize;
+        this->d->gigaTaperOpacity = gigaTaperOpacity;
     }
 }
 

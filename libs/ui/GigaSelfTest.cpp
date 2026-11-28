@@ -4,6 +4,8 @@
  *  SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "GigaSelfTest.h"
+#include <brushengine/GigaTaper.h>
+#include <kis_categorized_list_view.h>
 #include <kis_paint_layer.h>
 #include "kis_tool_utils.h"
 #include "GigaBrushPopup.h"
@@ -4198,6 +4200,189 @@ void testQuickBar(KisMainWindow *w)
     bar->setSectionVisible(GigaQuickBar::Brushes, true);
 }
 
+
+// Giga Sketch: brush taper (brushengine/GigaTaper.h). Paints straight strokes with the mouse and
+// measures the line's thickness near the start, in the middle and near the end.
+void testBrushTaper(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    KisCanvas2 *canvas = view ? view->canvasBase() : nullptr;
+    if (!doc || !canvas) { report(false, "setup", QStringLiteral("no document/canvas")); return; }
+    KisImageSP image = doc->image();
+    KisViewManager *vm = view->viewManager();
+    w->setActiveView(view);
+    vm->setCurrentView(view);
+    pump(10);
+
+    auto pass = [&](int ms, bool waitIdle = true) {
+        QElapsedTimer t;
+        t.start();
+        while (t.elapsed() < ms) { pump(1); QThread::msleep(5); }
+        t.restart();
+        while (waitIdle && !image->isIdle() && t.elapsed() < 5000) { pump(1); QThread::msleep(5); }
+        pump(5);
+    };
+
+    KisNodeSP layer = image->root()->firstChild();
+    layer->paintDevice()->setDefaultPixel(KoColor::createTransparent(layer->paintDevice()->colorSpace()));
+    layer->paintDevice()->clear();
+    layer->setDirty();
+    vm->nodeManager()->slotNonUiActivatedNode(layer);
+    pump(5);
+    if (vm->activeNode() != layer) {
+        view->setCurrentNode(layer);
+        canvas->resourceManager()->setResource(KoCanvasResource::CurrentKritaNode, QVariant::fromValue(KisNodeWSP(layer)));
+    }
+    vm->actionManager()->updateGUI();
+    pass(100);
+
+    KoToolManager::instance()->switchToolRequested(QStringLiteral("KritaShape/KisToolBrush"));
+    pump(20);
+    KisTool *brush = dynamic_cast<KisTool *>(
+        KoToolManager::instance()->toolById(canvas, QStringLiteral("KritaShape/KisToolBrush")));
+    if (!brush) { report(false, "setup", QStringLiteral("no brush tool")); return; }
+    brush->optionWidgets();
+    pump(5);
+    KoCanvasResourceProvider *res = canvas->resourceManager();
+    res->setResource(KoCanvasResource::Size, 20.0);
+    res->setResource(KoCanvasResource::Opacity, 1.0);
+    pass(50);
+    KisPaintOpPresetSP preset = res->resource(KoCanvasResource::CurrentPaintOpPreset).value<KisPaintOpPresetSP>();
+    if (!preset) { report(false, "setup", QStringLiteral("no preset")); return; }
+    info(QStringLiteral("preset %1 (%2), size %3").arg(preset->name()).arg(preset->paintOp().id())
+             .arg(preset->settings()->paintOpSize()));
+
+    // the Taper page is in the brush editor
+    bool pageFound = false;
+    for (QWidget *wd : QApplication::allWidgets()) {
+        KisCategorizedListView *list = qobject_cast<KisCategorizedListView *>(wd);
+        if (!list || !list->model()) continue;
+        QAbstractItemModel *m = list->model();
+        for (int r = 0; r < m->rowCount(); r++) {
+            if (m->index(r, 0).data(Qt::DisplayRole).toString() == i18nc("brush option", "Taper")) pageFound = true;
+        }
+    }
+    report(pageFound, "taper-editor-page", QString());
+
+    QWidget *cw = canvas->canvasWidget();
+    const QPoint c = cw->rect().center();
+    auto toImage = [&](const QPointF &widgetPt) {
+        return canvas->coordinatesConverter()->widgetToImage(widgetPt);
+    };
+    auto toWidget = [&](const QPointF &imagePt) {
+        return canvas->coordinatesConverter()->imageToWidget(imagePt).toPoint();
+    };
+    auto thickness = [&](qreal x, qreal y) {
+        int n = 0;
+        for (int dy = -40; dy <= 40; dy++) {
+            QColor q;
+            layer->paintDevice()->pixel(qRound(x), qRound(y) + dy, &q);
+            if (q.alpha() > 127) n++;
+        }
+        return n;
+    };
+    auto setTaper = [&](qreal start, qreal end) {
+        preset->settings()->setProperty("GigaTaper/StartLength", start);
+        preset->settings()->setProperty("GigaTaper/EndLength", end);
+        preset->settings()->setProperty("GigaTaper/Size", 1.0);
+        preset->settings()->setProperty("GigaTaper/Opacity", 0.0);
+        preset->settings()->setProperty("GigaTaper/UsePressure", false);
+        pump(5);
+    };
+    QObject *optObj = nullptr;
+    QMetaObject::invokeMethod(brush, "gigaSmoothingOptions", Qt::DirectConnection, Q_RETURN_ARG(QObject *, optObj));
+    KisSmoothingOptions *smoothing = qobject_cast<KisSmoothingOptions *>(optObj);
+    if (!smoothing) { report(false, "setup", QStringLiteral("no smoothing options")); return; }
+    auto setMode = [&](KisSmoothingOptions::SmoothingType type) {
+        smoothing->setSmoothingType(type);
+        if (type == KisSmoothingOptions::CURVE_SMOOTHING) {
+            smoothing->setCurveCatchUp(true);
+        }
+        pump(5);
+    };
+
+    // One stroke: 300 image px long, left to right. Returns {start, middle, end} thickness.
+    const QPointF centerImg = toImage(QPointF(c));
+    int row = 0;
+    auto stroke = [&]() {
+        const qreal y = centerImg.y() - 120 + 60 * row++;
+        const qreal x0 = centerImg.x() - 150, x1 = centerImg.x() + 150;
+        auto send = [&](int phase, const QPoint &p) {
+            QMouseEvent e(phase == 0 ? QEvent::MouseButtonPress : phase == 1 ? QEvent::MouseMove : QEvent::MouseButtonRelease,
+                          p, cw->mapToGlobal(p), Qt::LeftButton, phase == 2 ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+            QSpontaneKeyEvent::setSpontaneous(&e);
+            KoPointerEvent ev(&e, canvas->coordinatesConverter()->widgetToDocument(QPointF(p)));
+            if (phase == 0) brush->beginPrimaryAction(&ev);
+            else if (phase == 1) brush->continuePrimaryAction(&ev);
+            else brush->endPrimaryAction(&ev);
+        };
+        const QPoint a = toWidget(QPointF(x0, y)), b = toWidget(QPointF(x1, y));
+        send(0, a);
+        for (int i = 1; i <= 60; ++i) {
+            send(1, a + (b - a) * i / 60);
+            pass(8, false);
+        }
+        send(2, b);
+        pass(900);
+        const QRect r = layer->paintDevice()->exactBounds();
+        Q_UNUSED(r);
+        // find where this row's paint starts and ends
+        qreal first = -1, last = -1;
+        for (qreal x = x0 - 30; x <= x1 + 30; x += 1) {
+            if (thickness(x, y) > 0) { if (first < 0) first = x; last = x; }
+        }
+        return QVector<int>{thickness(first + 8, y), thickness((x0 + x1) / 2, y), thickness(last - 8, y)};
+    };
+    auto str = [](const QVector<int> &v) {
+        return QStringLiteral("start %1, middle %2, end %3").arg(v[0]).arg(v[1]).arg(v[2]);
+    };
+
+    // 1. no taper: ends as thick as the middle (round dabs: a bit less 8 px in)
+    setMode(KisSmoothingOptions::CURVE_SMOOTHING);
+    setTaper(0, 0);
+    QVector<int> t = stroke();
+    report(t[1] >= 15 && t[0] >= t[1] - 4 && t[2] >= t[1] - 4, "taper-off", str(t));
+
+    // 2. start taper only (3 x size = 60 px)
+    setTaper(3, 0);
+    t = stroke();
+    report(t[0] <= t[1] / 2 && t[2] >= t[1] - 4, "taper-start", str(t));
+
+    // 3. end taper only, Smooth Curve (held-back end, tail)
+    setTaper(0, 3);
+    t = stroke();
+    report(t[2] <= t[1] / 2 && t[0] >= t[1] - 4, "taper-end-smooth-curve", str(t));
+
+    // 4. both, and the stroke is one undo step
+    const int undoBefore = doc->undoStack()->index();
+    setTaper(3, 3);
+    t = stroke();
+    report(t[0] <= t[1] / 2 && t[2] <= t[1] / 2, "taper-both", str(t));
+    report(doc->undoStack()->index() == undoBefore + 1, "taper-one-undo-step",
+           QString::number(doc->undoStack()->index() - undoBefore));
+
+    // 5. end taper without Smooth Curve: only the start is tapered (by design)
+    setMode(KisSmoothingOptions::SIMPLE_SMOOTHING);
+    t = stroke();
+    report(t[0] <= t[1] / 2 && t[2] >= t[1] - 4, "taper-basic-start-only", str(t));
+
+    // 6. settings round trip through the editor page
+    GigaTaperSettings ts;
+    ts.startLength = 2.5; ts.endLength = 4; ts.sizeAmount = 0.8; ts.opacityAmount = 0.3; ts.usePressure = true;
+    KisPropertiesConfigurationSP cfg(new KisPropertiesConfiguration());
+    ts.write(cfg.data());
+    const GigaTaperSettings back = GigaTaperSettings::read(cfg.data());
+    report(back.startLength == 2.5 && back.endLength == 4 && qFuzzyCompare(back.sizeAmount, 0.8)
+           && qFuzzyCompare(back.opacityAmount, 0.3) && back.usePressure, "taper-settings-roundtrip", QString());
+    KisPropertiesConfigurationSP empty(new KisPropertiesConfiguration());
+    GigaTaperSettings().write(empty.data());
+    report(!empty->hasProperty("GigaTaper/StartLength"), "taper-off-writes-nothing", QString());
+
+    setTaper(0, 0);
+    setMode(KisSmoothingOptions::CURVE_SMOOTHING);
+}
+
 bool runNamed(const QString &name, KisMainWindow *w)
 {
     const QList<QPair<QString, std::function<void(KisMainWindow *)>>> tests = {
@@ -4220,6 +4405,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("lassofill"), testLassoFill},
         {QStringLiteral("menuletter"), testMenuLetter},
         {QStringLiteral("cursorlook"), testCursorLook},
+        {QStringLiteral("brushtaper"), testBrushTaper},
         {QStringLiteral("laststroke"), testLastStroke},
         {QStringLiteral("blendertransform"), testBlenderTransform},
         {QStringLiteral("strokepoints"), testStrokePoints},
