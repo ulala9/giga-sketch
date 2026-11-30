@@ -5,7 +5,9 @@
  */
 #include "GigaNoteEditor.h"
 
+#include <QAbstractTextDocumentLayout>
 #include <QApplication>
+#include <QLineF>
 #include <QContextMenuEvent>
 #include <QFocusEvent>
 #include <QMouseEvent>
@@ -43,15 +45,22 @@ QString cleanHtml(const QTextDocument *doc)
 }
 } // namespace
 
-GigaNoteEditor *GigaNoteEditor::edit(KisCanvas2 *canvas, GigaNote *note, bool isNewNote)
+GigaNoteEditor *GigaNoteEditor::edit(KisCanvas2 *canvas, GigaNote *note, bool isNewNote, const QPointF *caretAt)
 {
     if (!canvas || !note || !canvas->canvasWidget()) return nullptr;
     if (s_current && s_current->m_note == note) return s_current;
     finishCurrent();
     GigaNoteEditor *editor = new GigaNoteEditor(canvas, note, isNewNote);
     s_current = editor;
+    if (caretAt) {
+        const QPointF widgetPos = canvas->coordinatesConverter()->documentToWidget(*caretAt);
+        QTextCursor cursor = editor->textCursor();
+        cursor.setPosition(editor->textPositionAt(widgetPos));
+        editor->setTextCursor(cursor);
+    }
     editor->show();
     editor->setFocus(Qt::OtherFocusReason);
+    editor->placeAtCaret();
     return editor;
 }
 
@@ -74,25 +83,45 @@ GigaNoteEditor::GigaNoteEditor(KisCanvas2 *canvas, GigaNote *note, bool isNewNot
     , m_isNewNote(isNewNote)
 {
     setObjectName(QStringLiteral("GigaNoteEditor"));
+    // Never drawn and never clicked: the note draws the text, and the event
+    // filter handles the pointer.
     setFrameStyle(QFrame::NoFrame);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    setAttribute(Qt::WA_TransparentForMouseEvents);
+    setAttribute(Qt::WA_NoSystemBackground);
+    viewport()->setAutoFillBackground(false);
+    viewport()->setAttribute(Qt::WA_NoSystemBackground);
     setAcceptRichText(true);
     setTabChangesFocus(false);
     setLineWrapMode(QTextEdit::FixedPixelWidth);
+    resize(1, 1);
 
-
-    note->setEditing(true); // the note now draws only its box
-
-    applyLook();
+    noteLayoutChanged(); // same font, wrap width, indents as the note
     if (!m_before.html.isEmpty()) {
         setHtml(m_before.html);
-        GigaNote::normalizeFonts(document()); // the editor's own (screen) size wins
+        GigaNote::normalizeFonts(document()); // the note's text size wins
     }
+    document()->clearUndoRedoStacks();
     moveCursor(QTextCursor::End);
-    placeOnCanvas();
+
+    note->setEditing(true);
+    note->setEditView(this); // the note now draws our document
 
     connect(this, &QTextEdit::textChanged, this, &GigaNoteEditor::textChangedLive);
+    connect(this, &QTextEdit::cursorPositionChanged, this, &GigaNoteEditor::caretMoved);
+    connect(this, &QTextEdit::selectionChanged, this, &GigaNoteEditor::caretMoved);
+
+    const int flash = QApplication::cursorFlashTime();
+    if (flash > 0) {
+        m_blink.setInterval(flash / 2);
+        connect(&m_blink, &QTimer::timeout, this, [this]() {
+            m_caretOn = !m_caretOn;
+            if (noteStillExists()) m_note->update();
+        });
+        m_blink.start();
+    }
+
     // Watch for clicks outside only once the click that opened us (e.g. the
     // Add Note placement click, which still travels up to the canvas's
     // parents) is fully handled. m_opened adds a short grace period for the
@@ -101,18 +130,18 @@ GigaNoteEditor::GigaNoteEditor(KisCanvas2 *canvas, GigaNote *note, bool isNewNot
     QTimer::singleShot(0, this, [this]() {
         if (!m_finishing) qApp->installEventFilter(this);
     });
-    // Pan, zoom, rotate: follow the note.
-    connect(canvas, &KisCanvas2::sigCanvasStateChanged, this, [this]() {
-        applyLook();
-        placeOnCanvas();
-    });
+    // Pan, zoom, rotate: keep the (invisible) widget at the caret.
+    connect(canvas, &KisCanvas2::sigCanvasStateChanged, this, &GigaNoteEditor::placeAtCaret);
 }
 
 GigaNoteEditor::~GigaNoteEditor()
 {
     // Closed without finish() (e.g. the view went away): leave the note
     // drawable. Its text is already up to date.
-    if (!m_finishing && noteStillExists()) m_note->setEditing(false);
+    if (!m_finishing && noteStillExists()) {
+        m_note->setEditView(nullptr);
+        m_note->setEditing(false);
+    }
 }
 
 bool GigaNoteEditor::noteStillExists() const
@@ -122,66 +151,90 @@ bool GigaNoteEditor::noteStillExists() const
     return layer && layer->shapes().contains(m_note);
 }
 
-qreal GigaNoteEditor::screenPixelsPerUnit() const
+QTextDocument *GigaNoteEditor::editDocument() const
 {
-    const qreal pointsPerPixel = GigaNoteActions::pointsPerScreenPixel(m_canvas);
-    return pointsPerPixel > 0.0 ? m_note->contentScale() / pointsPerPixel : 1.0;
+    return document();
 }
 
-void GigaNoteEditor::applyLook()
+QTextCursor GigaNoteEditor::editCursor() const
 {
-    if (!noteStillExists()) return;
-    const qreal z = screenPixelsPerUnit();
-
-    // Same font as the note, scaled to the screen. Point size (not pixel
-    // size) because it may be fractional.
-    QFont font = QApplication::font();
-    font.setHintingPreference(QFont::PreferNoHinting);
-    const qreal pixels = m_note->textPixelSize() * z;
-    font.setPointSizeF(qMax<qreal>(1.0, pixels * 72.0 / qMax(1, logicalDpiY())));
-    document()->setDefaultFont(font);
-    document()->setDocumentMargin(0.0);
-    document()->setUseDesignMetrics(true);
-    document()->setIndentWidth(GigaNote::indentUnits() * z);
-
-    // The box's own fill; a see-through one (Outline) is shown over dark gray while typing.
-    QColor background = m_note->fillColor();
-    if (background.alpha() < 255) {
-        const qreal a = background.alphaF();
-        background = QColor(qRound(45 * (1 - a) + background.red() * a), qRound(45 * (1 - a) + background.green() * a),
-                            qRound(45 * (1 - a) + background.blue() * a));
-    }
-    const QColor text = m_note->textColor();
-    QPalette p = palette();
-    p.setColor(QPalette::Base, background);
-    p.setColor(QPalette::Window, background);
-    p.setColor(QPalette::Text, text);
-    QColor selection = text;
-    selection.setAlphaF(0.25);
-    p.setColor(QPalette::Highlight, selection);
-    p.setColor(QPalette::HighlightedText, text);
-    setPalette(p);
-    viewport()->setPalette(p);
-    viewport()->setAutoFillBackground(true);
+    return textCursor();
 }
 
-void GigaNoteEditor::placeOnCanvas()
+bool GigaNoteEditor::caretVisible() const
+{
+    return m_caretOn && hasFocus() && !m_finishing;
+}
+
+void GigaNoteEditor::noteLayoutChanged()
+{
+    if (m_syncing || !m_note) return;
+    const int textSize = m_note->textSize();
+    const qreal width = m_note->textWidthUnits();
+    if (textSize == m_appliedTextSize && qFuzzyCompare(width, m_appliedWidth)) return;
+    m_syncing = true;
+    m_appliedTextSize = textSize;
+    m_appliedWidth = width;
+    // Note units, like the note: font in note-unit pixels, whole-unit wrap
+    // width (QTextEdit wraps at whole pixels). The widget font must match,
+    // or QTextEdit puts its own font back on a font change.
+    GigaNote::setupDocument(document(), textSize, width);
+    setFont(document()->defaultFont());
+    GigaNote::setupDocument(document(), textSize, width);
+    setLineWrapColumnOrWidth(qRound(width));
+    m_syncing = false;
+}
+
+void GigaNoteEditor::paintEvent(QPaintEvent *event)
+{
+    Q_UNUSED(event); // the note draws the text
+}
+
+void GigaNoteEditor::focusInEvent(QFocusEvent *event)
+{
+    QTextEdit::focusInEvent(event);
+    m_caretOn = true;
+    if (m_blink.interval() > 0) m_blink.start();
+    if (noteStillExists()) m_note->update();
+}
+
+void GigaNoteEditor::focusOutEvent(QFocusEvent *event)
+{
+    QTextEdit::focusOutEvent(event);
+    if (noteStillExists()) m_note->update(); // hide the caret
+    if (m_finishing) return;
+    // The canvas grabs the keyboard on every click and wheel step (Krita's
+    // input manager), e.g. on the release of the double-click that opened
+    // us. A click outside finishes us anyway, so take it back.
+    QTimer::singleShot(0, this, [this]() {
+        if (!m_finishing && isVisible() && QApplication::focusWidget() == parentWidget()) {
+            setFocus(Qt::OtherFocusReason);
+        }
+    });
+}
+
+QRect GigaNoteEditor::caretWidgetRect() const
+{
+    if (!m_canvas || !noteStillExists()) return QRect();
+    const QRectF caret = GigaNote::caretRect(document(), textCursor());
+    const qreal s = m_note->contentScale();
+    const QPointF origin = m_note->textRect().topLeft();
+    const QTransform toWidget = m_note->absoluteTransformation() * m_canvas->coordinatesConverter()->documentToWidgetTransform();
+    const QRectF inShape(origin + caret.topLeft() * s, QSizeF(qMax<qreal>(1.0, caret.width() * s), caret.height() * s));
+    return toWidget.mapRect(inShape).toAlignedRect().translated(-pos());
+}
+
+void GigaNoteEditor::placeAtCaret()
 {
     if (!m_canvas || !noteStillExists()) return;
-    const qreal z = screenPixelsPerUnit();
-    const QRectF textRect = m_note->textRect();
-    const qreal widthUnits = textRect.width() / m_note->contentScale();
-    const int widthPx = qMax(20, qRound(widthUnits * z));
-    setLineWrapColumnOrWidth(widthPx);
+    const QRect r = caretWidgetRect().translated(pos());
+    move(r.topLeft());
+}
 
-    // Upright at the corner where the note's text starts.
-    const QPointF corner = m_note->absoluteTransformation().map(textRect.topLeft());
-    const QPointF widgetPos = m_canvas->coordinatesConverter()->documentToWidget(corner);
-
-    const int heightPx = qMax(qRound(document()->size().height()) + 2,
-                              qRound(QFontMetricsF(document()->defaultFont()).lineSpacing()) + 2);
-    setGeometry(QRect(widgetPos.toPoint(), QSize(widthPx + 2, heightPx)));
-    verticalScrollBar()->setValue(0);
+QVariant GigaNoteEditor::inputMethodQuery(Qt::InputMethodQuery query) const
+{
+    if (query == Qt::ImCursorRectangle || query == Qt::ImAnchorRectangle) return caretWidgetRect();
+    return QTextEdit::inputMethodQuery(query);
 }
 
 void GigaNoteEditor::textChangedLive()
@@ -191,7 +244,53 @@ void GigaNoteEditor::textChangedLive()
     m_note->update();
     m_note->setHtml(cleanHtml(document()));
     m_note->update();
-    placeOnCanvas();
+    placeAtCaret();
+}
+
+void GigaNoteEditor::caretMoved()
+{
+    m_caretOn = true;
+    if (m_blink.interval() > 0) m_blink.start(); // restart: solid while moving
+    if (noteStillExists()) m_note->update();
+    placeAtCaret();
+}
+
+int GigaNoteEditor::textPositionAt(const QPointF &widgetPos) const
+{
+    if (!m_canvas || !noteStillExists()) return textCursor().position();
+    const QPointF doc = m_canvas->coordinatesConverter()->widgetToDocument(widgetPos);
+    const QPointF local = m_note->absoluteTransformation().inverted().map(doc);
+    const int pos = document()->documentLayout()->hitTest(m_note->textPointAt(local), Qt::FuzzyHit);
+    if (pos >= 0) return pos;
+    QTextCursor end(document());
+    end.movePosition(QTextCursor::End);
+    return end.position();
+}
+
+int GigaNoteEditor::partAt(const QPointF &widgetPos) const
+{
+    if (!m_canvas || !noteStillExists()) return GigaNote::NoPart;
+    const QPointF doc = m_canvas->coordinatesConverter()->widgetToDocument(widgetPos);
+    const QPointF local = m_note->absoluteTransformation().inverted().map(doc);
+    return m_note->partAt(local, GigaNoteActions::pointsPerScreenPixel(m_canvas));
+}
+
+void GigaNoteEditor::setCanvasCursor(const QCursor &cursor)
+{
+    QWidget *canvasWidget = parentWidget();
+    if (!canvasWidget) return;
+    if (!m_cursorSwitched) {
+        m_oldCursor = canvasWidget->cursor();
+        m_cursorSwitched = true;
+    }
+    canvasWidget->setCursor(cursor);
+}
+
+void GigaNoteEditor::restoreCanvasCursor()
+{
+    if (!m_cursorSwitched) return;
+    m_cursorSwitched = false;
+    if (QWidget *canvasWidget = parentWidget()) canvasWidget->setCursor(m_oldCursor);
 }
 
 void GigaNoteEditor::finish()
@@ -200,9 +299,13 @@ void GigaNoteEditor::finish()
     if (qEnvironmentVariableIsSet("GIGA_NOTE_TRACE")) fprintf(stderr, "GIGA_SELFTEST INFO editor finish()\n");
     m_finishing = true;
     if (s_current == this) s_current = nullptr;
+    m_blink.stop();
+    if (m_resize.isActive()) m_resize.end(m_canvas);
+    restoreCanvasCursor();
 
     if (noteStillExists()) {
         m_note->setHtml(cleanHtml(document()));
+        m_note->setEditView(nullptr);
         m_note->setEditing(false);
         m_note->update();
         const GigaNote::State after = m_note->state();
@@ -269,30 +372,137 @@ void GigaNoteEditor::keyPressEvent(QKeyEvent *event)
 
 bool GigaNoteEditor::eventFilter(QObject *watched, QEvent *event)
 {
-    // Application-wide: a click anywhere outside the box finishes it (the
-    // click itself still goes where it was aimed).
+    // Application-wide: the pointer on our note edits the text or resizes
+    // the note; a click anywhere else finishes typing (the click itself
+    // still goes where it was aimed).
     if (m_finishing) return false;
     const QEvent::Type type = event->type();
-    if (type != QEvent::MouseButtonPress && type != QEvent::TabletPress) return false;
-    if (type == QEvent::MouseButtonPress && static_cast<QMouseEvent *>(event)->button() == Qt::MiddleButton) {
-        return false; // panning
-    }
-    if (type == QEvent::TabletPress && static_cast<QTabletEvent *>(event)->button() == Qt::MiddleButton) {
+    const bool press = type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick || type == QEvent::TabletPress;
+    const bool move = type == QEvent::MouseMove || type == QEvent::TabletMove;
+    const bool release = type == QEvent::MouseButtonRelease || type == QEvent::TabletRelease;
+    if (!press && !move && !release) return false;
+    QWidget *widget = qobject_cast<QWidget *>(watched);
+    if (!widget) return false; // the same event also arrives for its QWindow
+    auto *pointer = static_cast<QSinglePointEvent *>(event);
+    const bool onCanvas = widget == parentWidget();
+    const QPointF pos = pointer->position();
+    auto eat = [event]() {
+        event->accept(); // an accepted tablet event makes no mouse event
+        return true;
+    };
+
+    if (move) {
+        if (!onCanvas) return false;
+        if (m_resize.isActive()) {
+            m_resize.update(m_canvas->coordinatesConverter()->widgetToDocument(pos));
+            return eat();
+        }
+        if (m_selecting) {
+            QTextCursor cursor = textCursor();
+            cursor.setPosition(textPositionAt(pos), QTextCursor::KeepAnchor);
+            setTextCursor(cursor);
+            return eat();
+        }
+        if (pointer->buttons() != Qt::NoButton) return false; // someone else's drag
+        const int part = partAt(pos);
+        if (part == GigaNote::BodyPart) {
+            setCanvasCursor(Qt::IBeamCursor);
+            return eat();
+        }
+        if (part == GigaNote::RightEdge || part == GigaNote::BottomEdge || part == GigaNote::CornerGrip) {
+            setCanvasCursor(GigaNoteActions::cursorFor(part));
+            return eat();
+        }
+        restoreCanvasCursor(); // the strip and outside: the tool's own cursor
         return false;
     }
-    if (m_opened.elapsed() < 250) return false; // the press that opened us
-    QWidget *widget = qobject_cast<QWidget *>(watched);
-    if (!widget) return false; // the same press also arrives for its QWindow
+
+    if (release) {
+        if (!onCanvas) return false;
+        if (m_eatRelease) {
+            m_eatRelease = false;
+            return eat();
+        }
+        if (m_resize.isActive()) {
+            m_resize.end(m_canvas);
+            placeAtCaret();
+            return eat();
+        }
+        if (m_selecting) {
+            m_selecting = false;
+            return eat();
+        }
+        return false;
+    }
+
+    // A press.
+    m_eatRelease = false;
+    if (pointer->button() == Qt::MiddleButton) return false; // panning
     if (widget == this || isAncestorOf(widget)) return false;
     if (QApplication::activePopupWidget()) return false; // our right-click menu
 
-    // A click on the note itself (or its resize handles just outside it)
-    // means "move or resize it": finish typing but keep the note, even
-    // if it is still empty. The click goes on to the tool as usual.
-    if (widget == parentWidget() && m_canvas && noteStillExists()) {
-        QPointF pos;
-        if (type == QEvent::MouseButtonPress) pos = static_cast<QMouseEvent *>(event)->position();
-        else pos = static_cast<QTabletEvent *>(event)->position();
+    if (onCanvas && m_canvas && noteStillExists()) {
+        const int part = partAt(pos);
+        const Qt::KeyboardModifiers mods = pointer->modifiers();
+        if (pointer->button() == Qt::LeftButton) {
+            // Click counting for double/triple clicks (a pen sends no
+            // double-click events of its own).
+            const bool quick = m_lastPress.isValid() && m_lastPress.elapsed() < QApplication::doubleClickInterval()
+                && QLineF(pos, m_lastPressPos).length() < 6.0;
+            m_clickCount = quick ? qMin(3, m_clickCount + 1) : 1;
+            m_lastPress.start();
+            m_lastPressPos = pos;
+
+            if (part == GigaNote::RightEdge || part == GigaNote::BottomEdge || part == GigaNote::CornerGrip) {
+                if (m_clickCount >= 2 && part != GigaNote::RightEdge) {
+                    GigaNoteActions::fitHeightToText(m_canvas, m_note);
+                    m_eatRelease = true;
+                } else {
+                    m_resize.begin(m_note, part, m_canvas->coordinatesConverter()->widgetToDocument(pos));
+                }
+                return eat();
+            }
+            if (part == GigaNote::BodyPart) {
+                QTextCursor cursor = textCursor();
+                const int at = textPositionAt(pos);
+                if (m_clickCount == 2) {
+                    cursor.setPosition(at);
+                    cursor.select(QTextCursor::WordUnderCursor);
+                } else if (m_clickCount >= 3) {
+                    cursor.setPosition(at);
+                    cursor.movePosition(QTextCursor::StartOfBlock);
+                    cursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
+                } else {
+                    cursor.setPosition(at, (mods & Qt::ShiftModifier) ? QTextCursor::KeepAnchor : QTextCursor::MoveAnchor);
+                }
+                setTextCursor(cursor);
+                m_selecting = m_clickCount == 1;
+                if (!m_selecting) m_eatRelease = true;
+                if (!hasFocus()) setFocus(Qt::MouseFocusReason);
+                return eat();
+            }
+        } else if (pointer->button() == Qt::RightButton
+                   && (part == GigaNote::BodyPart || part == GigaNote::StripPart)) {
+            if (part == GigaNote::BodyPart && !textCursor().hasSelection()) {
+                QTextCursor cursor = textCursor();
+                cursor.setPosition(textPositionAt(pos));
+                setTextCursor(cursor);
+            }
+            const QPoint global = widget->mapToGlobal(pos.toPoint());
+            m_eatRelease = true;
+            QTimer::singleShot(0, this, [this, global]() {
+                if (!m_finishing) showMenu(global);
+            });
+            return eat();
+        }
+    }
+
+    if (m_opened.elapsed() < 250) return false; // the press that opened us
+
+    // A click on the note's strip (or its edges just outside it) means
+    // "move or resize it": finish typing but keep the note, even if it is
+    // still empty. The click goes on to the tool as usual.
+    if (onCanvas && m_canvas && noteStillExists()) {
         const QPointF doc = m_canvas->coordinatesConverter()->widgetToDocument(pos);
         const QPointF local = m_note->absoluteTransformation().inverted().map(doc);
         const qreal margin = 14.0 * GigaNoteActions::pointsPerScreenPixel(m_canvas);
@@ -310,7 +520,13 @@ bool GigaNoteEditor::eventFilter(QObject *watched, QEvent *event)
 
 void GigaNoteEditor::contextMenuEvent(QContextMenuEvent *event)
 {
-    QScopedPointer<QMenu> menu(createStandardContextMenu(event->pos()));
+    showMenu(event->globalPos());
+}
+
+void GigaNoteEditor::showMenu(const QPoint &globalPos)
+{
+    QPointer<GigaNoteEditor> self(this);
+    QScopedPointer<QMenu> menu(createStandardContextMenu());
     menu->addSeparator();
     const QTextCharFormat format = currentCharFormat();
     auto addToggle = [&](const QString &text, const QKeySequence &keys, bool checked, void (GigaNoteEditor::*slot)()) {
@@ -327,11 +543,18 @@ void GigaNoteEditor::contextMenuEvent(QContextMenuEvent *event)
               &GigaNoteEditor::toggleStrikeOut);
     addToggle(i18n("Bullet List"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_L), textCursor().currentList() != nullptr,
               &GigaNoteEditor::toggleBulletList);
+    if (m_note && m_note->minHeightUnits() > 0.0) {
+        QAction *fit = menu->addAction(i18n("Fit Height to Text"));
+        connect(fit, &QAction::triggered, this, [this]() {
+            if (noteStillExists()) GigaNoteActions::fitHeightToText(m_canvas, m_note);
+        });
+    }
     menu->addSeparator();
     QAction *done = menu->addAction(i18n("Done"));
     done->setShortcut(QKeySequence(Qt::Key_Escape));
     connect(done, &QAction::triggered, this, &GigaNoteEditor::finish, Qt::QueuedConnection);
-    menu->exec(event->globalPos());
+    menu->exec(globalPos);
+    if (self && !m_finishing) setFocus(Qt::PopupFocusReason);
 }
 
 void GigaNoteEditor::toggleBold()
