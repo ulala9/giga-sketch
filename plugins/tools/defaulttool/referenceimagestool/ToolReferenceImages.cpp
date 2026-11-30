@@ -6,6 +6,8 @@
 
 #include "ToolReferenceImages.h"
 
+#include <QLineF>
+
 #include <QDesktopServices>
 #include <QFile>
 #include <QLayout>
@@ -621,7 +623,42 @@ void ToolReferenceImages::mousePressEvent(KoPointerEvent *event)
         event->accept();
         return;
     }
+    // A click (no drag) on the text of a note that is already the only
+    // selected shape starts typing on release, like renaming a file.
+    m_gigaClickNote = nullptr;
+    if (event->button() == Qt::LeftButton && event->modifiers() == Qt::NoModifier && koSelection()
+        && koSelection()->selectedShapes().size() == 1 && shapeManager()) {
+        KoShape *shape = shapeManager()->shapeAt(event->point, KoFlake::ShapeOnTop);
+        auto *reference = dynamic_cast<KisReferenceImage*>(shape);
+        if (reference && reference->isNote() && koSelection()->isSelected(shape)) {
+            GigaNote *note = static_cast<GigaNote*>(reference);
+            const QPointF local = note->absoluteTransformation().inverted().map(event->point);
+            auto *kisCanvas = dynamic_cast<KisCanvas2*>(canvas());
+            if (note->partAt(local, GigaNoteActions::pointsPerScreenPixel(kisCanvas), false) == GigaNote::BodyPart) {
+                m_gigaClickNote = shape;
+                m_gigaPressPoint = event->point;
+            }
+        }
+    }
     DefaultTool::mousePressEvent(event);
+}
+
+void ToolReferenceImages::mouseReleaseEvent(KoPointerEvent *event)
+{
+    DefaultTool::mouseReleaseEvent(event);
+    KoShape *pressed = m_gigaClickNote;
+    m_gigaClickNote = nullptr;
+    if (!pressed || event->button() != Qt::LeftButton) return;
+    auto *kisCanvas = dynamic_cast<KisCanvas2*>(canvas());
+    KisSharedPtr<KisReferenceImagesLayer> layer = m_layer.toStrongRef();
+    if (!kisCanvas || !layer || !layer->shapes().contains(pressed)) return;
+    // Moved more than a few screen pixels: it was a drag, not a click.
+    const qreal moved = QLineF(event->point, m_gigaPressPoint).length() / GigaNoteActions::pointsPerScreenPixel(kisCanvas);
+    if (moved > 3.0) return;
+    GigaNote *note = static_cast<GigaNote*>(static_cast<KisReferenceImage*>(pressed));
+    if (!note->isVisible() || note->isEditing()) return;
+    const QPointF at = event->point;
+    GigaNoteEditor::edit(kisCanvas, note, false, &at);
 }
 
 void ToolReferenceImages::mouseMoveEvent(KoPointerEvent *event)

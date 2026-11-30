@@ -11,6 +11,7 @@
 #include "GigaBackgroundMemoryTrimmer.h"
 #include "GigaBrushPopup.h"
 #include "GigaBrushSize.h"
+#include "GigaNoteInteraction.h"
 #include <GigaBranding.h>
 #include "GigaAccent.h"
 #include <QColorDialog>
@@ -552,6 +553,27 @@ GeneralTab::GeneralTab(QWidget *_parent, const char *_name)
         toolsForm->getWidgetPosition(m_cmbGigaRightClick, &row, &role);
         toolsForm->insertRow(row + 1, i18n("Brush size:"), m_chkGigaRoundBrushSize);
     }
+    // Giga Sketch: sticky notes (GigaNoteInteraction), right under "Switch Control/Alt selection modifiers".
+    m_cmbGigaNotesAnyTool = new QComboBox(this);
+    m_cmbGigaNotesAnyTool->setObjectName(QStringLiteral("GigaNotesAnyTool"));
+    m_cmbGigaNotesAnyTool->addItem(i18n("Work with every tool"), true);
+    m_cmbGigaNotesAnyTool->addItem(i18n("Only with the Reference Images tool"), false);
+    m_cmbGigaNotesAnyTool->setToolTip(i18n("With every tool: click a note to type in it, drag it to move it, drag its "
+                                           "edges or corner grip to resize it, without switching tools. Add Note then "
+                                           "keeps your tool."));
+    m_cmbGigaNotesAnyTool->setCurrentIndex(GigaNoteInteraction::anyToolEnabled() ? 0 : 1);
+    m_chkGigaNotesFade = new QCheckBox(i18n("Fade notes while painting"), this);
+    m_chkGigaNotesFade->setObjectName(QStringLiteral("GigaNotesFade"));
+    m_chkGigaNotesFade->setToolTip(i18n("Notes become see-through while the pen is down, so they don't hide the stroke you are making."));
+    m_chkGigaNotesFade->setChecked(GigaNoteInteraction::fadeWhilePaintingEnabled());
+    if (QFormLayout *toolsForm = qobject_cast<QFormLayout*>(m_chkSwitchSelectionCtrlAlt->parentWidget()->layout())) {
+        int row = -1;
+        QFormLayout::ItemRole role;
+        toolsForm->getWidgetPosition(m_chkSwitchSelectionCtrlAlt, &row, &role);
+        toolsForm->insertRow(row + 1, i18n("Sticky notes:"), m_cmbGigaNotesAnyTool);
+        toolsForm->insertRow(row + 2, QString(), m_chkGigaNotesFade);
+    }
+
     cmbTouchPainting->addItem(
         KoPointerEvent::tabletInputReceived() ? i18nc("touch painting", "Auto (Disabled)")
                                               : i18nc("touch painting", "Auto (Enabled)"));
@@ -1022,6 +1044,8 @@ void GeneralTab::setDefault()
     m_chkKineticScrollingHideScrollbars->setChecked(cfg.kineticScrollingHiddenScrollbars(true));
     intZoomMarginSize->setValue(cfg.zoomMarginSize(true));
     m_chkSwitchSelectionCtrlAlt->setChecked(cfg.switchSelectionCtrlAlt(true));
+    if (m_cmbGigaNotesAnyTool) m_cmbGigaNotesAnyTool->setCurrentIndex(0); // Giga Sketch: notes work with every tool
+    if (m_chkGigaNotesFade) m_chkGigaNotesFade->setChecked(true);
     if (m_cmbGigaRightClick) m_cmbGigaRightClick->setCurrentIndex(0); // Giga Sketch: brush popup
     if (m_chkGigaRoundBrushSize) m_chkGigaRoundBrushSize->setChecked(true); // Giga Sketch: round sizes
     cmbTouchPainting->setCurrentIndex(int(cfg.touchPainting(true)));
@@ -3203,6 +3227,12 @@ bool KisDlgPreferences::editPreferences(std::optional<PageDesc>page)
         cfg.setZoomMarginSize(m_general->zoomMarginSize());
 
         cfg.setSwitchSelectionCtrlAlt(m_general->switchSelectionCtrlAlt());
+        if (m_general->m_cmbGigaNotesAnyTool) {
+            GigaNoteInteraction::setAnyToolEnabled(m_general->m_cmbGigaNotesAnyTool->currentData().toBool());
+        }
+        if (m_general->m_chkGigaNotesFade) {
+            GigaNoteInteraction::setFadeWhilePaintingEnabled(m_general->m_chkGigaNotesFade->isChecked());
+        }
         if (m_general->m_cmbGigaRightClick) {
             GigaBrushPopup::setRightClickMode(GigaBrushPopup::RightClickMode(m_general->m_cmbGigaRightClick->currentData().toInt()));
         }

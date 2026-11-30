@@ -41,6 +41,7 @@ public:
     // Giga Sketch: sticky notes (click to place after Add Note, Esc cancels)
     void mousePressEvent(KoPointerEvent *event) override;
     void mouseMoveEvent(KoPointerEvent *event) override;
+    void mouseReleaseEvent(KoPointerEvent *event) override; // click into a selected note = type
     void keyPressEvent(QKeyEvent *event) override;
 
     bool hasSelection() override;
@@ -105,6 +106,8 @@ private:
     QVector<KisReferenceImage*> gigaTargets() const;
     void gigaSetPlacingNote(bool placing);
     bool m_gigaPlacingNote = false;
+    KoShape *m_gigaClickNote = nullptr; ///< pressed on the text of the (only) selected note
+    QPointF m_gigaPressPoint;
     void setReferenceImageLayer(KisSharedPtr<KisReferenceImagesLayer> layer);
 };
 

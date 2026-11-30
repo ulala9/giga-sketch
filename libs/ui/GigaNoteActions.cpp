@@ -5,11 +5,13 @@
  */
 #include "GigaNoteActions.h"
 #include "GigaNoteEditor.h"
+#include "GigaNoteInteraction.h"
 
 #include <QAction>
 #include <QActionGroup>
 #include <QColorDialog>
 #include <QCursor>
+#include <QLineF>
 #include <QMenu>
 #include <QPainter>
 #include <QPixmap>
@@ -82,10 +84,38 @@ GigaNote *addNote(KisCanvas2 *canvas, const QPointF &documentPos, const QString 
     if (!document) return nullptr;
 
     if (!GigaNote::notesShown()) setNotesShown(canvas->viewManager(), true); // a new note must be seen
-    GigaNote *note = GigaNote::create(documentPos, pointsPerScreenPixel(canvas), plainText);
+    const qreal ppsp = pointsPerScreenPixel(canvas);
+    QPointF position = documentPos;
+    QColor color = GigaNote::defaultColor();
+    if (KisSharedPtr<KisReferenceImagesLayer> layer = document->referenceImagesLayer()) {
+        const QVector<GigaNote *> existing = GigaNote::notesOf(layer.data());
+        // Not exactly on top of another note: step down-right until free.
+        const qreal near = 6.0 * ppsp;
+        const qreal step = 16.0 * ppsp;
+        for (int i = 0; i < 20; ++i) {
+            bool taken = false;
+            for (GigaNote *other : existing) {
+                if (other->isVisible() && QLineF(other->position(), position).length() < near) taken = true;
+            }
+            if (!taken) break;
+            position += QPointF(step, step);
+        }
+        // A different color from the note added last (the next preset), so
+        // neighbors are easy to tell apart.
+        GigaNote *last = nullptr;
+        for (GigaNote *other : existing) {
+            if (!last || other->zIndex() >= last->zIndex()) last = other;
+        }
+        const QVector<QColor> presets = GigaNote::presetColors();
+        const int index = last ? presets.indexOf(last->color()) : -1;
+        if (index >= 0) color = presets[(index + 1) % presets.size()];
+    }
+    GigaNote *note = GigaNote::create(position, ppsp, plainText);
+    note->setColor(color);
     if (document->referenceImagesLayer()) {
         note->setZIndex(document->referenceImagesLayer()->shapes().size());
     }
+    note->startAppear();
     canvas->addCommand(KisReferenceImagesLayer::addReferenceImages(document, {note}));
     followZoom(canvas);
 
@@ -283,9 +313,12 @@ void addNoteFromMenu(KisViewManager *viewManager)
     if (!viewManager || !viewManager->canvasBase()) return;
     KisCanvas2 *canvas = viewManager->canvasBase();
     const QPointF position = defaultPosition(canvas); // before the tool switch moves focus
-    // Switching to the tool it is already in would restart the tool, which
+    // Notes work from every tool (GigaNoteInteraction): stay in the tool you
+    // are painting with. Otherwise go to the Reference Images tool, but
+    // switching to the tool it is already in would restart the tool, which
     // closes the text box we are about to open.
-    if (KoToolManager::instance()->activeToolId() != QLatin1String("ToolReferenceImages")) {
+    if (!GigaNoteInteraction::anyToolEnabled()
+        && KoToolManager::instance()->activeToolId() != QLatin1String("ToolReferenceImages")) {
         KoToolManager::instance()->switchToolRequested(QStringLiteral("ToolReferenceImages"));
     }
     addNote(canvas, position, QString(), true);
