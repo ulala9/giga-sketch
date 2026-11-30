@@ -842,7 +842,19 @@ Judge text work by "no new failures": `ctest -R "[Tt]ext|[Ff]ont|[Ss]vg"`.
 - Shared actions: `libs/ui/GigaNoteActions.{h,cpp}` (addNote, changeNotes = one StateCommand, right-click items,
   duplicate, Edit > Add Note, Keep readable follow-zoom, Show Annotations). `pointsPerScreenPixel()` = 1/√|det|
   of documentToWidget.
-- Editor: `libs/ui/GigaNoteEditor.{h,cpp}`, a QTextEdit child of the canvas widget, upright, font scaled to screen.
+- Editor: `libs/ui/GigaNoteEditor.{h,cpp}`. Since fix/note-editing (2026-11-30) it is a QTextEdit that **never draws**:
+  1x1, transparent, WA_TransparentForMouseEvents, kept at the caret (IME). Its document is laid out in **note units**
+  (`GigaNote::setupDocument`, same font/indent, whole-unit wrap width = `textWidthUnits()`, because QTextEdit wraps
+  at whole pixels via setPageSize(int)); the note draws it through `GigaNote::EditView` (doc + cursor + caret blink),
+  with selection (accent α0.35) and a cosmetic 1.5 px caret. Why: the old overlay used a screen-sized font and Qt
+  rounds font pixel sizes (6.7 → 7 px) → text jumped ~5% and rewrapped when editing started (user report).
+  Widget font must equal the doc font (QTextEdit resets the doc font on FontChange).
+  Caret bug: Krita's input manager (`kis_input_manager_p.cpp` focusSwitchThreshold.forceDone()) calls
+  canvas->setFocus() on **every** canvas press/release/wheel, e.g. the release of the opening double-click →
+  `focusOutEvent` takes the keyboard back (queued) when the canvas got it and we aren't finishing.
+  Pointer on the note while editing (same qApp filter): text = caret/drag-select/double = word/triple = paragraph
+  (own click counting: Qt sends DblClick instead of the 2nd press, a pen sends none), right-click = menu, edges/grip =
+  `GigaNoteActions::NoteResize`; tablet events are accepted when eaten (no synthesized mouse).
   Takes every ShortcutOverride except Save/SaveAs (B/E type letters). Live: each change → note->setHtml (box grows).
   Finish = Esc / Ctrl+Enter / **app-wide mouse/tablet press outside** (event filter on qApp; middle button ignored
   for panning). Not on focus-out: menus and window activation move focus (made the editor close at once in tests).
@@ -882,7 +894,29 @@ Judge text work by "no new failures": `ctest -R "[Tt]ext|[Ff]ont|[Ss]vg"`.
   α≈0.45 with the color lightened for text and border). `stripRect()` = Sticky strip or the top inset (double-click
   collapse). New notes take `defaultStyle()` (KisConfig `gigaNoteStyle`, set by `GigaNoteActions::applyStyle`).
   Self-test renders all four to `GIGA_NOTES_RENDER=<png>` if set.
-- Self-test `notes` (41 checks).
+- Self-test `notes` (41 checks), `notefit` (editing: same layout at 3 zooms, focus, caret/selection, grip resize,
+  minHeight save, fit height), `noteux` (any tool, fade, click into selected note, new-note offset/color/appear,
+  shortcuts, preferences).
+- Size (fix/note-editing): width = user's; height = max(text, `minHeight` units) (State::minHeight, saved as
+  `minHeight` attribute when > 0; collapsed ignores it). `partAt()` = strip/body/right edge/bottom edge/corner grip
+  (zones 5/12 screen px). NoteResize: live setSize/setMinHeightUnits, one "Resize Note" StateCommand; dragged below
+  the text = auto again; double-click bottom/grip = "Fit Note to Text".
+- Any tool (feature/note-ux): `libs/ui/GigaNoteInteraction.{h,cpp}`, a child of KisView, attached as input-manager
+  **priority filter 50** (after canvasController 0, before guides 100) in `KisView::notifyCurrentStateChanged`.
+  Priority filters only run when the matcher has **no running shortcut**, so strokes, Space-pan etc. never reach it,
+  and a stroke's release isn't seen there → the fade watches presses/releases with a separate qApp filter
+  (GigaNoteFadeObserver, never eats). Hover eats moves over a note and hides the brush outline via
+  `KisToolPaint::gigaSetOutlineSuppressed`. Inactive in ToolReferenceImages (its own selection/handles), with
+  modifiers, or when prefs `gigaNotesAnyTool` is off. Press on body → click opens the editor on release, drag moves
+  (`KoShapeMoveCommand` with KoFlake::Center, "Move Note"). The editor's own qApp filter runs first for its note.
+  Fade: `GigaNotesDecoration::setNotesOpacity` (0.3 while painting, hovered/edited note stays solid), animated with
+  `updateCanvasDecorations(notesRect)`, GUI thread only. Appear: `GigaNote::startAppear()` (addNote only) 170 ms,
+  decoration re-queues itself at 16 ms while one runs.
+- Add Note (Ctrl+Alt+N) keeps the tool when notes work with every tool; new notes: keepReadable on, step 16 px
+  down-right while within 6 px of another note, color = next preset after the topmost note's.
+- ToolReferenceImages: press on the text of the only selected note + release within 3 screen px → edit there.
+- Self-test flake (seen once each 2026-11-30): `noteux-drag-moves` / `notefit` zoomout — most likely real desktop
+  input reaching the test window; reruns pass (10/10).
 - Known limits: resizing several shapes at once uses post-scaling (text scales with it); notes can't be edited on
   the Board panel; rotated canvas → editor upright at the note's text corner.
 

@@ -4,7 +4,7 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-11-28 (Phase 7 brush editor: 9 branches built, waiting for the hand test)
+Last updated: 2026-11-30 (notes editing + notes from every tool built, waiting for the hand test)
 
 ## Resume here
 - **Next up (user, 2026-11-27), in this order:**
@@ -17,6 +17,8 @@ Last updated: 2026-11-28 (Phase 7 brush editor: 9 branches built, waiting for th
   3. ~~Quick bar~~ merged 2026-11-27 (`feature/quick-swatch-bar`, user OK'd).
   4. **Brush editor (user, 2026-11-28: "implement all of that")**: all 9 branches of Phase 7 built 2026-11-28, in
      giga-test, waiting for the hand test. Checklist per branch in Phase 7 below.
+  5. **Notes (user, 2026-11-30: "Do all that")**: `fix/note-editing` + `feature/note-ux` built, in giga-test, waiting
+     for the hand test. Checklist in Phase 5 "Annotations follow-up".
 - **Waiting for the user's hand test (in giga-test):** `feature/brush-resize-speed`, `feature/lasso-stabilizer` (Freehand Selection and Lasso Fill
   Tool Options > Stabilizer: None/Basic/Weighted/Stabilizer/Smooth Curve, shared by both tools, separate from the
   brush; check: slow curves, fast flicks, resting mid-lasso, Ctrl+click points, lag line, zoomed in/out; self-test
@@ -42,7 +44,8 @@ Last updated: 2026-11-28 (Phase 7 brush editor: 9 branches built, waiting for th
   Pending in `giga-test` now: `feature/brush-resize-speed`, `feature/lasso-stabilizer`, `feature/blob-brush` (Blob *Brush*, waiting for hand test),
   the 9 Phase 7 branches (`feature/brush-taper`, `feature/brush-stabilizer-per-preset`, `feature/brush-moving-grain`,
   `feature/brush-editor-undo`, `feature/brush-save-clarity`, `feature/brush-pressure-feedback`, `feature/brush-test-pad`,
-  `feature/brush-editor-findability`, `feature/brush-editor-panel`) and `feature/giga-tool-icons`
+  `feature/brush-editor-findability`, `feature/brush-editor-panel`), `fix/note-editing`, `feature/note-ux`
+  (based on fix/note-editing; merge both, in that order) and `feature/giga-tool-icons`
   (batch 2, unreviewed, extreme low priority). The old Blob *layer* is kept only as branch `archive/blob-layer`.
   To avoid full rebuilds, merges into `giga-test` can be recorded without touching files (see NOTES.md "giga-test without rebuilds").
 - Edit ROADMAP/NOTES on `giga-main` in a side worktree (`git worktree add <scratch> giga-main`) to avoid branch
@@ -159,6 +162,18 @@ Last updated: 2026-11-28 (Phase 7 brush editor: 9 branches built, waiting for th
   Later if wanted: live blob preview while the pen is down.
   - Dropped (user, 2026-11-21): the Blob *layer* (Layer > New > Blob Layer) — it looked like "a layer without
     alpha" at its default Merge distance 0. Code kept on branch `archive/blob-layer`.
+- [ ] **Annotations follow-up** (user 2026-11-30: caret missing after double-click, text changes size, wants resizing;
+  then "Do all that" for the UX list). Built, **waiting for the hand test**:
+  - `fix/note-editing`: the note draws the editor's text (no size jump at any zoom), caret right away, click = caret,
+    drag = select, right edge/bottom/corner grip resize while typing, height kept taller (saved), double-click grip =
+    fit text, accent ring while editing. Self-test `notefit`.
+  - `feature/note-ux`: notes work with every tool (hover outline + grip, click = type, drag = move, grips, double-click
+    strip = collapse), fade to 30% while painting, click into the selected note (Reference Images tool), Add Note keeps
+    the tool, Ctrl+Alt+N / Ctrl+Shift+H, new notes keep readable + offset + next color + grow-in, "+N" on collapsed
+    notes. Preferences > General > Tools "Sticky notes" / "Fade notes while painting". Self-test `noteux`.
+  - Check: double-click a note at several zooms (no jump, caret blinks), typing/IME, drag-select, resize while typing,
+    with the brush: hover/click/drag/resize near and over notes, start a stroke right next to a note, fade feel, pen
+    and mouse, rotated canvas, undo of move/resize.
 - [ ] Bubble Guess: blueprinted only.
 - [x] **Blender Viewport Layer** (`feature/blender-bridge`, merged 2026-11-16, hand-tested). Self-test `blender`;
   add-on `giga-tools/blender/giga_viewport_send.py`.
@@ -261,6 +276,12 @@ GigaSelfTest.cpp / CMakeLists.txt / kis_paintop_settings_widget.cpp, all additiv
   whole selection; builds on `feature/refboard-multi-select`).
 
 ## Decisions log
+- 2026-11-30: Notes are edited in place: the QTextEdit stays (typing/undo/IME) but never draws; the note draws its
+  document (one renderer, so no size jump). Notes react to every tool through an input-manager priority filter
+  (preference to turn off); click on a note = type, drag = move; presses with modifiers stay the tool's. Add Note no
+  longer switches to the Reference Images tool. New notes keep readable by default and take the next preset color.
+  Shortcuts Ctrl+Alt+N / Ctrl+Shift+H (free in every scheme here; Ctrl+Alt+N is "New with last settings" in
+  Photoshop but not mapped in our Photoshop scheme).
 - 2026-11-28: Brush editor plan (9 branches) OK'd by the user ("Ok"), incl. end taper only in Smooth Curve mode.
   Implementation choices: taper lengths are in brush sizes; taper factors ride on KisPaintInformation and the shared
   Size/Opacity options multiply them (KisSizeOption is now a small subclass instead of a typedef); the end taper
