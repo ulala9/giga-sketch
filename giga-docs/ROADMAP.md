@@ -4,7 +4,7 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-11-30 (notes editing + notes from every tool merged)
+Last updated: 2026-11-30 (Phase 8 sketching priority list added)
 
 ## Resume here
 - **Next up (user, 2026-11-27), in this order:**
@@ -28,7 +28,8 @@ Last updated: 2026-11-30 (notes editing + notes from every tool merged)
   **Blob Brush** (`feature/blob-brush`): right-click brush
   popup → Blob on (or presets Blob Clean/Gooey/Textured), strokes near other paint fuse on pen lift. Check: gaps
   below/above Merge distance, colors at joints, opacity < 100%, selection, lag on lift with big brushes. Then merge.
-  After that ask what's next (Bubble Guess, Phase 6 extras, Blender bridge extras).
+  After that: **Phase 8 (sketching features), in the user's priority order** (set 2026-11-30). Propose the
+  approach + files for item 1 first.
 - Repo state: everything merged and pushed (2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
   refboard-scale, american-spelling; 2026-11-18: brush-size-rounding; 2026-11-17: background-memory-trim, brush-popup, tool-context-menus, layers-delete-right; 2026-11-16: annotations, blender-layer-transform, plus earlier
   transform-last-stroke, stroke-points(-proportional), refboard-image-search, refboard-delete-key; all hand-tested).
@@ -247,6 +248,21 @@ GigaSelfTest.cpp / CMakeLists.txt / kis_paintop_settings_widget.cpp, all additiv
 - [ ] **Brush editor as a panel** (`feature/brush-editor-panel`): Window > Dockers > Brush Editor; while open, the
   editor lives in it (dock/float/tab), toolbar button raises it; closing puts it back in the popup. Check in all
   three interface modes and with in-window floating. Self-test `brusheditorpanel`.
+
+## Phase 8 — Sketching features (user picked 2026-11-30, in this order)
+Propose approach + files before each one; one branch each.
+1. [ ] **Sketch layers** (like Clip Studio's draft layers): a layer toggle that tints it light blue, lowers its
+   opacity, and makes fill tools and export skip it. Small to medium.
+2. [ ] **Value and flip check views**: one key = grayscale preview; a small second view that stays flipped
+   and/or zoomed out. Small to medium.
+3. [ ] **Timelapse button**: one-click start/stop recording (on top of Krita's Recorder panel) and quick export.
+   Small.
+4. [ ] **Line cleanup filter**: rough pencil → clean dark lines on transparent (G'MIC chain or own filter). Small.
+5. [ ] **3D pose mannequin**: pose a figure in Blender, send it as a faint guide layer through the Blender bridge
+   (mannequin preset in the add-on + guide look). Small to medium.
+6. [ ] **Infinite / auto-growing canvas**: canvas grows when painting near the edge. Largest and riskiest
+   (canvas bounds, layers, undo, export); scope it carefully first. Medium to large.
+Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery home, stroke eraser, touch gestures.
 
 ## Performance
 - [x] **Background memory trim** (user request 2026-11-17, `feature/background-memory-trim`, merged 2026-11-17,
