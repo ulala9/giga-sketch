@@ -128,6 +128,10 @@ private Q_SLOTS:
 public:
     /// Giga Sketch: current brush outline opacity (1 = shown, 0 = faded out). For self-tests.
     qreal gigaOutlineOpacity() const;
+    /// Giga Sketch: hide the brush outline while the pointer is over a sticky
+    /// note (GigaNoteInteraction: the note, not the brush, takes the click).
+    void gigaSetOutlineSuppressed(bool suppressed);
+    bool gigaOutlineSuppressed() const;
 
 protected:
     bool m_paintOutline {false};

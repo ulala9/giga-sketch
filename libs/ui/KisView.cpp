@@ -52,6 +52,7 @@
 #include "KisMimeDatabase.h"
 #include "KisPart.h"
 #include "GigaNotesDecoration.h"
+#include "GigaNoteInteraction.h"
 #include "KisReferenceImagesDecoration.h"
 #include "KisRemoteFileFetcher.h"
 #include "KisSynchronizedConnection.h"
@@ -246,6 +247,8 @@ KisView::KisView(KisDocument *document, KisViewManager *viewManager, QWidget *pa
         KisCanvasDecorationSP notes = new GigaNotesDecoration(this);
         d->canvas.addDecoration(notes);
         notes->setVisible(true);
+        // ...and usable from every tool (attached while this view is current).
+        new GigaNoteInteraction(this);
     }
 
     d->showFloatingMessage = cfg.showCanvasMessages();
@@ -300,6 +303,10 @@ void KisView::notifyCurrentStateChanged(bool isCurrent)
         inputManager->attachPriorityEventFilter(&d->canvasController);
     } else {
         inputManager->detachPriorityEventFilter(&d->canvasController);
+    }
+    // Giga Sketch: sticky notes from every tool.
+    if (GigaNoteInteraction *notes = findChild<GigaNoteInteraction *>(QString(), Qt::FindDirectChildrenOnly)) {
+        notes->setActive(d->isCurrent);
     }
 
     /**

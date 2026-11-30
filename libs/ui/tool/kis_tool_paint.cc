@@ -83,6 +83,7 @@ struct KisToolPaint::Private
     qreal gigaOutlineOpacity = 1.0;
     qreal gigaFadeTarget = 1.0;
     QVariantAnimation *gigaFade = nullptr;
+    bool gigaOutlineSuppressed = false; ///< pointer over a sticky note
 };
 
 
@@ -274,6 +275,7 @@ void KisToolPaint::paint(QPainter &gc, const KoViewConverter &converter)
 {
     Q_UNUSED(converter);
 
+    if (m_d->gigaOutlineSuppressed) return; // Giga Sketch: over a sticky note
     KisOptimizedBrushOutline path = tryFixBrushOutline(pixelToView(m_currentOutline));
     paintToolOutline(&gc, path, m_d->gigaOutlineOpacity);
 
@@ -314,6 +316,18 @@ void KisToolPaint::gigaPaintSizeReadout(QPainter &gc, const QRectF &outlineViewR
 qreal KisToolPaint::gigaOutlineOpacity() const
 {
     return m_d->gigaOutlineOpacity;
+}
+
+void KisToolPaint::gigaSetOutlineSuppressed(bool suppressed)
+{
+    if (m_d->gigaOutlineSuppressed == suppressed) return;
+    m_d->gigaOutlineSuppressed = suppressed;
+    requestUpdateOutline(m_outlineDocPoint, nullptr); // repaints the outline's area
+}
+
+bool KisToolPaint::gigaOutlineSuppressed() const
+{
+    return m_d->gigaOutlineSuppressed;
 }
 
 bool KisToolPaint::gigaUpdateOutlineFade(bool shownNormally, bool hiddenByPainting)

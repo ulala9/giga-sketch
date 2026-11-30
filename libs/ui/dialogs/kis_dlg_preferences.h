@@ -127,6 +127,10 @@ public:
     // Giga Sketch: round brush sizes to whole pixels (GigaBrushSize), added in code
     QCheckBox *m_chkGigaRoundBrushSize {nullptr};
 
+    // Giga Sketch: sticky notes from every tool / fade while painting (GigaNoteInteraction), added in code
+    QComboBox *m_cmbGigaNotesAnyTool {nullptr};
+    QCheckBox *m_chkGigaNotesFade {nullptr};
+
     static void setColorSamplerPreviewStyleItems(QComboBox *cmb);
     static void setColorSamplerPreviewStyleIndexByValue(QComboBox *cmb, KisConfig::ColorSamplerPreviewStyle style);
     static KisConfig::ColorSamplerPreviewStyle getColorSamplerPreviewStyleValue(const QComboBox *cmb);

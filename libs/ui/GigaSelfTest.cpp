@@ -37,6 +37,8 @@
 #include "GigaNote.h"
 #include "GigaNoteActions.h"
 #include "GigaNoteEditor.h"
+#include "GigaNoteInteraction.h"
+#include "dialogs/kis_dlg_preferences.h"
 #include <QClipboard>
 #include <QMenu>
 #include <KoSelection.h>
@@ -93,6 +95,7 @@
 #include <KoColorSpaceRegistry.h>
 
 #include <QApplication>
+#include <QFormLayout>
 #include <QDomDocument>
 #include <QTextBlock>
 #include <QTextDocument>
@@ -3040,12 +3043,13 @@ void testNoteFit(KisMainWindow *w)
     auto measure = [&](const char *tag) {
         cw->setFocus(Qt::OtherFocusReason);
         pump(3);
+        GigaNoteEditor *editor = openByDoubleClick();
+        if (!editor) { report(false, "notefit-editor", QString()); return; }
+        // The note's own layout, built the way the note builds it, right now.
         QTextDocument ref;
         GigaNote::setupDocument(&ref, note->textSize(), note->textWidthUnits());
         ref.setHtml(note->html());
         GigaNote::normalizeFonts(&ref);
-        GigaNoteEditor *editor = openByDoubleClick();
-        if (!editor) { report(false, "notefit-editor", QString()); return; }
         QWidget *focus = QApplication::focusWidget();
         if (!w->isActiveWindow()) focus = editor->hasFocus() ? editor : focus; // inactive test window: ask the widget
         report(focus == editor, qPrintable(QStringLiteral("notefit-%1-keeps-focus").arg(tag)),
@@ -3057,8 +3061,9 @@ void testNoteFit(KisMainWindow *w)
         report(a.size() == b.size() && worst < 0.01 && qAbs(ref.size().height() - editor->document()->size().height()) < 0.01
                    && drawsEditorText,
                qPrintable(QStringLiteral("notefit-%1-same-layout").arg(tag)),
-               QStringLiteral("lines %1/%2 worst %3 font %4/%5 view %6").arg(a.size()).arg(b.size()).arg(worst)
-                   .arg(ref.defaultFont().pixelSize()).arg(editor->document()->defaultFont().pixelSize()).arg(drawsEditorText));
+               QStringLiteral("tw %7/%8 scale %9 lines %1/%2 worst %3 font %4/%5 view %6").arg(a.size()).arg(b.size()).arg(worst)
+                   .arg(ref.defaultFont().pixelSize()).arg(editor->document()->defaultFont().pixelSize()).arg(drawsEditorText)
+                   .arg(ref.textWidth()).arg(editor->document()->textWidth()).arg(note->contentScale()));
         GigaNoteEditor::finishCurrent();
         pump(3);
     };
@@ -3155,6 +3160,217 @@ void testNoteFit(KisMainWindow *w)
     }
 }
 
+/// Notes from every tool (feature/note-ux): hover, move, click to type,
+/// resize and collapse with the brush tool; fade while painting; click into
+/// a selected note with the Reference Images tool; new-note offset/color/
+/// appear; Add Note keeps the tool; shortcuts; the preference switch.
+void testNoteUx(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    KisCanvas2 *canvas = view ? view->canvasBase() : nullptr;
+    if (!doc || !canvas) { report(false, "setup", QStringLiteral("no document/canvas")); return; }
+    const QString brushId = QStringLiteral("KritaShape/KisToolBrush");
+    KoToolManager::instance()->switchToolRequested(brushId);
+    pump(10);
+    QWidget *cw = canvas->canvasWidget();
+    GigaNoteInteraction *interaction = view->findChild<GigaNoteInteraction *>();
+    report(interaction != nullptr, "noteux-interaction", QString());
+    if (!interaction) return;
+    auto waitMs = [&](int ms) { QElapsedTimer t; t.start(); while (t.elapsed() < ms) pump(1); };
+    auto send = [&](QEvent::Type type, const QPointF &p, Qt::MouseButton b, Qt::MouseButtons bs) {
+        if (type == QEvent::MouseButtonPress || type == QEvent::MouseMove) {
+            QEnterEvent enter(p, p, cw->mapToGlobal(p)); // the input manager drops events before an Enter
+            QCoreApplication::sendEvent(cw, &enter);
+        }
+        QMouseEvent e(type, p, cw->mapToGlobal(p), b, bs, Qt::NoModifier);
+        QCoreApplication::sendEvent(cw, &e);
+    };
+    GigaNote *note = GigaNoteActions::addNote(canvas, canvas->coordinatesConverter()->widgetToDocument(QPointF(80, 80)),
+                                              QStringLiteral("Fix the hand\nand the shadow under the chin"), false);
+    pump(5);
+    if (!note) { report(false, "noteux-add", QString()); return; }
+    report(note->keepReadable(), "noteux-keep-readable-default", QString());
+    auto toWidget = [&](const QPointF &shapePoint) {
+        return canvas->coordinatesConverter()->documentToWidget(note->absoluteTransformation().map(shapePoint));
+    };
+    KisToolPaint *brush = dynamic_cast<KisToolPaint *>(KoToolManager::instance()->toolById(canvas, brushId));
+
+    // Hover: the note lights up, the cursor changes, the brush outline hides.
+    {
+        const QPointF body = toWidget(note->textRect().center());
+        send(QEvent::MouseMove, body, Qt::NoButton, Qt::NoButton);
+        pump(3);
+        const bool hovered = interaction->hoveredNote() == note && note->isHovered();
+        const bool cursor = cw->cursor().shape() == Qt::IBeamCursor;
+        const bool hidden = brush && brush->gigaOutlineSuppressed();
+        send(QEvent::MouseMove, QPointF(cw->width() - 20, cw->height() - 20), Qt::NoButton, Qt::NoButton);
+        pump(3);
+        report(hovered && cursor && hidden && !note->isHovered() && cw->cursor().shape() != Qt::IBeamCursor
+                   && !(brush && brush->gigaOutlineSuppressed()),
+               "noteux-hover", QStringLiteral("hover %1 cursor %2 outline hidden %3 after: hover %4")
+                   .arg(hovered).arg(cursor).arg(hidden).arg(note->isHovered()));
+    }
+    // Drag the strip: moves, one undo step, still the brush, no stroke.
+    {
+        const QPointF strip = toWidget(note->stripRect().center());
+        const QPointF before = note->absolutePosition(KoFlake::Center);
+        const int undoBefore = doc->undoStack()->index();
+        send(QEvent::MouseButtonPress, strip, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseMove, strip + QPointF(20, 10), Qt::NoButton, Qt::LeftButton);
+        send(QEvent::MouseMove, strip + QPointF(40, 30), Qt::NoButton, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, strip + QPointF(40, 30), Qt::LeftButton, Qt::NoButton);
+        pump(5);
+        doc->image()->waitForDone();
+        const QPointF moved = (note->absolutePosition(KoFlake::Center) - before) / GigaNoteActions::pointsPerScreenPixel(canvas);
+        const bool oneStep = doc->undoStack()->index() == undoBefore + 1;
+        const QString text = doc->undoStack()->text(doc->undoStack()->index() - 1);
+        const bool noPaint = oneStep && text == i18n("Move Note"); // a stroke would be an undo step of its own
+        report(qAbs(moved.x() - 40) < 1.5 && qAbs(moved.y() - 30) < 1.5 && oneStep && text == i18n("Move Note") && noPaint
+                   && KoToolManager::instance()->activeToolId() == brushId,
+               "noteux-drag-moves", QStringLiteral("moved %1,%2 step %3 '%4' noPaint %5 tool %6").arg(moved.x()).arg(moved.y())
+                   .arg(oneStep).arg(text).arg(noPaint).arg(KoToolManager::instance()->activeToolId()));
+        doc->undoStack()->undo();
+        pump(3);
+        report((note->absolutePosition(KoFlake::Center) - before).manhattanLength() < 0.01, "noteux-move-undo", QString());
+    }
+    // Click the text: type in it, the brush stays the tool.
+    {
+        waitMs(QApplication::doubleClickInterval() + 50);
+        const QPointF body = toWidget(note->textRect().topLeft() + QPointF(3, 3));
+        send(QEvent::MouseButtonPress, body, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, body, Qt::LeftButton, Qt::NoButton);
+        pump(5);
+        GigaNoteEditor *editor = GigaNoteEditor::current();
+        report(editor && editor->note() == note && editor->textCursor().position() == 0
+                   && KoToolManager::instance()->activeToolId() == brushId,
+               "noteux-click-types", editor ? QString::number(editor->textCursor().position()) : QStringLiteral("no editor"));
+        GigaNoteEditor::finishCurrent();
+        pump(3);
+    }
+    // Corner grip resize with the brush.
+    {
+        waitMs(QApplication::doubleClickInterval() + 50);
+        const qreal ppsp = GigaNoteActions::pointsPerScreenPixel(canvas);
+        const QPointF grip = toWidget(QPointF(note->size().width(), note->size().height()) - QPointF(3, 3) * ppsp);
+        const QSizeF before = note->size();
+        send(QEvent::MouseButtonPress, grip, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseMove, grip + QPointF(50, 60), Qt::NoButton, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, grip + QPointF(50, 60), Qt::LeftButton, Qt::NoButton);
+        pump(3);
+        const qreal dw = (note->size().width() - before.width()) / ppsp;
+        const qreal dh = (note->size().height() - before.height()) / ppsp;
+        report(qAbs(dw - 50) < 2 && qAbs(dh - 60) < 2 && !GigaNoteEditor::current(), "noteux-grip-resize",
+               QStringLiteral("dw %1 dh %2").arg(dw).arg(dh));
+    }
+    // Double-click the strip: collapses.
+    {
+        waitMs(QApplication::doubleClickInterval() + 50);
+        const QPointF strip = toWidget(note->stripRect().center());
+        send(QEvent::MouseButtonPress, strip, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, strip, Qt::LeftButton, Qt::NoButton);
+        send(QEvent::MouseButtonDblClick, strip, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, strip, Qt::LeftButton, Qt::NoButton);
+        pump(3);
+        report(note->isCollapsed() && !GigaNoteEditor::current(), "noteux-strip-double-click-collapses", QString());
+        GigaNoteActions::changeNotes(canvas, {note}, kundo2_noi18n("expand"), [](GigaNote::State &st) { st.collapsed = false; });
+        pump(3);
+    }
+    // Fade while painting: a stroke away from the notes.
+    {
+        waitMs(QApplication::doubleClickInterval() + 50);
+        const QPointF far(cw->width() - 60, cw->height() - 60);
+        send(QEvent::MouseButtonPress, far, Qt::LeftButton, Qt::LeftButton);
+        for (int i = 1; i <= 6; ++i) {
+            send(QEvent::MouseMove, far - QPointF(i * 5, i * 3), Qt::NoButton, Qt::LeftButton);
+            waitMs(30);
+        }
+        const qreal during = interaction->notesOpacity();
+        send(QEvent::MouseButtonRelease, far - QPointF(30, 18), Qt::LeftButton, Qt::NoButton);
+        doc->image()->waitForDone();
+        waitMs(350);
+        const qreal after = interaction->notesOpacity();
+        report(during < 0.5 && after > 0.99, "noteux-fade-while-painting", QStringLiteral("%1 -> %2").arg(during).arg(after));
+    }
+    // Reference Images tool: a click into the selected note types.
+    {
+        KoToolManager::instance()->switchToolRequested(QStringLiteral("ToolReferenceImages"));
+        pump(10);
+        KoToolBase *refTool = KoToolManager::instance()->toolById(canvas, QStringLiteral("ToolReferenceImages"));
+        KoSelection *selection = doc->referenceImagesLayer()->shapeManager()->selection();
+        selection->deselectAll();
+        selection->select(note);
+        pump(3);
+        const QPointF docPoint = note->absoluteTransformation().map(note->textRect().center());
+        const QPointF wp = canvas->coordinatesConverter()->documentToWidget(docPoint);
+        QMouseEvent press(QEvent::MouseButtonPress, wp, cw->mapToGlobal(wp), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        KoPointerEvent pPress(&press, docPoint);
+        QMouseEvent release(QEvent::MouseButtonRelease, wp, cw->mapToGlobal(wp), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        KoPointerEvent pRelease(&release, docPoint);
+        if (refTool) {
+            refTool->mousePressEvent(&pPress);
+            refTool->mouseReleaseEvent(&pRelease);
+        }
+        pump(5);
+        report(GigaNoteEditor::current() && GigaNoteEditor::current()->note() == note, "noteux-click-selected-note-types", QString());
+        GigaNoteEditor::finishCurrent();
+        pump(3);
+        KoToolManager::instance()->switchToolRequested(brushId);
+        pump(10);
+    }
+    // New notes: not on top of each other, the next color, appear animation.
+    {
+        const QPointF at = canvas->coordinatesConverter()->widgetToDocument(QPointF(400, 300));
+        GigaNote *a = GigaNoteActions::addNote(canvas, at, QStringLiteral("a"), false);
+        GigaNote *b = GigaNoteActions::addNote(canvas, at, QStringLiteral("b"), false);
+        const qreal apart = b && a ? QLineF(a->position(), b->position()).length() / GigaNoteActions::pointsPerScreenPixel(canvas) : 0;
+        const QVector<QColor> presets = GigaNote::presetColors();
+        const int ia = a ? presets.indexOf(a->color()) : -1;
+        const int ib = b ? presets.indexOf(b->color()) : -1;
+        report(apart > 10 && ia >= 0 && ib == (ia + 1) % presets.size(), "noteux-new-note-offset-and-color",
+               QStringLiteral("apart %1 colors %2 %3").arg(apart).arg(ia).arg(ib));
+        report(!GigaMotion::enabled() || (b && b->appearProgress() < 1.0), "noteux-appear-animation",
+               b ? QString::number(b->appearProgress()) : QString());
+        waitMs(250);
+        report(!b || b->appearProgress() == 1.0, "noteux-appear-ends", b ? QString::number(b->appearProgress()) : QString());
+    }
+    // Edit > Add Note keeps the brush; shortcuts.
+    {
+        KisAction *add = view->viewManager()->actionManager()->actionByName(QStringLiteral("giga_add_note"));
+        KisAction *show = view->viewManager()->actionManager()->actionByName(QStringLiteral("giga_show_annotations"));
+        report(add && add->shortcut() == QKeySequence(QStringLiteral("Ctrl+Alt+N")) && show
+                   && show->shortcut() == QKeySequence(QStringLiteral("Ctrl+Shift+H")),
+               "noteux-shortcuts", QStringLiteral("%1 / %2").arg(add ? add->shortcut().toString() : QString(),
+                                                                  show ? show->shortcut().toString() : QString()));
+        if (add) add->trigger();
+        pump(5);
+        report(GigaNoteEditor::current() && KoToolManager::instance()->activeToolId() == brushId, "noteux-add-keeps-tool",
+               KoToolManager::instance()->activeToolId());
+        GigaNoteEditor::finishCurrent();
+        pump(3);
+    }
+    // Preferences > General > Tools has the two note rows.
+    {
+        QScopedPointer<GeneralTab> tab(new GeneralTab(nullptr));
+        auto *anyTool = tab->findChild<QComboBox *>(QStringLiteral("GigaNotesAnyTool"));
+        auto *fade = tab->findChild<QCheckBox *>(QStringLiteral("GigaNotesFade"));
+        QFormLayout *form = anyTool ? qobject_cast<QFormLayout *>(anyTool->parentWidget()->layout()) : nullptr;
+        QWidget *label = form ? form->labelForField(anyTool) : nullptr;
+        report(anyTool && fade && anyTool->currentIndex() == 0 && fade->isChecked() && label,
+               "noteux-preferences", QStringLiteral("combo %1 check %2 label %3").arg(anyTool != nullptr).arg(fade != nullptr)
+                   .arg(label != nullptr));
+    }
+    // Preference off: the brush gets the click again.
+    {
+        GigaNoteInteraction::setAnyToolEnabled(false);
+        const QPointF body = toWidget(note->textRect().center());
+        send(QEvent::MouseMove, body, Qt::NoButton, Qt::NoButton);
+        pump(3);
+        report(!note->isHovered() && interaction->hoveredNote() == nullptr, "noteux-pref-off", QString());
+        GigaNoteInteraction::setAnyToolEnabled(true);
+    }
+}
+
 /// Sticky notes (feature/annotations): Edit > Add Note, look, color/size
 /// undo, width resize re-wraps, paste text, copy, duplicate, right-click menu.
 void testNotes(KisMainWindow *w)
@@ -3180,7 +3396,8 @@ void testNotes(KisMainWindow *w)
     KisSharedPtr<KisReferenceImagesLayer> layer = doc->referenceImagesLayer();
     QVector<GigaNote *> notes = GigaNote::notesOf(layer.data());
     report(notes.size() == 1, "notes-added", QString::number(notes.size()));
-    report(KoToolManager::instance()->activeToolId() == QLatin1String("ToolReferenceImages"), "notes-tool-switch",
+    // Notes work from every tool (feature/note-ux): Add Note keeps the brush.
+    report(KoToolManager::instance()->activeToolId() == QLatin1String("KritaShape/KisToolBrush"), "notes-keeps-tool",
            KoToolManager::instance()->activeToolId());
     if (notes.size() != 1) return;
     GigaNote *note = notes.first();
@@ -3226,7 +3443,7 @@ void testNotes(KisMainWindow *w)
         report(!GigaNoteEditor::current() && !note->isEditing(), "notes-editor-esc", QString());
         report(doc->undoStack()->index() == undoBefore + 1 && note->plainText() == QLatin1String("Hello bx"),
                "notes-edit-one-undo-step", doc->undoStack()->text(doc->undoStack()->index() - 1));
-        report(KoToolManager::instance()->activeToolId() == QLatin1String("ToolReferenceImages"), "notes-b-no-tool-switch",
+        report(KoToolManager::instance()->activeToolId() == QLatin1String("KritaShape/KisToolBrush"), "notes-b-no-tool-switch",
                KoToolManager::instance()->activeToolId());
         doc->undoStack()->undo();
         pump(3);
@@ -3273,7 +3490,9 @@ void testNotes(KisMainWindow *w)
             }
         }
 
-        // Double-click opens the editor again.
+        // Double-click opens the editor again (Reference Images tool).
+        KoToolManager::instance()->switchToolRequested(QStringLiteral("ToolReferenceImages"));
+        pump(10);
         KoToolBase *refTool = KoToolManager::instance()->toolById(canvas, QStringLiteral("ToolReferenceImages"));
         const QPointF inside = note->absoluteTransformation().map(note->textRect().center());
         const QPointF widgetPoint = canvas->coordinatesConverter()->documentToWidget(inside);
@@ -3490,6 +3709,8 @@ void testNotes(KisMainWindow *w)
     // Keep readable: same width on screen after zooming in; a normal note grows.
     GigaNote *other = GigaNote::notesOf(layer.data()).last();
     GigaNoteActions::changeNotes(canvas, {note}, kundo2_noi18n("readable"), [](GigaNote::State &st) { st.keepReadable = true; });
+    // New notes keep readable by default (feature/note-ux): turn it off on the other one.
+    GigaNoteActions::changeNotes(canvas, {other}, kundo2_noi18n("follows zoom"), [](GigaNote::State &st) { st.keepReadable = false; });
     GigaNoteActions::applyKeepReadable(canvas);
     pump(3);
     auto screenW = [canvas](GigaNote *n) { return canvas->coordinatesConverter()->documentToWidget(n->boundingRect()).width(); };
@@ -4401,6 +4622,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("strokepoints"), testStrokePoints},
         {QStringLiteral("notes"), testNotes},
         {QStringLiteral("notefit"), testNoteFit},
+        {QStringLiteral("noteux"), testNoteUx},
         {QStringLiteral("notesfreeze"), testNotesFreeze},
         {QStringLiteral("brushpopup"), testBrushPopup},
         {QStringLiteral("rightclick"), testRightClickMenus},

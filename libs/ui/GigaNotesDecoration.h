@@ -24,6 +24,15 @@ public:
     explicit GigaNotesDecoration(QPointer<KisView> view);
     ~GigaNotesDecoration() override;
 
+    /// All notes drawn at this opacity (they fade while you paint, see
+    /// GigaNoteInteraction). 1 = normal.
+    void setNotesOpacity(qreal opacity);
+    qreal notesOpacity() const { return m_opacity; }
+
+private:
+    qreal m_opacity = 1.0;
+    bool m_animationQueued = false;
+
 protected:
     void drawDecoration(QPainter &gc, const QRectF &updateArea, const KisCoordinatesConverter *converter,
                         KisCanvas2 *canvas) override;

@@ -9,6 +9,7 @@
 #include <QApplication>
 #include <QDomDocument>
 #include <QDomElement>
+#include <QElapsedTimer>
 #include <QPainter>
 #include <QPainterPath>
 #include <QTextBlock>
@@ -27,6 +28,7 @@
 #include "KisPart.h"
 #include "KisReferenceImagesLayer.h"
 #include "kis_config.h"
+#include "GigaMotion.h"
 
 namespace
 {
@@ -68,6 +70,7 @@ struct GigaNote::Private {
     qreal minHeight = 0.0; ///< note units, 0 = follow the text
     bool editing = false;
     bool hovered = false;
+    QElapsedTimer appear; ///< runs while the appear animation plays
     GigaNote::EditView *editView = nullptr;
 
     // Layout cache (never copied, rebuilt on demand).
@@ -142,6 +145,7 @@ GigaNote *GigaNote::create(const QPointF &documentPos, qreal pointsPerScreenPixe
     GigaNote *note = new GigaNote();
     note->m_d->scale = pointsPerScreenPixel > 0.0 ? pointsPerScreenPixel : 1.0;
     note->m_d->style = defaultStyle();
+    note->m_d->keepReadable = true; // same size on screen at any zoom (can be turned off per note)
     if (!plainText.isEmpty()) {
         QTextDocument doc;
         doc.setPlainText(plainText);
@@ -387,6 +391,27 @@ void GigaNote::setHovered(bool hovered)
 bool GigaNote::isHovered() const
 {
     return m_d->hovered;
+}
+
+namespace
+{
+constexpr int APPEAR_MS = 170;
+}
+
+void GigaNote::startAppear()
+{
+    if (GigaMotion::enabled()) m_d->appear.start();
+}
+
+qreal GigaNote::appearProgress() const
+{
+    if (!m_d->appear.isValid()) return 1.0;
+    const qint64 ms = m_d->appear.elapsed();
+    if (ms >= APPEAR_MS) {
+        m_d->appear.invalidate();
+        return 1.0;
+    }
+    return qreal(ms) / APPEAR_MS;
 }
 
 qreal GigaNote::minHeightUnits() const

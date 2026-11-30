@@ -164,6 +164,11 @@ public:
     void setEditView(EditView *view);
     EditView *editView() const;
 
+    /// Starts the short "appear" animation (new notes only; GigaMotion off = none).
+    void startAppear();
+    /// 0..1 through the appear animation; 1 when done or never started.
+    qreal appearProgress() const;
+
     /// Pointer hovers the note (another tool than Reference Images): the
     /// note shows its resize grip.
     void setHovered(bool hovered);

@@ -101,6 +101,7 @@ set(kritaui_LIB_SRCS
     GigaNote.cpp
     GigaNoteActions.cpp
     GigaNoteEditor.cpp
+    GigaNoteInteraction.cpp
     GigaBrushPopup.cpp
     GigaQuickBar.cpp
     GigaBrushSize.cpp
