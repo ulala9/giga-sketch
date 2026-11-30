@@ -291,4 +291,68 @@ void addNoteFromMenu(KisViewManager *viewManager)
     addNote(canvas, position, QString(), true);
 }
 
+void NoteResize::begin(GigaNote *note, int part, const QPointF &documentPos)
+{
+    m_note = note;
+    m_part = part;
+    if (!note) return;
+    m_startLocal = note->absoluteTransformation().inverted().map(documentPos);
+    m_startSize = note->size();
+    m_before = note->state();
+}
+
+void NoteResize::update(const QPointF &documentPos)
+{
+    if (!m_note) return;
+    const QPointF local = m_note->absoluteTransformation().inverted().map(documentPos);
+    const QPointF delta = local - m_startLocal;
+    m_note->update();
+    if (m_part == GigaNote::RightEdge || m_part == GigaNote::CornerGrip) {
+        m_note->setSize(QSizeF(m_startSize.width() + delta.x(), m_note->size().height()));
+    }
+    if (m_part == GigaNote::BottomEdge || m_part == GigaNote::CornerGrip) {
+        m_note->setMinHeightUnits((m_startSize.height() + delta.y()) / m_note->contentScale());
+    }
+    m_note->update();
+}
+
+void NoteResize::end(KisCanvas2 *canvas)
+{
+    GigaNote *note = m_note;
+    m_note = nullptr;
+    if (!note) return;
+    // Dragged shorter than the text: the height follows the text again.
+    if (note->minHeightUnits() > 0.0 && note->minHeightUnits() <= note->contentHeightUnits() + 0.5) {
+        note->setMinHeightUnits(0.0);
+    }
+    const GigaNote::State after = note->state();
+    if (after == m_before || !canvas) return;
+    auto *cmd = new GigaNote::StateCommand(kundo2_i18n("Resize Note"), {note}, {m_before}, {after});
+    cmd->setSkipFirstRedo(true); // already applied while dragging
+    canvas->addCommand(cmd);
+}
+
+void NoteResize::cancel()
+{
+    if (m_note) m_note->setState(m_before);
+    m_note = nullptr;
+}
+
+void fitHeightToText(KisCanvas2 *canvas, GigaNote *note)
+{
+    if (!note) return;
+    changeNotes(canvas, {note}, kundo2_i18n("Fit Note to Text"), [](GigaNote::State &s) { s.minHeight = 0.0; });
+}
+
+Qt::CursorShape cursorFor(int part)
+{
+    switch (part) {
+    case GigaNote::RightEdge: return Qt::SizeHorCursor;
+    case GigaNote::BottomEdge: return Qt::SizeVerCursor;
+    case GigaNote::CornerGrip: return Qt::SizeFDiagCursor;
+    case GigaNote::StripPart: return Qt::OpenHandCursor;
+    default: return Qt::ArrowCursor;
+    }
+}
+
 } // namespace GigaNoteActions

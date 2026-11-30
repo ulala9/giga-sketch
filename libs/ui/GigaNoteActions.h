@@ -77,6 +77,35 @@ KRITAUI_EXPORT void setNotesShown(KisViewManager *viewManager, bool shown);
 
 /// Asks for a custom color (QColorDialog). Returns an invalid color on cancel.
 KRITAUI_EXPORT QColor askColor(const QColor &start);
+
+/**
+ * Dragging a note's right edge (width), bottom edge (height) or corner grip
+ * (both). The note follows live; end() makes one "Resize Note" undo step.
+ * A height dragged below what the text needs means "fit the text" again.
+ */
+class KRITAUI_EXPORT NoteResize
+{
+public:
+    void begin(GigaNote *note, int part, const QPointF &documentPos);
+    void update(const QPointF &documentPos);
+    void end(KisCanvas2 *canvas);
+    /// Puts the note back as it was (no undo step).
+    void cancel();
+    bool isActive() const { return m_note != nullptr; }
+    GigaNote *note() const { return m_note; }
+private:
+    GigaNote *m_note = nullptr;
+    int m_part = 0;
+    QPointF m_startLocal;
+    QSizeF m_startSize;
+    GigaNote::State m_before;
+};
+
+/// Height follows the text again (double-click on the bottom edge or grip); one undo step.
+KRITAUI_EXPORT void fitHeightToText(KisCanvas2 *canvas, GigaNote *note);
+
+/// Cursor for a part of a note (resize arrows, open hand on the strip).
+KRITAUI_EXPORT Qt::CursorShape cursorFor(int part);
 }
 
 #endif // GIGA_NOTE_ACTIONS_H

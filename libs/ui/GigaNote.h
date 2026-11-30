@@ -10,6 +10,7 @@
 #include <QMarginsF>
 #include <QScopedPointer>
 #include <QString>
+#include <QTextCursor>
 #include <QVector>
 
 #include <kundo2command.h>
@@ -54,10 +55,12 @@ public:
         bool keepReadable = false;
         int style = Sticky;
         qreal width = 0.0; ///< note units (so it survives Keep readable rescaling)
+        qreal minHeight = 0.0; ///< note units; 0 = the height follows the text only
         bool operator==(const State &o) const {
             return html == o.html && color == o.color && textSize == o.textSize
                 && collapsed == o.collapsed && keepReadable == o.keepReadable && style == o.style
-                && qFuzzyCompare(width + 1.0, o.width + 1.0);
+                && qFuzzyCompare(width + 1.0, o.width + 1.0)
+                && qFuzzyCompare(minHeight + 1.0, o.minHeight + 1.0);
         }
     };
 
@@ -79,6 +82,28 @@ public:
         QVector<State> m_before;
         QVector<State> m_after;
         bool m_skipRedo = false;
+    };
+
+    /// Parts of a note under the pointer (see partAt()).
+    enum Part { NoPart = 0, StripPart, BodyPart, RightEdge, BottomEdge, CornerGrip };
+
+    /**
+     * While a note is edited, the editor (GigaNoteEditor) keeps the text in
+     * its own document, laid out in note units exactly like the note's. The
+     * note then draws that document, with the caret and the selection, so
+     * the text never changes size or wrapping when editing starts or ends.
+     */
+    class KRITAUI_EXPORT EditView
+    {
+    public:
+        virtual ~EditView() = default;
+        virtual QTextDocument *editDocument() const = 0;
+        /// Where the caret is and what is selected.
+        virtual QTextCursor editCursor() const = 0;
+        /// The caret blinks: false while it is off.
+        virtual bool caretVisible() const = 0;
+        /// The note's text size or width changed: lay the document out again.
+        virtual void noteLayoutChanged() = 0;
     };
 
     GigaNote();
@@ -134,15 +159,40 @@ public:
     /// While a note is being edited, the editor draws its text.
     void setEditing(bool editing);
     bool isEditing() const;
+    /// The editor's document (with caret and selection) drawn instead of the
+    /// note's own while editing; nullptr when not editing.
+    void setEditView(EditView *view);
+    EditView *editView() const;
 
-    /// The width is honored (at least a minimum); the height follows the text.
+    /// Pointer hovers the note (another tool than Reference Images): the
+    /// note shows its resize grip.
+    void setHovered(bool hovered);
+    bool isHovered() const;
+
+    /// The width is honored (at least a minimum); the height follows the
+    /// text, but is at least minHeightUnits() when the user dragged it taller.
     void setSize(const QSizeF &size) override;
+    qreal minHeightUnits() const;
+    void setMinHeightUnits(qreal units);
+    /// Height the text alone needs (with the style's margins), note units.
+    qreal contentHeightUnits() const;
 
     // --- geometry helpers (shape coordinates, i.e. document points before
     //     the shape's transform) ----------------------------------------------
     QRectF stripRect() const;   ///< darker band at the top, for dragging
     QRectF textRect() const;    ///< where the text is laid out
     qreal textPixelSize() const; ///< font size in note units
+    /// Wrap width of the text in note units (whole units, so the editor's
+    /// QTextEdit, which wraps at whole pixels, wraps at the same place).
+    qreal textWidthUnits() const;
+    /// A point in shape coordinates -> the same point in the text layout
+    /// (note units, origin at the text's top-left).
+    QPointF textPointAt(const QPointF &shapePoint) const;
+    /// What is under shapePoint (shape coordinates). pointsPerScreenPixel
+    /// sizes the grab zones of the edges and the corner grip (they are a
+    /// few screen pixels wide whatever the zoom). withGrips: edges and the
+    /// corner count (else they are just body/strip).
+    Part partAt(const QPointF &shapePoint, qreal pointsPerScreenPixel, bool withGrips = true) const;
 
     // --- drawing, saving ------------------------------------------------------
     /// Does nothing once notes have their own top layer (GigaNotesDecoration),
@@ -181,7 +231,13 @@ public:
     /// so the note's text size setting always wins.
     static void normalizeFonts(QTextDocument *doc);
 
+    /// The interface accent color (Preferences > General), for the editing ring.
+    static QColor accentColor();
+    /// Caret position in a laid-out document (its own coordinates), zero width.
+    static QRectF caretRect(QTextDocument *doc, const QTextCursor &cursor);
+
 private:
+    static int hiddenLineCount(QTextDocument *doc);
     void relayout();
     QTextDocument *layoutDocument() const;
     void paintNote(QPainter &gc, qreal scale) const;

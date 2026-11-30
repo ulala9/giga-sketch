@@ -660,7 +660,7 @@ void ToolReferenceImages::mouseDoubleClickEvent(KoPointerEvent *event)
         GigaNoteActions::changeNotes(kisCanvas, {note}, collapse ? kundo2_i18n("Collapse Note") : kundo2_i18n("Expand Note"),
                                      [collapse](GigaNote::State &s) { s.collapsed = collapse; });
     } else {
-        GigaNoteEditor::edit(kisCanvas, note);
+        GigaNoteEditor::edit(kisCanvas, note, false, &event->point); // caret where you clicked
     }
     event->accept();
 }

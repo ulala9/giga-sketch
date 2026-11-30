@@ -65,7 +65,10 @@ struct GigaNote::Private {
     bool keepReadable = false;
     int style = GigaNote::Sticky;
     qreal scale = 1.0; ///< document points per note unit
+    qreal minHeight = 0.0; ///< note units, 0 = follow the text
     bool editing = false;
+    bool hovered = false;
+    GigaNote::EditView *editView = nullptr;
 
     // Layout cache (never copied, rebuilt on demand).
     mutable QScopedPointer<QTextDocument> doc;
@@ -121,6 +124,7 @@ GigaNote::GigaNote(const GigaNote &rhs)
     m_d->keepReadable = rhs.m_d->keepReadable;
     m_d->style = rhs.m_d->style;
     m_d->scale = rhs.m_d->scale;
+    m_d->minHeight = rhs.m_d->minHeight;
     // editing is a per-shape interface state, not copied
 }
 
@@ -325,6 +329,7 @@ GigaNote::State GigaNote::state() const
     s.keepReadable = m_d->keepReadable;
     s.style = m_d->style;
     s.width = size().width() / m_d->scale;
+    s.minHeight = m_d->minHeight;
     return s;
 }
 
@@ -337,6 +342,7 @@ void GigaNote::setState(const State &s)
     m_d->collapsed = s.collapsed;
     m_d->keepReadable = s.keepReadable;
     m_d->style = qBound<int>(Sticky, s.style, Outline);
+    m_d->minHeight = qMax<qreal>(0.0, s.minHeight);
     m_d->docDirty = true;
     if (s.width > 0.0) KoShape::setSize(QSizeF(s.width * m_d->scale, size().height()));
     relayout();
@@ -357,6 +363,47 @@ bool GigaNote::isEditing() const
     return m_d->editing;
 }
 
+void GigaNote::setEditView(EditView *view)
+{
+    if (m_d->editView == view) return;
+    update();
+    m_d->editView = view;
+    relayout();
+    update();
+}
+
+GigaNote::EditView *GigaNote::editView() const
+{
+    return m_d->editView;
+}
+
+void GigaNote::setHovered(bool hovered)
+{
+    if (m_d->hovered == hovered) return;
+    m_d->hovered = hovered;
+    update();
+}
+
+bool GigaNote::isHovered() const
+{
+    return m_d->hovered;
+}
+
+qreal GigaNote::minHeightUnits() const
+{
+    return m_d->minHeight;
+}
+
+void GigaNote::setMinHeightUnits(qreal units)
+{
+    units = qMax<qreal>(0.0, units);
+    if (qFuzzyCompare(units + 1.0, m_d->minHeight + 1.0)) return;
+    update();
+    m_d->minHeight = units;
+    relayout();
+    update();
+}
+
 void GigaNote::setSize(const QSizeF &newSize)
 {
     // Only the width is the user's; relayout() derives the height.
@@ -368,6 +415,56 @@ void GigaNote::setSize(const QSizeF &newSize)
 qreal GigaNote::textPixelSize() const
 {
     return pixelSizeFor(m_d->textSize);
+}
+
+qreal GigaNote::textWidthUnits() const
+{
+    const QMarginsF m = insets();
+    // Whole units: QTextEdit wraps at a whole number of pixels.
+    return qMax<qreal>(1.0, qRound(size().width() / m_d->scale - m.left() - m.right()));
+}
+
+QPointF GigaNote::textPointAt(const QPointF &shapePoint) const
+{
+    const QMarginsF m = insets();
+    return shapePoint / m_d->scale - QPointF(m.left(), m.top());
+}
+
+GigaNote::Part GigaNote::partAt(const QPointF &p, qreal pointsPerScreenPixel, bool withGrips) const
+{
+    const QSizeF s = size();
+    const qreal edge = 5.0 * pointsPerScreenPixel;   // grab zone half-width of an edge
+    const qreal corner = 12.0 * pointsPerScreenPixel; // corner grip square
+    const QRectF box(QPointF(), s);
+    if (withGrips) {
+        const bool canGrowDown = !m_d->collapsed || m_d->editing;
+        const bool nearRight = qAbs(p.x() - s.width()) <= edge && p.y() >= 0.0 && p.y() <= s.height() + edge;
+        const bool nearBottom = qAbs(p.y() - s.height()) <= edge && p.x() >= 0.0 && p.x() <= s.width() + edge;
+        const bool inCorner = p.x() >= s.width() - corner && p.x() <= s.width() + edge
+            && p.y() >= s.height() - corner && p.y() <= s.height() + edge;
+        if (inCorner && canGrowDown) return CornerGrip;
+        if (nearRight) return RightEdge;
+        if (nearBottom && canGrowDown) return BottomEdge;
+    }
+    if (!box.contains(p)) return NoPart;
+    return stripRect().contains(p) ? StripPart : BodyPart;
+}
+
+qreal GigaNote::contentHeightUnits() const
+{
+    QTextDocument *doc = m_d->editView ? m_d->editView->editDocument() : layoutDocument();
+    qreal textHeight = doc->size().height();
+    const qreal lineHeight = QFontMetricsF(doc->defaultFont()).lineSpacing();
+    if (m_d->collapsed && !m_d->editing) {
+        textHeight = lineHeight;
+        const QTextBlock first = doc->firstBlock();
+        if (first.isValid() && first.layout() && first.layout()->lineCount() > 0) {
+            textHeight = first.layout()->lineAt(0).height();
+        }
+    }
+    textHeight = qMax(textHeight, lineHeight);
+    const QMarginsF m = insets();
+    return m.top() + textHeight + m.bottom();
 }
 
 QRectF GigaNote::stripRect() const
@@ -444,8 +541,7 @@ void GigaNote::normalizeFonts(QTextDocument *doc)
 
 QTextDocument *GigaNote::layoutDocument() const
 {
-    const QMarginsF m = insets();
-    const qreal textWidth = size().width() / m_d->scale - m.left() - m.right();
+    const qreal textWidth = textWidthUnits();
     if (!m_d->doc) {
         m_d->doc.reset(new QTextDocument());
         m_d->docDirty = true;
@@ -467,19 +563,10 @@ QTextDocument *GigaNote::layoutDocument() const
 
 void GigaNote::relayout()
 {
-    QTextDocument *doc = layoutDocument();
-    qreal textHeight = doc->size().height();
-    const qreal lineHeight = QFontMetricsF(doc->defaultFont()).lineSpacing();
-    if (m_d->collapsed && !m_d->editing) {
-        textHeight = lineHeight;
-        const QTextBlock first = doc->firstBlock();
-        if (first.isValid() && first.layout() && first.layout()->lineCount() > 0) {
-            textHeight = first.layout()->lineAt(0).height();
-        }
-    }
-    textHeight = qMax(textHeight, lineHeight);
-    const QMarginsF m = insets();
-    const qreal heightUnits = m.top() + textHeight + m.bottom();
+    layoutDocument();
+    if (m_d->editView) m_d->editView->noteLayoutChanged(); // same width and font in the editor
+    qreal heightUnits = contentHeightUnits();
+    if (!m_d->collapsed || m_d->editing) heightUnits = qMax(heightUnits, m_d->minHeight);
     KoShape::setSize(QSizeF(size().width(), heightUnits * m_d->scale));
 }
 
@@ -563,27 +650,137 @@ void GigaNote::paintNote(QPainter &gc, qreal pointsPerUnit) const
     }
     }
 
-    if (!m_d->editing) {
+    // Editing: the box gets an accent border and the corner grip shows
+    // (also on hover with other tools).
+    const QColor accent = accentColor();
+    if (m_d->editing) {
+        QPen ring(accent);
+        ring.setWidthF(2.0);
+        ring.setCosmetic(true);
+        gc.setPen(ring);
+        gc.setBrush(Qt::NoBrush);
+        gc.drawRect(box);
+    } else if (m_d->hovered) {
+        QPen ring(accent);
+        ring.setWidthF(1.0);
+        ring.setCosmetic(true);
+        gc.setPen(ring);
+        gc.setBrush(Qt::NoBrush);
+        gc.drawRect(box);
+    }
+    if (m_d->editing || m_d->hovered) {
+        // Three short diagonal lines in the bottom-right corner.
+        QColor grip = textColor();
+        grip.setAlphaF(0.55);
+        QPen pen(grip);
+        pen.setWidthF(1.2);
+        pen.setCosmetic(true);
+        pen.setCapStyle(Qt::RoundCap);
+        gc.setPen(pen);
+        const QPointF c = box.bottomRight() - QPointF(3.0, 3.0);
+        for (int i = 1; i <= 3; ++i) {
+            const qreal d = 3.0 * i;
+            gc.drawLine(QPointF(c.x() - d, c.y()), QPointF(c.x(), c.y() - d));
+        }
+    }
+
+    // The text: the note's own layout, or while editing the editor's
+    // (same layout, plus caret and selection).
+    QTextDocument *shown = doc;
+    QTextCursor cursor;
+    const bool editingView = m_d->editing && m_d->editView;
+    if (editingView) {
+        shown = m_d->editView->editDocument();
+        cursor = m_d->editView->editCursor();
+    }
+    if (!m_d->editing || editingView) {
         const QMarginsF m = insets();
         const QRectF text(m.left(), m.top(), box.width() - m.left() - m.right(), box.height() - m.top() - m.bottom());
         gc.translate(text.topLeft());
         const QRectF clip(QPointF(0.0, 0.0), text.size() + QSizeF(0.0, 1.0));
-        gc.setClipRect(clip, Qt::IntersectClip);
-        if (doc->isEmpty()) {
+        gc.setClipRect(clip.adjusted(-2.0, 0.0, 2.0, 0.0), Qt::IntersectClip);
+        if (shown->isEmpty()) {
             QColor faded = textColor();
             faded.setAlphaF(0.45);
             gc.setPen(faded);
-            gc.setFont(doc->defaultFont());
-            gc.drawText(clip, Qt::AlignLeft | Qt::AlignTop, i18n("Note"));
+            gc.setFont(shown->defaultFont());
+            gc.drawText(clip, Qt::AlignLeft | Qt::AlignTop, editingView ? i18n("Type a note...") : i18n("Note"));
         } else {
             QAbstractTextDocumentLayout::PaintContext context;
             context.palette = QApplication::palette();
             context.palette.setColor(QPalette::Text, textColor());
             context.clip = clip;
-            doc->documentLayout()->draw(&gc, context);
+            if (editingView && cursor.hasSelection()) {
+                QAbstractTextDocumentLayout::Selection selection;
+                selection.cursor = cursor;
+                QColor highlight = accent;
+                highlight.setAlphaF(0.35);
+                selection.format.setBackground(highlight);
+                context.selections.append(selection);
+            }
+            shown->documentLayout()->draw(&gc, context);
+        }
+        if (editingView && m_d->editView->caretVisible()) {
+            const QRectF caret = caretRect(shown, cursor);
+            QPen pen(textColor());
+            pen.setWidthF(1.5);
+            pen.setCosmetic(true);
+            gc.setPen(pen);
+            gc.drawLine(caret.topLeft(), caret.bottomLeft());
+        }
+        if (!editingView && m_d->collapsed) {
+            // "+3": how many more lines a collapsed note hides.
+            const int hidden = hiddenLineCount(shown);
+            if (hidden > 0) {
+                QFont small = shown->defaultFont();
+                small.setPixelSize(qMax(8, qRound(small.pixelSize() * 0.8)));
+                gc.setFont(small);
+                QColor faded = textColor();
+                faded.setAlphaF(0.6);
+                gc.setPen(faded);
+                const QString label = QStringLiteral("+%1").arg(hidden);
+                const qreal w = QFontMetricsF(small).horizontalAdvance(label) + 4.0;
+                QRectF tag(text.width() - w, 0.0, w, QFontMetricsF(shown->defaultFont()).lineSpacing());
+                QColor under = fillColor();
+                under.setAlpha(qMax(under.alpha(), 200));
+                gc.fillRect(tag, under);
+                gc.drawText(tag, Qt::AlignRight | Qt::AlignVCenter, label);
+            }
         }
     }
     gc.restore();
+}
+
+QColor GigaNote::accentColor()
+{
+    // The accent choice (Preferences > General) is applied to the palette's
+    // highlight color by the theme manager.
+    return QApplication::palette().color(QPalette::Highlight);
+}
+
+QRectF GigaNote::caretRect(QTextDocument *doc, const QTextCursor &cursor)
+{
+    doc->size(); // lays it out
+    const QTextBlock block = cursor.isNull() ? doc->lastBlock() : cursor.block();
+    const qreal fallback = QFontMetricsF(doc->defaultFont()).lineSpacing();
+    if (!block.isValid() || !block.layout()) return QRectF(0.0, 0.0, 0.0, fallback);
+    QTextLayout *layout = block.layout();
+    const int rel = cursor.isNull() ? block.length() - 1 : cursor.position() - block.position();
+    QTextLine line = layout->lineForTextPosition(rel);
+    if (!line.isValid() && layout->lineCount() > 0) line = layout->lineAt(layout->lineCount() - 1);
+    const QPointF origin = layout->position();
+    if (!line.isValid()) return QRectF(origin.x(), origin.y(), 0.0, fallback);
+    const qreal x = line.cursorToX(rel);
+    return QRectF(origin.x() + x, origin.y() + line.y(), 0.0, line.height());
+}
+
+int GigaNote::hiddenLineCount(QTextDocument *doc)
+{
+    int lines = 0;
+    for (QTextBlock b = doc->begin(); b.isValid(); b = b.next()) {
+        if (b.layout()) lines += qMax(1, b.layout()->lineCount());
+    }
+    return qMax(0, lines - 1);
 }
 
 namespace
@@ -644,6 +841,7 @@ void GigaNote::saveXml(QDomDocument &document, QDomElement &parentElement, int i
     element.setAttribute("style", QString::number(m_d->style));
     if (m_d->keepReadable) element.setAttribute("keepReadable", "true");
     element.setAttribute("scale", KisDomUtils::toString(m_d->scale));
+    if (m_d->minHeight > 0.0) element.setAttribute("minHeight", KisDomUtils::toString(m_d->minHeight));
 
     // Same optional Board attributes as reference images.
     if (isOnBoard()) {
@@ -685,6 +883,7 @@ GigaNote *GigaNote::fromXml(const QDomElement &elem)
     note->m_d->collapsed = elem.attribute("collapsed").toLower() == "true";
     note->m_d->keepReadable = elem.attribute("keepReadable").toLower() == "true";
     note->m_d->style = qBound<int>(Sticky, elem.attribute("style", "0").toInt(), Outline);
+    note->m_d->minHeight = qMax<qreal>(0.0, KisDomUtils::toDouble(elem.attribute("minHeight", "0")));
     note->m_d->html = elem.firstChildElement("html").text();
     note->m_d->docDirty = true;
 

@@ -93,6 +93,10 @@
 #include <KoColorSpaceRegistry.h>
 
 #include <QApplication>
+#include <QDomDocument>
+#include <QTextBlock>
+#include <QTextDocument>
+#include <QTextLayout>
 #include <QCheckBox>
 #include <QDir>
 #include <QDropEvent>
@@ -2979,6 +2983,178 @@ void testCursorLook(KisMainWindow *w)
     report(after > 0.99, "cursorlook-back-after-stroke", QString::number(after));
 }
 
+/// Note editing (fix/note-editing): the note draws the editor's text, so
+/// the layout is identical at any zoom; the editor keeps the keyboard after
+/// the double-click's release; clicks place the caret / select; the corner
+/// grip resizes (one undo step), double-click fits the height; minHeight saved.
+void testNoteFit(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    KisCanvas2 *canvas = view ? view->canvasBase() : nullptr;
+    if (!doc || !canvas) { report(false, "setup", QStringLiteral("no document/canvas")); return; }
+    KoToolManager::instance()->switchToolRequested(QStringLiteral("ToolReferenceImages"));
+    pump(10);
+    QWidget *cw = canvas->canvasWidget();
+    const QString text = QStringLiteral("The quick brown fox jumps over the lazy dog, then some more words so this wraps "
+                                        "onto several lines inside the note box.");
+    w->activateWindow();
+    w->raise();
+    { QElapsedTimer t; t.start(); while (t.elapsed() < 300 && !w->isActiveWindow()) pump(1); }
+    GigaNote *note = GigaNoteActions::addNote(canvas, canvas->coordinatesConverter()->widgetToDocument(QPointF(60, 60)),
+                                              text, false);
+    pump(5);
+    if (!note) { report(false, "notefit-add", QString()); return; }
+    auto toWidget = [&](const QPointF &shapePoint) {
+        return canvas->coordinatesConverter()->documentToWidget(note->absoluteTransformation().map(shapePoint));
+    };
+    auto send = [&](QEvent::Type type, const QPointF &p, Qt::MouseButton b, Qt::MouseButtons bs, Qt::KeyboardModifiers m = Qt::NoModifier) {
+        QMouseEvent e(type, p, cw->mapToGlobal(p), b, bs, m);
+        QCoreApplication::sendEvent(cw, &e);
+    };
+    auto waitMs = [&](int ms) { QElapsedTimer t; t.start(); while (t.elapsed() < ms) pump(1); };
+    auto lines = [](QTextDocument *d) {
+        d->size();
+        QVector<qreal> widths;
+        for (QTextBlock b = d->begin(); b.isValid(); b = b.next()) {
+            if (!b.layout()) continue;
+            for (int i = 0; i < b.layout()->lineCount(); ++i) widths.append(b.layout()->lineAt(i).naturalTextWidth());
+        }
+        return widths;
+    };
+    auto openByDoubleClick = [&]() {
+        const QPointF inside = note->absoluteTransformation().map(note->textRect().center());
+        const QPointF wp = canvas->coordinatesConverter()->documentToWidget(inside);
+        QEnterEvent enter(wp, wp, cw->mapToGlobal(wp));
+        QCoreApplication::sendEvent(cw, &enter);
+        QMouseEvent dbl(QEvent::MouseButtonDblClick, wp, cw->mapToGlobal(wp), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        KoPointerEvent pe(&dbl, inside);
+        if (KoToolBase *t = KoToolManager::instance()->toolById(canvas, QStringLiteral("ToolReferenceImages"))) {
+            t->mouseDoubleClickEvent(&pe);
+        }
+        // The double-click's release reaches the canvas (which grabs the keyboard).
+        send(QEvent::MouseButtonRelease, wp, Qt::LeftButton, Qt::NoButton);
+        pump(5);
+        return GigaNoteEditor::current();
+    };
+    auto measure = [&](const char *tag) {
+        cw->setFocus(Qt::OtherFocusReason);
+        pump(3);
+        QTextDocument ref;
+        GigaNote::setupDocument(&ref, note->textSize(), note->textWidthUnits());
+        ref.setHtml(note->html());
+        GigaNote::normalizeFonts(&ref);
+        GigaNoteEditor *editor = openByDoubleClick();
+        if (!editor) { report(false, "notefit-editor", QString()); return; }
+        QWidget *focus = QApplication::focusWidget();
+        if (!w->isActiveWindow()) focus = editor->hasFocus() ? editor : focus; // inactive test window: ask the widget
+        report(focus == editor, qPrintable(QStringLiteral("notefit-%1-keeps-focus").arg(tag)),
+               focus ? QString::fromLatin1(focus->metaObject()->className()) : QStringLiteral("none"));
+        const QVector<qreal> a = lines(&ref), b = lines(editor->document());
+        qreal worst = 0.0;
+        for (int i = 0; i < qMin(a.size(), b.size()); ++i) worst = qMax(worst, qAbs(a[i] - b[i]));
+        const bool drawsEditorText = note->editView() == editor && editor->size() == QSize(1, 1);
+        report(a.size() == b.size() && worst < 0.01 && qAbs(ref.size().height() - editor->document()->size().height()) < 0.01
+                   && drawsEditorText,
+               qPrintable(QStringLiteral("notefit-%1-same-layout").arg(tag)),
+               QStringLiteral("lines %1/%2 worst %3 font %4/%5 view %6").arg(a.size()).arg(b.size()).arg(worst)
+                   .arg(ref.defaultFont().pixelSize()).arg(editor->document()->defaultFont().pixelSize()).arg(drawsEditorText));
+        GigaNoteEditor::finishCurrent();
+        pump(3);
+    };
+    measure("zoom1");
+    view->zoomManager()->slotZoomIn();
+    pump(10);
+    measure("zoomin");
+    view->zoomManager()->slotZoomOut();
+    view->zoomManager()->slotZoomOut();
+    view->zoomManager()->slotZoomOut();
+    pump(10);
+    measure("zoomout");
+    view->zoomManager()->slotZoomIn();
+    view->zoomManager()->slotZoomIn();
+    pump(10);
+
+    // Click places the caret; drag selects; the editor stays open.
+    GigaNoteEditor *editor = openByDoubleClick();
+    if (!editor) { report(false, "notefit-reopen", QString()); return; }
+    waitMs(300);
+    {
+        const QPointF a = toWidget(note->textRect().topLeft() + QPointF(2, 2));
+        send(QEvent::MouseButtonPress, a, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, a, Qt::LeftButton, Qt::NoButton);
+        pump(3);
+        const int atStart = editor->textCursor().position();
+        waitMs(QApplication::doubleClickInterval() + 50);
+        const QPointF b = toWidget(note->textRect().center());
+        send(QEvent::MouseButtonPress, a, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseMove, b, Qt::NoButton, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, b, Qt::LeftButton, Qt::NoButton);
+        pump(3);
+        report(GigaNoteEditor::current() == editor && atStart == 0 && editor->textCursor().hasSelection()
+                   && editor->textCursor().selectionStart() == 0 && editor->textCursor().selectionEnd() > 10,
+               "notefit-click-caret-drag-select",
+               QStringLiteral("open %1 start %2 sel %3-%4").arg(GigaNoteEditor::current() == editor).arg(atStart)
+                   .arg(editor->textCursor().selectionStart()).arg(editor->textCursor().selectionEnd()));
+    }
+    // Corner grip: wider and taller, one undo step; the editor stays open.
+    {
+        waitMs(QApplication::doubleClickInterval() + 50);
+        const qreal ppsp = GigaNoteActions::pointsPerScreenPixel(canvas);
+        const QPointF grip = toWidget(QPointF(note->size().width(), note->size().height()) - QPointF(3, 3) * ppsp);
+        const int part = note->partAt(note->absoluteTransformation().inverted().map(
+                                          canvas->coordinatesConverter()->widgetToDocument(grip)), ppsp);
+        const QSizeF before = note->size();
+        const int undoBefore = doc->undoStack()->index();
+        send(QEvent::MouseButtonPress, grip, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseMove, grip + QPointF(30, 40), Qt::NoButton, Qt::LeftButton);
+        send(QEvent::MouseMove, grip + QPointF(60, 120), Qt::NoButton, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, grip + QPointF(60, 120), Qt::LeftButton, Qt::NoButton);
+        pump(3);
+        const qreal dw = (note->size().width() - before.width()) / ppsp;
+        const qreal dh = (note->size().height() - before.height()) / ppsp;
+        report(part == GigaNote::CornerGrip && qAbs(dw - 60) < 2 && qAbs(dh - 120) < 2 && note->minHeightUnits() > 0
+                   && doc->undoStack()->index() == undoBefore + 1 && GigaNoteEditor::current() == editor,
+               "notefit-corner-resize",
+               QStringLiteral("part %1 dw %2 dh %3 min %4 undo +%5 open %6").arg(part).arg(dw).arg(dh)
+                   .arg(note->minHeightUnits()).arg(doc->undoStack()->index() - undoBefore).arg(GigaNoteEditor::current() == editor));
+        // Typing still wraps like the note at the new width.
+        QTextDocument ref;
+        GigaNote::setupDocument(&ref, note->textSize(), note->textWidthUnits());
+        ref.setHtml(note->html());
+        GigaNote::normalizeFonts(&ref);
+        report(lines(&ref) == lines(editor->document()), "notefit-resize-rewraps-editor",
+               QStringLiteral("%1 vs %2 lines").arg(lines(&ref).size()).arg(lines(editor->document()).size()));
+        // Saved and loaded.
+        QDomDocument xml;
+        QDomElement root = xml.createElement("root");
+        note->saveXml(xml, root, 0);
+        QScopedPointer<GigaNote> loaded(GigaNote::fromXml(root.firstChildElement()));
+        report(loaded && qAbs(loaded->minHeightUnits() - note->minHeightUnits()) < 0.01, "notefit-minheight-saved",
+               loaded ? QString::number(loaded->minHeightUnits()) : QStringLiteral("no note"));
+        // Double-click the grip: fits the text again.
+        const QPointF grip2 = toWidget(QPointF(note->size().width(), note->size().height()) - QPointF(3, 3) * ppsp);
+        waitMs(QApplication::doubleClickInterval() + 50);
+        send(QEvent::MouseButtonPress, grip2, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, grip2, Qt::LeftButton, Qt::NoButton);
+        send(QEvent::MouseButtonDblClick, grip2, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, grip2, Qt::LeftButton, Qt::NoButton);
+        pump(3);
+        report(note->minHeightUnits() == 0.0 && qAbs(note->size().height() / note->contentScale() - note->contentHeightUnits()) < 0.5,
+               "notefit-double-click-fits-height", QString::number(note->minHeightUnits()));
+        doc->undoStack()->undo();
+        pump(3);
+        report(note->minHeightUnits() > 0.0, "notefit-fit-undo", QString::number(note->minHeightUnits()));
+    }
+    // Esc closes, the note draws its own text again.
+    {
+        QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QCoreApplication::sendEvent(editor, &esc);
+        pump(3);
+        report(!GigaNoteEditor::current() && !note->editView() && !note->isEditing(), "notefit-esc-closes", QString());
+    }
+}
+
 /// Sticky notes (feature/annotations): Edit > Add Note, look, color/size
 /// undo, width resize re-wraps, paste text, copy, duplicate, right-click menu.
 void testNotes(KisMainWindow *w)
@@ -4224,6 +4400,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("blendertransform"), testBlenderTransform},
         {QStringLiteral("strokepoints"), testStrokePoints},
         {QStringLiteral("notes"), testNotes},
+        {QStringLiteral("notefit"), testNoteFit},
         {QStringLiteral("notesfreeze"), testNotesFreeze},
         {QStringLiteral("brushpopup"), testBrushPopup},
         {QStringLiteral("rightclick"), testRightClickMenus},
