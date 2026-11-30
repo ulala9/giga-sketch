@@ -4,7 +4,7 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-11-30 (notes editing + notes from every tool built, waiting for the hand test)
+Last updated: 2026-11-30 (notes editing + notes from every tool merged)
 
 ## Resume here
 - **Next up (user, 2026-11-27), in this order:**
@@ -17,8 +17,7 @@ Last updated: 2026-11-30 (notes editing + notes from every tool built, waiting f
   3. ~~Quick bar~~ merged 2026-11-27 (`feature/quick-swatch-bar`, user OK'd).
   4. **Brush editor (user, 2026-11-28: "implement all of that")**: all 9 branches of Phase 7 built 2026-11-28, in
      giga-test, waiting for the hand test. Checklist per branch in Phase 7 below.
-  5. **Notes (user, 2026-11-30: "Do all that")**: `fix/note-editing` + `feature/note-ux` built, in giga-test, waiting
-     for the hand test. Checklist in Phase 5 "Annotations follow-up".
+  5. ~~Notes~~ merged 2026-11-30 (`fix/note-editing`, `feature/note-ux`, user: "better, merge").
 - **Waiting for the user's hand test (in giga-test):** `feature/brush-resize-speed`, `feature/lasso-stabilizer` (Freehand Selection and Lasso Fill
   Tool Options > Stabilizer: None/Basic/Weighted/Stabilizer/Smooth Curve, shared by both tools, separate from the
   brush; check: slow curves, fast flicks, resting mid-lasso, Ctrl+click points, lag line, zoomed in/out; self-test
@@ -30,7 +29,7 @@ Last updated: 2026-11-30 (notes editing + notes from every tool built, waiting f
   popup → Blob on (or presets Blob Clean/Gooey/Textured), strokes near other paint fuse on pen lift. Check: gaps
   below/above Merge distance, colors at joints, opacity < 100%, selection, lag on lift with big brushes. Then merge.
   After that ask what's next (Bubble Guess, Phase 6 extras, Blender bridge extras).
-- Repo state: everything merged and pushed (2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
+- Repo state: everything merged and pushed (2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
   refboard-scale, american-spelling; 2026-11-18: brush-size-rounding; 2026-11-17: background-memory-trim, brush-popup, tool-context-menus, layers-delete-right; 2026-11-16: annotations, blender-layer-transform, plus earlier
   transform-last-stroke, stroke-points(-proportional), refboard-image-search, refboard-delete-key; all hand-tested).
   Text tools are "okish"; don't push more text work.
@@ -44,8 +43,7 @@ Last updated: 2026-11-30 (notes editing + notes from every tool built, waiting f
   Pending in `giga-test` now: `feature/brush-resize-speed`, `feature/lasso-stabilizer`, `feature/blob-brush` (Blob *Brush*, waiting for hand test),
   the 9 Phase 7 branches (`feature/brush-taper`, `feature/brush-stabilizer-per-preset`, `feature/brush-moving-grain`,
   `feature/brush-editor-undo`, `feature/brush-save-clarity`, `feature/brush-pressure-feedback`, `feature/brush-test-pad`,
-  `feature/brush-editor-findability`, `feature/brush-editor-panel`), `fix/note-editing`, `feature/note-ux`
-  (based on fix/note-editing; merge both, in that order) and `feature/giga-tool-icons`
+  `feature/brush-editor-findability`, `feature/brush-editor-panel`) and `feature/giga-tool-icons`
   (batch 2, unreviewed, extreme low priority). The old Blob *layer* is kept only as branch `archive/blob-layer`.
   To avoid full rebuilds, merges into `giga-test` can be recorded without touching files (see NOTES.md "giga-test without rebuilds").
 - Edit ROADMAP/NOTES on `giga-main` in a side worktree (`git worktree add <scratch> giga-main`) to avoid branch
@@ -162,8 +160,8 @@ Last updated: 2026-11-30 (notes editing + notes from every tool built, waiting f
   Later if wanted: live blob preview while the pen is down.
   - Dropped (user, 2026-11-21): the Blob *layer* (Layer > New > Blob Layer) — it looked like "a layer without
     alpha" at its default Merge distance 0. Code kept on branch `archive/blob-layer`.
-- [ ] **Annotations follow-up** (user 2026-11-30: caret missing after double-click, text changes size, wants resizing;
-  then "Do all that" for the UX list). Built, **waiting for the hand test**:
+- [x] **Annotations follow-up** (user 2026-11-30: caret missing after double-click, text changes size, wants resizing;
+  then "Do all that" for the UX list). Merged 2026-11-30 after the user's test ("better, merge"):
   - `fix/note-editing`: the note draws the editor's text (no size jump at any zoom), caret right away, click = caret,
     drag = select, right edge/bottom/corner grip resize while typing, height kept taller (saved), double-click grip =
     fit text, accent ring while editing. Self-test `notefit`.
