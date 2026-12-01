@@ -1178,3 +1178,24 @@ Judge text work by "no new failures": `ctest -R "[Tt]ext|[Ff]ont|[Ss]vg"`.
   aboutToShow (`libs/ui/GigaSketchLayerActions`); LayerBox right-click menu adds it after Toggle Locks.
 - Self-test `sketchlayer`: headless runs don't refresh action enabled states — the test calls syncAction first.
 
+
+## Check views (feature/check-views, 2026-12-01)
+- Grayscale view: `libs/ui/GigaGrayscaleView.{h,cpp}` (action `giga_grayscale_view` in gigasketch.action, made in
+  `KisMainWindow::createActions`, View menu item added in `gigaAddViewMenuItems()`; Ctrl+Y only in
+  `photoshop_compatible.shortcuts`, where `softProof=none`). State lives in the renderer:
+  `KisOpenGLCanvas2::gigaSetGrayscale()` → `KisOpenGLCanvasRenderer::gigaSetGrayscale()` sets a flag; the next
+  `renderCanvasGL()` sees flag ≠ `displayShaderCompiledWithGigaGrayscale` and rebuilds the display shader (same path
+  as a display-filter change, GL context current there). `loadDisplayShader(..., gigaGrayscale)` adds
+  `#define GIGA_GRAYSCALE`; `highq_downscale.frag` / `simple_texture_legacy.frag` gray the final color after OCIO:
+  pow 2.2 → Rec.709 weights → pow 1/2.2 (pure red → #7e7e7e). Only the image quad uses the display shader, so
+  checkers, outlines, decorations stay as they are. The display color converter is untouched (color selectors and
+  sampler unaffected). QPainter canvas: not supported (floating message). Corner tag = QLabel child
+  `gigaGrayscaleTag` of the GL canvas widget, transparent for mouse. Action check state synced on
+  `KisViewManager::viewChanged`.
+- Check View panel: `plugins/dockers/gigacheckview/` (dock id `GigaCheckView`, DockMinimized). Widget is a
+  `KisWidgetWithIdleTask<QWidget>` like the Overview: idle task → `KisImageThumbnailStrokeStrategy` (background) →
+  `slotThumbnailUpdated`. Mirroring = painter transform (image center → scale ±s → panel center); gray =
+  `GigaGrayscaleView::toGray()` (LUT, same formula) on the small thumbnail. Click/drag: panel → image
+  (inverse transform) → `imageToWidget` → `canvasController()->pan(pt − canvas center)`. Settings in config group
+  `GigaCheckView` (flipH default on, flipV, gray). Not live during a stroke (idle task waits ~200 ms of quiet).
+- Self-test `checkview` (grabs the GL framebuffer to check real screen pixels; panel via `grab()`).
