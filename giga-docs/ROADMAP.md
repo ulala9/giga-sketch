@@ -4,7 +4,7 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-11-30 (Phase 8 sketching priority list added)
+Last updated: 2026-11-30 (Phase 8 item 1 Sketch layers built, waiting for the hand test)
 
 ## Resume here
 - **Next up (user, 2026-11-27), in this order:**
@@ -28,8 +28,9 @@ Last updated: 2026-11-30 (Phase 8 sketching priority list added)
   **Blob Brush** (`feature/blob-brush`): right-click brush
   popup → Blob on (or presets Blob Clean/Gooey/Textured), strokes near other paint fuse on pen lift. Check: gaps
   below/above Merge distance, colors at joints, opacity < 100%, selection, lag on lift with big brushes. Then merge.
-  After that: **Phase 8 (sketching features), in the user's priority order** (set 2026-11-30). Propose the
-  approach + files for item 1 first.
+  **Phase 8 (sketching features), in the user's priority order** (set 2026-11-30): item 1 **Sketch layers**
+  (`feature/sketch-layers`) built 2026-11-30, in giga-test, waiting for the hand test (checklist in Phase 8).
+  Next: propose approach + files for item 2 (value and flip check views).
 - Repo state: everything merged and pushed (2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
   refboard-scale, american-spelling; 2026-11-18: brush-size-rounding; 2026-11-17: background-memory-trim, brush-popup, tool-context-menus, layers-delete-right; 2026-11-16: annotations, blender-layer-transform, plus earlier
   transform-last-stroke, stroke-points(-proportional), refboard-image-search, refboard-delete-key; all hand-tested).
@@ -41,7 +42,7 @@ Last updated: 2026-11-30 (Phase 8 sketching priority list added)
   feature branch: `git switch giga-test && git merge --no-ff <branch>` → `ninja install`, so the user always tests
   everything at once. After a feature merges into `giga-main`: merge `giga-main` into `giga-test`. If `giga-test`
   gets messy, recreate it: `git branch -D giga-test`, start from `giga-main`, re-merge the pending branches.
-  Pending in `giga-test` now: `feature/brush-resize-speed`, `feature/lasso-stabilizer`, `feature/blob-brush` (Blob *Brush*, waiting for hand test),
+  Pending in `giga-test` now: `feature/sketch-layers`, `feature/brush-resize-speed`, `feature/lasso-stabilizer`, `feature/blob-brush` (Blob *Brush*, waiting for hand test),
   the 9 Phase 7 branches (`feature/brush-taper`, `feature/brush-stabilizer-per-preset`, `feature/brush-moving-grain`,
   `feature/brush-editor-undo`, `feature/brush-save-clarity`, `feature/brush-pressure-feedback`, `feature/brush-test-pad`,
   `feature/brush-editor-findability`, `feature/brush-editor-panel`) and `feature/giga-tool-icons`
@@ -251,8 +252,17 @@ GigaSelfTest.cpp / CMakeLists.txt / kis_paintop_settings_widget.cpp, all additiv
 
 ## Phase 8 — Sketching features (user picked 2026-11-30, in this order)
 Propose approach + files before each one; one branch each.
-1. [ ] **Sketch layers** (like Clip Studio's draft layers): a layer toggle that tints it light blue, lowers its
-   opacity, and makes fill tools and export skip it. Small to medium.
+1. [ ] **Sketch layers** (`feature/sketch-layers`, built 2026-11-30, **waiting for the user's hand test**): Layer >
+   Sketch Layer (also the layer right-click menu; Layers panel row icon while on, click it = off). The layer shows
+   tinted (screen blend, default light blue) at 50% opacity; its pixels never change. Fill / Enclose and Fill /
+   Lasso Fill / Magic Wand / Select Similar ignore it ("All layers" and "Color-labeled"); PNG/JPG/Save Dated
+   JPG/PSD exports leave it out (PSD: hidden layer); .kra keeps it. Preferences > General > Tools "Sketch layers"
+   (tint, opacity, leave out of exports). Paint layers only. Self-test `sketchlayer`, unit test
+   `TestGigaSketchLayer`. Check: paint on a sketch layer (lag? live stroke tinted?), toggle + Ctrl+Z, fill/lasso
+   fill an area outlined by sketch lines (fill must leak through them) and by normal lines, export PNG/JPG +
+   Save Dated JPG, save/reopen .kra, Merge Down a sketch layer (real colors, no blue), Preferences tint/opacity.
+   Known limits: New Layer from Visible copies the tinted look; a group *containing* a sketch layer bakes the
+   tint when merged; Color Sampler samples the tinted look.
 2. [ ] **Value and flip check views**: one key = grayscale preview; a small second view that stays flipped
    and/or zoomed out. Small to medium.
 3. [ ] **Timelapse button**: one-click start/stop recording (on top of Krita's Recorder panel) and quick export.
@@ -290,6 +300,11 @@ Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery hom
   whole selection; builds on `feature/refboard-multi-select`).
 
 ## Decisions log
+- 2026-11-30: Sketch layers (user OK'd the plan): tint applied while blending (KisLayerProjectionPlane, on a temporary
+  copy), not in the layer's projection, so no extra memory per layer and Merge Down keeps real colors (merges run in
+  a RealColorsScope). "All layers" fill references build a merged copy without sketch layers only when a visible
+  sketch layer exists (otherwise Krita's fast path). Export hides them in the background-save copy for non-.kra
+  formats; `exportDocumentSync` (scripts) is unchanged. Paint layers only (groups/vector later if wanted).
 - 2026-11-30: Notes are edited in place: the QTextEdit stays (typing/undo/IME) but never draws; the note draws its
   document (one renderer, so no size jump). Notes react to every tool through an input-manager priority filter
   (preference to turn off); click on a note = type, drag = move; presses with modifiers stay the tool's. Add Note no

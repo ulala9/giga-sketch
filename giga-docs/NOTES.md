@@ -1151,3 +1151,30 @@ Judge text work by "no new failures": `ctest -R "[Tt]ext|[Ff]ont|[Ss]vg"`.
 - Feature branches were made from `git diff` of the build checkout; `resolve_drop`-style automatic conflict
   resolution once left half a block of another branch behind → syntax-check each branch alone: compile its changed
   .cpp files with build/compile_commands.json, source root swapped to the worktree, `-fsyntax-only`.
+
+## Sketch layers (feature/sketch-layers, 2026-11-30)
+- Flag = node property `giga-sketch` (bool) on paint layers; `.kra`: attribute `giga-sketch="1"` on the layer
+  element (savexml generic layer attributes; loader sets it after loading). Helpers: `libs/image/GigaSketchLayer.{h,cpp}`
+  (isSketch/canBeSketch/property/applyTint/settings; settings cached in atomics because the tint runs on update
+  workers; kritarc keys gigaSketchLayerTint / gigaSketchLayerOpacity / gigaSketchLayerLeaveOutOfExports).
+- Layers panel toggle: `KisPaintLayer::sectionModelProperties()` adds `GigaSketchLayer::property()` (id `giga-sketch`,
+  icons `:/giga-icons/{dark,light}_gigaSketch{On,Off}.svg` loaded by path, not KisIconUtils' tool-icon override);
+  the clean-rows mode shows it only while on. Changes go through KisNodePropertyListCommand → undo + setDirty.
+- Look: `KisLayerProjectionPlane::applyImpl` clones the needed rect into its cached device, screen-blends the tint
+  (channel flags without alpha = alpha kept, tint source = a tile-less device with the tint as default pixel), and
+  multiplies the blend opacity. GOTCHA: `KisGroupLayer::tryObligeChild()` lets a lone opaque child's projection be the
+  group's original (no blend step at all) — sketch layers are excluded there. GOTCHA: merges call
+  `projectionPlane()->apply()` too (`KisLayer::fillMergedLayerTemplate`, `MergeLayersMultiple`): they hold a
+  `GigaSketchLayer::RealColorsScope` (thread_local) so the tint isn't baked in. Not covered: New Layer from Visible
+  (copies the image projection), groups containing a sketch layer (group projection already tinted).
+- Fills: `KisMergeLabeledLayersCommand::gigaAllLayersLabels()` (label -1000) = all visible layers, sketch skipped,
+  groups with a sketch inside are descended, other groups taken whole, blend modes kept; a marker entry in the node
+  info list keeps its cache apart from the color-labeled mode. Sketch layers are skipped in color-labeled mode too.
+  Tools switch to it only when `gigaAllLayersNeedsMerge(image)`.
+- Export: `KisDocument::initiateSavingInBackground` hides sketch layers in the cloned document when the mime type
+  isn't `application/x-krita*`, then refreshes and waits. `exportDocumentSync` doesn't pass there (scripts/tests).
+- Action `giga_toggle_sketch_layer` (gigasketch.action, checkable), created in KisMainWindow::createActions, inserted
+  in the Layer menu above Convert in code (both menu layouts), state synced on node activation and Layer menu
+  aboutToShow (`libs/ui/GigaSketchLayerActions`); LayerBox right-click menu adds it after Toggle Locks.
+- Self-test `sketchlayer`: headless runs don't refresh action enabled states — the test calls syncAction first.
+
