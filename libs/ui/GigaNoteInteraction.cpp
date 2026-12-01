@@ -38,11 +38,11 @@ constexpr qreal DRAG_START = 4; ///< screen pixels before a press becomes a drag
 int s_anyTool = -1; // -1 = not read yet
 int s_fade = -1;
 
-bool readFlag(int &cache, const char *key)
+bool readFlag(int &cache, const char *key, bool defaultValue = true)
 {
     if (cache < 0) {
         KisConfig cfg(true);
-        cache = cfg.readEntry<bool>(key, true) ? 1 : 0;
+        cache = cfg.readEntry<bool>(key, defaultValue) ? 1 : 0;
     }
     return cache == 1;
 }
@@ -107,7 +107,8 @@ void GigaNoteInteraction::setAnyToolEnabled(bool enabled)
 
 bool GigaNoteInteraction::fadeWhilePaintingEnabled()
 {
-    return readFlag(s_fade, CONFIG_FADE);
+    // Off by default (user, 2026-12-01: notes should stay solid)
+    return readFlag(s_fade, CONFIG_FADE, false);
 }
 
 void GigaNoteInteraction::setFadeWhilePaintingEnabled(bool enabled)

@@ -3279,8 +3279,10 @@ void testNoteUx(KisMainWindow *w)
         GigaNoteActions::changeNotes(canvas, {note}, kundo2_noi18n("expand"), [](GigaNote::State &st) { st.collapsed = false; });
         pump(3);
     }
-    // Fade while painting: a stroke away from the notes.
+    // Fade while painting (off by default, notes stay solid): a stroke away from the notes.
     {
+        report(!GigaNoteInteraction::fadeWhilePaintingEnabled(), "noteux-fade-off-by-default", QString());
+        GigaNoteInteraction::setFadeWhilePaintingEnabled(true);
         waitMs(QApplication::doubleClickInterval() + 50);
         const QPointF far(cw->width() - 60, cw->height() - 60);
         send(QEvent::MouseButtonPress, far, Qt::LeftButton, Qt::LeftButton);
@@ -3294,6 +3296,7 @@ void testNoteUx(KisMainWindow *w)
         waitMs(350);
         const qreal after = interaction->notesOpacity();
         report(during < 0.5 && after > 0.99, "noteux-fade-while-painting", QStringLiteral("%1 -> %2").arg(during).arg(after));
+        GigaNoteInteraction::setFadeWhilePaintingEnabled(false);
     }
     // Reference Images tool: a click into the selected note types.
     {
@@ -3359,7 +3362,7 @@ void testNoteUx(KisMainWindow *w)
         auto *fade = tab->findChild<QCheckBox *>(QStringLiteral("GigaNotesFade"));
         QFormLayout *form = anyTool ? qobject_cast<QFormLayout *>(anyTool->parentWidget()->layout()) : nullptr;
         QWidget *label = form ? form->labelForField(anyTool) : nullptr;
-        report(anyTool && fade && anyTool->currentIndex() == 0 && fade->isChecked() && label,
+        report(anyTool && fade && anyTool->currentIndex() == 0 && !fade->isChecked() && label,
                "noteux-preferences", QStringLiteral("combo %1 check %2 label %3").arg(anyTool != nullptr).arg(fade != nullptr)
                    .arg(label != nullptr));
     }
