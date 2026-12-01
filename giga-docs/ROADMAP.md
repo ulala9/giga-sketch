@@ -32,6 +32,8 @@ Last updated: 2026-12-01 (Phase 8 item 2 check views built, waiting for hand tes
   merged 2026-12-01 (user: "works, merge").
   Item 2 **Check views** built 2026-12-01 (`feature/check-views`, in giga-test), waiting for the hand test.
   Next after it: propose approach + files for item 3 (timelapse button).
+  Also waiting: `fix/notes-stay-solid` (user 2026-12-01: notes' opacity changing while moving around / with
+  modifier keys was annoying → note fade off by default; option kept in Preferences; set off in the user's config).
 - Repo state: everything merged and pushed (2026-12-01: sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
   refboard-scale, american-spelling; 2026-11-18: brush-size-rounding; 2026-11-17: background-memory-trim, brush-popup, tool-context-menus, layers-delete-right; 2026-11-16: annotations, blender-layer-transform, plus earlier
   transform-last-stroke, stroke-points(-proportional), refboard-image-search, refboard-delete-key; all hand-tested).
@@ -43,7 +45,7 @@ Last updated: 2026-12-01 (Phase 8 item 2 check views built, waiting for hand tes
   feature branch: `git switch giga-test && git merge --no-ff <branch>` → `ninja install`, so the user always tests
   everything at once. After a feature merges into `giga-main`: merge `giga-main` into `giga-test`. If `giga-test`
   gets messy, recreate it: `git branch -D giga-test`, start from `giga-main`, re-merge the pending branches.
-  Pending in `giga-test` now: `feature/check-views`, `feature/brush-resize-speed`, `feature/lasso-stabilizer`, `feature/blob-brush` (Blob *Brush*, waiting for hand test),
+  Pending in `giga-test` now: `feature/check-views`, `fix/notes-stay-solid`, `feature/brush-resize-speed`, `feature/lasso-stabilizer`, `feature/blob-brush` (Blob *Brush*, waiting for hand test),
   the 9 Phase 7 branches (`feature/brush-taper`, `feature/brush-stabilizer-per-preset`, `feature/brush-moving-grain`,
   `feature/brush-editor-undo`, `feature/brush-save-clarity`, `feature/brush-pressure-feedback`, `feature/brush-test-pad`,
   `feature/brush-editor-findability`, `feature/brush-editor-panel`) and `feature/giga-tool-icons`
@@ -306,6 +308,8 @@ Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery hom
   whole selection; builds on `feature/refboard-multi-select`).
 
 ## Decisions log
+- 2026-12-01: Sticky notes stay solid: "Fade notes while painting" is off by default (user disliked the opacity
+  changing on navigation and modifier-key actions). Option kept, not removed.
 - 2026-12-01: Check views (user OK'd, option a): grayscale = an extra last step in the canvas display shader (not a
   display filter: color selectors stay in color, works together with OCIO), OpenGL only. Ctrl+Y = Grayscale View in
   the Photoshop scheme, Soft Proofing has no key there ("I don't use soft proofing"). Check View = its own panel (not
