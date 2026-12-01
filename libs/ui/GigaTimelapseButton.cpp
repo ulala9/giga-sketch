@@ -163,7 +163,7 @@ void GigaTimelapseButton::refresh()
     if (!doc) {
         tip = i18n("Timelapse: open a document to record it");
     } else if (recording) {
-        tip = i18n("Recording a timelapse for %1 (%2 frames so far = %3 of video at 30 frames per second).\n"
+        tip = i18n("Recording a timelapse for %1 (%2 frames so far = %3 of video at the current playback speed).\n"
                    "One frame is taken after each stroke. Click to pause. Right-click to export.",
                    recordingTimeText(), frames, lengthText());
     } else if (frames > 0) {
@@ -285,6 +285,28 @@ void GigaTimelapseButton::rebuildMenu()
     }
     sizeMenu->addSeparator();
     sizeMenu->addAction(i18n("Longest side of the video. Applies to the next recording session."))->setEnabled(false);
+
+    QMenu *speedMenu = m_menu->addMenu(i18n("Playback Speed"));
+    QActionGroup *speedGroup = new QActionGroup(speedMenu);
+    const int currentSpeed = GigaTimelapse::playbackSpeed();
+    const QList<QPair<int, QString>> speeds = {
+        {GigaTimelapse::SlowSpeed, i18n("Slow (5 strokes per second)")},
+        {GigaTimelapse::NormalSpeed, i18n("Normal (12 strokes per second)")},
+        {GigaTimelapse::FastSpeed, i18n("Fast (30 strokes per second)")},
+    };
+    for (const auto &entry : speeds) {
+        QAction *a = speedMenu->addAction(entry.second);
+        a->setCheckable(true);
+        a->setChecked(entry.first == currentSpeed);
+        speedGroup->addAction(a);
+        const int speed = entry.first;
+        connect(a, &QAction::triggered, this, [this, speed]() {
+            GigaTimelapse::setPlaybackSpeed(speed);
+            refresh();
+        });
+    }
+    speedMenu->addSeparator();
+    speedMenu->addAction(i18n("Used when exporting. Each stroke is one frame of the recording."))->setEnabled(false);
 
     QAction *autoRec = m_menu->addAction(i18n("Record New Documents Automatically"));
     autoRec->setCheckable(true);

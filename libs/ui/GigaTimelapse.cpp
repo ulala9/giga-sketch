@@ -20,6 +20,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QUuid>
+#include <QtMath>
 
 #include <klocalizedstring.h>
 
@@ -243,6 +244,18 @@ void GigaTimelapse::setVideoLongSide(int pixels)
     cfg.writeEntry<int>("gigaTimelapseSize", pixels);
 }
 
+int GigaTimelapse::playbackSpeed()
+{
+    KisConfig cfg(true);
+    return qBound(1, cfg.readEntry<int>("gigaTimelapseSpeed", NormalSpeed), 60);
+}
+
+void GigaTimelapse::setPlaybackSpeed(int strokesPerSecond)
+{
+    KisConfig cfg(false);
+    cfg.writeEntry<int>("gigaTimelapseSpeed", strokesPerSecond);
+}
+
 bool GigaTimelapse::autoRecordNewDocuments()
 {
     KisConfig cfg(true);
@@ -361,7 +374,7 @@ int GigaTimelapse::frameCount(KisDocument *doc) const
 
 qreal GigaTimelapse::videoSeconds(KisDocument *doc) const
 {
-    return frameCount(doc) / qreal(frameRate());
+    return frameCount(doc) / qreal(playbackSpeed());
 }
 
 qint64 GigaTimelapse::recordingTimeMs(KisDocument *doc) const
@@ -726,29 +739,33 @@ bool GigaTimelapse::exportVideo(KisDocument *doc, ExportLength length, QWidget *
     }
     filter += concatInputs + QStringLiteral("concat=n=%1:v=1:a=0[cat];").arg(parts.size());
 
-    int expected = total;
-    QString last = QStringLiteral("cat");
-    if (length == ThirtySeconds && total > 30 * fps) {
-        // Speed up evenly so the whole thing fits into 30 seconds.
-        const double factor = double(30 * fps) / double(total);
-        filter += QStringLiteral("[cat]setpts=PTS*%1,fps=%2[fast];").arg(factor, 0, 'f', 6).arg(fps);
-        last = QStringLiteral("fast");
-        expected = 30 * fps;
+    // Each recorded frame (= one stroke) lasts 1/speed s; the video itself
+    // stays at 30 frames per second (frames are repeated), so it plays
+    // smoothly everywhere. "30 seconds" squeezes or stretches the whole
+    // recording into 30 s, but never slower than Slow (short recordings
+    // simply end sooner).
+    double strokesPerSecond = playbackSpeed();
+    if (length == ThirtySeconds) {
+        strokesPerSecond = qMax(double(total) / 30.0, double(SlowSpeed));
     }
+    const double factor = double(fps) / strokesPerSecond;
+    filter += QStringLiteral("[cat]setpts=PTS*%1,fps=%2[timed];").arg(factor, 0, 'f', 6).arg(fps);
+    const QString last = QStringLiteral("timed");
+    int expected = qCeil(total * factor);
     filter += QStringLiteral("[%1]tpad=stop_mode=clone:stop_duration=%2[out]").arg(last).arg(holdSeconds);
     expected += holdSeconds * fps;
     args << "-filter_complex" << filter << "-map" << "[out]" << "-an";
 
-    QString extension = QStringLiteral("mp4");
+    // Always an .mp4 (plays everywhere); the encoder depends on the ffmpeg build.
+    const QString extension = QStringLiteral("mp4");
     if (hasEncoder(QStringLiteral("libx264"))) {
         args << "-c:v" << "libx264" << "-preset" << "medium" << "-crf" << "20" << "-pix_fmt" << "yuv420p" << "-movflags" << "+faststart";
     } else if (hasEncoder(QStringLiteral("libopenh264"))) {
         args << "-c:v" << "libopenh264" << "-b:v" << "8M" << "-pix_fmt" << "yuv420p" << "-movflags" << "+faststart";
     } else if (hasEncoder(QStringLiteral("libvpx-vp9"))) {
-        args << "-c:v" << "libvpx-vp9" << "-b:v" << "0" << "-crf" << "32" << "-row-mt" << "1" << "-pix_fmt" << "yuv420p";
-        extension = QStringLiteral("webm");
+        args << "-c:v" << "libvpx-vp9" << "-b:v" << "0" << "-crf" << "32" << "-row-mt" << "1" << "-pix_fmt" << "yuv420p" << "-movflags" << "+faststart";
     } else {
-        args << "-c:v" << "mpeg4" << "-q:v" << "3" << "-pix_fmt" << "yuv420p";
+        args << "-c:v" << "mpeg4" << "-q:v" << "3" << "-pix_fmt" << "yuv420p" << "-movflags" << "+faststart";
     }
 
     // Next to the document, or in Videos for a document that was never saved.
@@ -757,7 +774,7 @@ bool GigaTimelapse::exportVideo(KisDocument *doc, ExportLength length, QWidget *
     if (!doc->localFilePath().isEmpty()) {
         const QFileInfo fi(doc->localFilePath());
         folder = fi.absolutePath();
-        base = fi.completeBaseName();
+        base = fi.completeBaseName().trimmed(); // " Sketches.kra" -> "Sketches-timelapse..."
     } else {
         folder = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
         if (folder.isEmpty()) folder = QDir::homePath();

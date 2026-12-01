@@ -1220,6 +1220,10 @@ Judge text work by "no new failures": `ctest -R "[Tt]ext|[Ff]ont|[Ss]vg"`.
 - Export: `-filter_complex` scale+pad each part to the newest part's size, concat, optional setpts squeeze to 30 s,
   tpad 3 s, libx264 CRF 20 (fallbacks openh264 / vp9 webm / mpeg4), `-progress pipe:1` for the button's percent.
   Checked: N recorded frames → N+90 frames in the MP4. ffmpeg: KisConfig::ffmpegLocation() first, else PATH.
+- Playback speed (KisConfig `gigaTimelapseSpeed`, strokes per second: Slow 5 / Normal 12 default / Fast 30): export
+  adds `setpts=PTS*30/speed,fps=30` after concat (frames repeated, video stays 30 fps). 30 s export = fit into 30 s
+  but never slower than Slow. Export is always .mp4 (also the vp9/mpeg4 fallbacks). Button shows recording time
+  (not video length: one stroke = 1/30 s made it sit at 0:00), dot blinks, start/pause floating message.
 - **Krita Recorder fixes** (`plugins/dockers/recorder/recorder_writer.*`): onTimer (GUI) clones the projection
   (makeCloneFromRough = COW tiles, ~0.6 ms) and hands it to the writer (setPendingFrame); writers own copies of the
   settings, never touch canvas/image locks; clearWriterPool waits 300 ms, then adopts busy threads (released on

@@ -41,8 +41,8 @@ struct GigaTimelapseEncoder;
  *   <app data>/timelapse/<document id>/. The id is saved in the .kra
  *   (document info tag "giga-timelapse-id"), so the recording continues when
  *   the document is opened again.
- * - Export joins the parts into one .mp4 (full length or squeezed into 30 s)
- *   and holds the final picture for 3 s.
+ * - Export joins the parts into one .mp4 (full length at the chosen playback
+ *   speed, or fitted into 30 s) and holds the final picture for 3 s.
  *
  * Lives for the whole app (instance()). GUI thread only.
  */
@@ -51,6 +51,8 @@ class KRITAUI_EXPORT GigaTimelapse : public QObject
     Q_OBJECT
 public:
     enum ExportLength { FullLength, ThirtySeconds };
+    /// Playback speed of an export, in recorded frames (≈ strokes) per second.
+    enum Speed { SlowSpeed = 5, NormalSpeed = 12, FastSpeed = 30 };
 
     static GigaTimelapse *instance();
 
@@ -63,7 +65,7 @@ public:
 
     /// Frames recorded for this document so far (all sessions).
     int frameCount(KisDocument *doc) const;
-    /// Length of the full-length video, in seconds (30 frames per second).
+    /// Length of the full-length video at the current playback speed, in seconds.
     qreal videoSeconds(KisDocument *doc) const;
     /// Time spent recording this document since the app started (ms).
     qint64 recordingTimeMs(KisDocument *doc) const;
@@ -85,6 +87,8 @@ public:
     /// Settings (KisConfig keys gigaTimelapseSize / gigaTimelapseAutoRecord).
     static int videoLongSide();
     static void setVideoLongSide(int pixels);
+    static int playbackSpeed();
+    static void setPlaybackSpeed(int strokesPerSecond);
     static bool autoRecordNewDocuments();
     static void setAutoRecordNewDocuments(bool on);
 

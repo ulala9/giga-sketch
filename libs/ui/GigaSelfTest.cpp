@@ -115,6 +115,7 @@
 #include <QDockWidget>
 #include <QElapsedTimer>
 #include <QProcess>
+#include <QtMath>
 #include <QStandardPaths>
 #include <QToolBar>
 #include "GigaTimelapse.h"
@@ -5053,6 +5054,8 @@ void testTimelapse(KisMainWindow *w)
         info(QStringLiteral("export took %1 ms").arg(timer.elapsed()));
         return started && ok;
     };
+    // Fast = one recorded frame per video frame (exact count below); Normal is checked after.
+    GigaTimelapse::setPlaybackSpeed(GigaTimelapse::FastSpeed);
     QString fullPath;
     const bool fullOk = runExport(GigaTimelapse::FullLength, &fullPath);
     // Export closed the current part: now both parts are on disk.
@@ -5067,6 +5070,17 @@ void testTimelapse(KisMainWindow *w)
         const int frames = f.value(2).toInt();
         report(f.size() == 3 && frames == total + 90, "export-full-frames",
                QStringLiteral("%1 (expected %2 frames)").arg(probed).arg(total + 90));
+    }
+    {
+        // Normal speed: each recorded frame lasts 1/12 s = 2.5 video frames, still an .mp4 at 30 fps.
+        GigaTimelapse::setPlaybackSpeed(GigaTimelapse::NormalSpeed);
+        QString normalPath;
+        const bool normalOk = runExport(GigaTimelapse::FullLength, &normalPath);
+        const QStringList f = probeVideo(normalPath).split(QLatin1Char(','));
+        const int frames = f.value(2).toInt();
+        const int want = qCeil(total * 30.0 / 12.0) + 90;
+        report(normalOk && normalPath.endsWith(QLatin1String(".mp4")) && qAbs(frames - want) <= 3, "export-normal-speed",
+               QStringLiteral("%1 frames (expected about %2)").arg(frames).arg(want));
     }
     QString shortPath;
     const bool shortOk = runExport(GigaTimelapse::ThirtySeconds, &shortPath);
