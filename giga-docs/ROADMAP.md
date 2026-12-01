@@ -4,7 +4,7 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-11-30 (Phase 8 item 1 Sketch layers built, waiting for the hand test)
+Last updated: 2026-12-01 (Phase 8 item 1 Sketch layers merged)
 
 ## Resume here
 - **Next up (user, 2026-11-27), in this order:**
@@ -29,9 +29,9 @@ Last updated: 2026-11-30 (Phase 8 item 1 Sketch layers built, waiting for the ha
   popup → Blob on (or presets Blob Clean/Gooey/Textured), strokes near other paint fuse on pen lift. Check: gaps
   below/above Merge distance, colors at joints, opacity < 100%, selection, lag on lift with big brushes. Then merge.
   **Phase 8 (sketching features), in the user's priority order** (set 2026-11-30): item 1 **Sketch layers**
-  (`feature/sketch-layers`) built 2026-11-30, in giga-test, waiting for the hand test (checklist in Phase 8).
+  merged 2026-12-01 (user: "works, merge").
   Next: propose approach + files for item 2 (value and flip check views).
-- Repo state: everything merged and pushed (2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
+- Repo state: everything merged and pushed (2026-12-01: sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
   refboard-scale, american-spelling; 2026-11-18: brush-size-rounding; 2026-11-17: background-memory-trim, brush-popup, tool-context-menus, layers-delete-right; 2026-11-16: annotations, blender-layer-transform, plus earlier
   transform-last-stroke, stroke-points(-proportional), refboard-image-search, refboard-delete-key; all hand-tested).
   Text tools are "okish"; don't push more text work.
@@ -42,7 +42,7 @@ Last updated: 2026-11-30 (Phase 8 item 1 Sketch layers built, waiting for the ha
   feature branch: `git switch giga-test && git merge --no-ff <branch>` → `ninja install`, so the user always tests
   everything at once. After a feature merges into `giga-main`: merge `giga-main` into `giga-test`. If `giga-test`
   gets messy, recreate it: `git branch -D giga-test`, start from `giga-main`, re-merge the pending branches.
-  Pending in `giga-test` now: `feature/sketch-layers`, `feature/brush-resize-speed`, `feature/lasso-stabilizer`, `feature/blob-brush` (Blob *Brush*, waiting for hand test),
+  Pending in `giga-test` now: `feature/brush-resize-speed`, `feature/lasso-stabilizer`, `feature/blob-brush` (Blob *Brush*, waiting for hand test),
   the 9 Phase 7 branches (`feature/brush-taper`, `feature/brush-stabilizer-per-preset`, `feature/brush-moving-grain`,
   `feature/brush-editor-undo`, `feature/brush-save-clarity`, `feature/brush-pressure-feedback`, `feature/brush-test-pad`,
   `feature/brush-editor-findability`, `feature/brush-editor-panel`) and `feature/giga-tool-icons`
@@ -252,7 +252,7 @@ GigaSelfTest.cpp / CMakeLists.txt / kis_paintop_settings_widget.cpp, all additiv
 
 ## Phase 8 — Sketching features (user picked 2026-11-30, in this order)
 Propose approach + files before each one; one branch each.
-1. [ ] **Sketch layers** (`feature/sketch-layers`, built 2026-11-30, **waiting for the user's hand test**): Layer >
+1. [x] **Sketch layers** (`feature/sketch-layers`, merged 2026-12-01, user: "works, merge"): Layer >
    Sketch Layer (also the layer right-click menu; Layers panel row icon while on, click it = off). The layer shows
    tinted (screen blend, default light blue) at 50% opacity; its pixels never change. Fill / Enclose and Fill /
    Lasso Fill / Magic Wand / Select Similar ignore it ("All layers" and "Color-labeled"); PNG/JPG/Save Dated

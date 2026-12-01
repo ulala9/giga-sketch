@@ -1152,7 +1152,7 @@ Judge text work by "no new failures": `ctest -R "[Tt]ext|[Ff]ont|[Ss]vg"`.
   resolution once left half a block of another branch behind → syntax-check each branch alone: compile its changed
   .cpp files with build/compile_commands.json, source root swapped to the worktree, `-fsyntax-only`.
 
-## Sketch layers (feature/sketch-layers, 2026-11-30)
+## Sketch layers (feature/sketch-layers, merged 2026-12-01)
 - Flag = node property `giga-sketch` (bool) on paint layers; `.kra`: attribute `giga-sketch="1"` on the layer
   element (savexml generic layer attributes; loader sets it after loading). Helpers: `libs/image/GigaSketchLayer.{h,cpp}`
   (isSketch/canBeSketch/property/applyTint/settings; settings cached in atomics because the tint runs on update
