@@ -50,6 +50,11 @@ GigaTimelapseButton::GigaTimelapseButton(KisViewManager *viewManager, QWidget *p
     m_flash.setSingleShot(true);
     m_flash.setInterval(180);
     connect(&m_flash, &QTimer::timeout, this, qOverload<>(&QWidget::update));
+    m_tick.setInterval(500);
+    connect(&m_tick, &QTimer::timeout, this, [this]() {
+        m_blinkOn = !m_blinkOn;
+        refresh();
+    });
 
     connect(this, &QToolButton::clicked, this, [this]() { toggleRecording(m_viewManager, window()); });
 
@@ -95,7 +100,16 @@ void GigaTimelapseButton::toggleRecording(KisViewManager *viewManager, QWidget *
     if (!doc) return;
     GigaTimelapse *t = GigaTimelapse::instance();
     t->attachViewManager(viewManager);
-    t->setRecording(doc, !t->isRecording(doc), parent);
+    const bool on = !t->isRecording(doc);
+    if (!t->setRecording(doc, on, parent)) return;
+    // Say what happened on the canvas: a frame is only taken after a stroke,
+    // so nothing else moves right away.
+    const int frames = t->frameCount(doc);
+    viewManager->showFloatingMessage(
+        on ? i18n("Timelapse recording: one frame after each stroke")
+           : i18np("Timelapse paused (%1 frame so far). Right-click the button to export.",
+                   "Timelapse paused (%1 frames so far). Right-click the button to export.", frames),
+        QIcon(), 3000);
 }
 
 void GigaTimelapseButton::exportVideo(KisViewManager *viewManager, bool thirtySeconds, QWidget *parent)
@@ -104,6 +118,12 @@ void GigaTimelapseButton::exportVideo(KisViewManager *viewManager, bool thirtySe
     if (!doc) return;
     s_exportOwner = viewManager;
     GigaTimelapse::instance()->exportVideo(doc, thirtySeconds ? GigaTimelapse::ThirtySeconds : GigaTimelapse::FullLength, parent);
+}
+
+QString GigaTimelapseButton::recordingTimeText() const
+{
+    const qint64 seconds = GigaTimelapse::instance()->recordingTimeMs(document()) / 1000;
+    return QStringLiteral("%1:%2").arg(seconds / 60).arg(seconds % 60, 2, 10, QLatin1Char('0'));
 }
 
 QString GigaTimelapseButton::lengthText() const
@@ -120,10 +140,21 @@ void GigaTimelapseButton::refresh()
     const int frames = doc ? t->frameCount(doc) : 0;
     setEnabled(doc != nullptr);
 
+    if (recording && !m_tick.isActive()) {
+        m_blinkOn = true;
+        m_tick.start();
+    } else if (!recording && m_tick.isActive()) {
+        m_tick.stop();
+        m_blinkOn = true;
+    }
+
+    const int oldTextLength = text().length();
     if (m_exportPercent >= 0) {
         setText(i18nc("timelapse button while exporting, %1 = percent", "Exporting %1%", m_exportPercent));
-    } else if (recording || frames > 0) {
-        setText(lengthText());
+    } else if (recording) {
+        // Recording time (moves every second), not the video length (one
+        // frame per stroke is 1/30 s of video, so that stays at 0:00 a long time).
+        setText(recordingTimeText());
     } else {
         setText(QString());
     }
@@ -132,14 +163,18 @@ void GigaTimelapseButton::refresh()
     if (!doc) {
         tip = i18n("Timelapse: open a document to record it");
     } else if (recording) {
-        tip = i18n("Recording a timelapse (%1 frames, %2 of video).\nClick to stop. Right-click to export.", frames, lengthText());
+        tip = i18n("Recording a timelapse for %1 (%2 frames so far = %3 of video at 30 frames per second).\n"
+                   "One frame is taken after each stroke. Click to pause. Right-click to export.",
+                   recordingTimeText(), frames, lengthText());
     } else if (frames > 0) {
-        tip = i18n("Timelapse paused (%1 frames, %2 of video).\nClick to continue recording. Right-click to export.", frames, lengthText());
+        tip = i18n("Timelapse paused (%1 frames = %2 of video).\nClick to continue recording. Right-click to export.", frames, lengthText());
     } else {
         tip = i18n("Record a timelapse of this document.\nOne frame is taken after each stroke.");
     }
     setToolTip(tip);
-    updateGeometry();
+    if (text().length() != oldTextLength) {
+        updateGeometry(); // only when the width may change: no toolbar relayout every tick
+    }
     update();
 }
 
@@ -174,6 +209,7 @@ void GigaTimelapseButton::paintEvent(QPaintEvent *event)
     if (recording) {
         QColor red(0xe0, 0x3b, 0x3b);
         if (m_flash.isActive()) red = red.lighter(140);
+        else if (!m_blinkOn) red.setAlpha(90);   // slow blink = "recording"
         p.setPen(Qt::NoPen);
         p.setBrush(red);
         p.drawEllipse(dot);

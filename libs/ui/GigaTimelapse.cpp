@@ -364,6 +364,13 @@ qreal GigaTimelapse::videoSeconds(KisDocument *doc) const
     return frameCount(doc) / qreal(frameRate());
 }
 
+qint64 GigaTimelapse::recordingTimeMs(KisDocument *doc) const
+{
+    Session *s = doc ? m_sessions.value(doc) : nullptr;
+    if (!s) return 0;
+    return s->recordedMs + (s->recording ? QDateTime::currentMSecsSinceEpoch() - s->startedAtMs : 0);
+}
+
 QString GigaTimelapse::recordingFolder(KisDocument *doc) const
 {
     const QString id = doc && doc->documentInfo() ? doc->documentInfo()->aboutInfo(QLatin1String(idTag)) : QString();
@@ -389,8 +396,10 @@ bool GigaTimelapse::setRecording(KisDocument *doc, bool on, QWidget *messagePare
         doc->documentInfo()->setAboutInfo(QLatin1String(recordingTag), on ? QStringLiteral("1") : QStringLiteral("0"));
     }
     if (!on) {
+        s->recordedMs += QDateTime::currentMSecsSinceEpoch() - s->startedAtMs;
         finishSegment(s);
     } else {
+        s->startedAtMs = QDateTime::currentMSecsSinceEpoch();
         s->lastFrameHash = 0;
         s->encoderError.clear();
     }

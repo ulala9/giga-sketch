@@ -45,10 +45,13 @@ private:
     void refresh();
     void rebuildMenu();
     QString lengthText() const;
+    QString recordingTimeText() const;
 
     QPointer<KisViewManager> m_viewManager;
     QMenu *m_menu = nullptr;
     QTimer m_flash;
+    QTimer m_tick;   // once a second while recording: time + blinking dot
+    bool m_blinkOn = true;
     int m_exportPercent = -1;
 };
 

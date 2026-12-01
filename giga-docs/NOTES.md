@@ -1199,3 +1199,33 @@ Judge text work by "no new failures": `ctest -R "[Tt]ext|[Ff]ont|[Ss]vg"`.
   (inverse transform) → `imageToWidget` → `canvasController()->pan(pt − canvas center)`. Settings in config group
   `GigaCheckView` (flipH default on, flipV, gray). Not live during a stroke (idle task waits ~200 ms of quiet).
 - Self-test `checkview` (grabs the GL framebuffer to check real screen pixels; panel via `grab()`).
+
+## Timelapse (feature/timelapse-button + fix/recorder-crashes, 2026-12-01)
+- **Own recorder** `libs/ui/GigaTimelapse.{h,cpp}` (app singleton, GUI thread) + `GigaTimelapseButton.{h,cpp}` (QToolButton
+  in QWidgetAction `giga_timelapse_button`, made in KisMainWindow::createActions, placed after expanding_spacer_1 in
+  gigasketch.xmlgui → GIGA_XMLGUI_VERSION 3). Actions giga_timelapse_record / _export / _export_30s (File > Timelapse).
+- Capture: an idle task (KisIdleTasksManager, registered per KisViewManager only while its current document records;
+  a factory must always return a strategy) → KisImageThumbnailStrokeStrategy at the video size, sRGB → addFrame()
+  composes white-under-transparency + letterbox (#2b2b2b) into the part's fixed size, skips identical frames (hash).
+  The idle watcher reacts to `sigImageModified` (undo steps), not to bare setDirty: tests call setModifiedWithoutUndo().
+- Encoding: one `GigaTimelapseEncoder` per part = QThread + context QObject + QProcess living in that thread; GUI
+  queues QImage frames (shared), the thread does blocking writes (`waitForBytesWritten`). Feeding QProcess from the GUI
+  thread was far too slow (64 KB per event-loop turn vs 8–11 MB frames). finish() closes stdin, waits in the thread;
+  `closingParts()` keeps parts alive until ffmpeg exited; `waitForClosingParts()` before export/quit/delete.
+- ffmpeg creates its output file only after x264's lookahead outputs something → part numbers come from info.ini's
+  list **and** the folder (was overwriting part-0001 once), and parts use `-n` (never overwrite).
+- Files: `~/.local/share/gigasketch/timelapse/<uuid>/part-NNNN.mkv` + `info.ini` (segments: file, frames, size).
+  The uuid and on/off are KoDocumentInfo about-tags `giga-timelapse-id` / `giga-timelapse-recording` (added to
+  m_aboutTags; unknown tags are ignored by stock Krita). Resume on first view of a document (maybeAutoRecord).
+- Export: `-filter_complex` scale+pad each part to the newest part's size, concat, optional setpts squeeze to 30 s,
+  tpad 3 s, libx264 CRF 20 (fallbacks openh264 / vp9 webm / mpeg4), `-progress pipe:1` for the button's percent.
+  Checked: N recorded frames → N+90 frames in the MP4. ffmpeg: KisConfig::ffmpegLocation() first, else PATH.
+- **Krita Recorder fixes** (`plugins/dockers/recorder/recorder_writer.*`): onTimer (GUI) clones the projection
+  (makeCloneFromRough = COW tiles, ~0.6 ms) and hands it to the writer (setPendingFrame); writers own copies of the
+  settings, never touch canvas/image locks; clearWriterPool waits 300 ms, then adopts busy threads (released on
+  QThread::finished, waited on aboutToQuit) instead of terminate(); onImageModified (image worker threads) no longer
+  touches the canvas; thread no longer has the manager as QObject parent. The active-window check is skipped when
+  GIGA_SELFTEST is set (test window is unfocused on Wayland). Old code passed the stress test too: races are timing
+  dependent, the fixes are from reading the code.
+- Self-tests `timelapse`, `recorder`. Closing a *second* view in a self-test can segfault in
+  KisShortcutMatcher::forceDeactivateAllActions (tool proxy null) — Krita, test-only path; the test leaves it open.

@@ -65,6 +65,8 @@ public:
     int frameCount(KisDocument *doc) const;
     /// Length of the full-length video, in seconds (30 frames per second).
     qreal videoSeconds(KisDocument *doc) const;
+    /// Time spent recording this document since the app started (ms).
+    qint64 recordingTimeMs(KisDocument *doc) const;
 
     bool isExporting() const;
     /// Starts an export in the background. Progress and the result come
@@ -115,6 +117,8 @@ private:
         std::shared_ptr<GigaTimelapseEncoder> encoder; // the part being written right now
         QSize frameSize;              // size of the part being written
         quint64 lastFrameHash = 0;
+        qint64 recordedMs = 0;        // earlier recording periods (this app session)
+        qint64 startedAtMs = 0;       // when the current period started (wall clock)
         QString encoderError;
     };
 

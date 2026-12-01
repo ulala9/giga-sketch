@@ -4965,6 +4965,30 @@ void testTimelapse(KisMainWindow *w)
     pump(5);
     report(t->isRecording(doc), "recording-on", QString());
     report(record->isChecked(), "record-action-checked", QString());
+    auto redPixels = [&]() {
+        if (!button) return -1;
+        pump(5);
+        const QImage img = button->grab().toImage();
+        int n = 0;
+        for (int y = 0; y < img.height(); ++y)
+            for (int x = 0; x < img.width(); ++x) {
+                const QColor c = img.pixelColor(x, y);
+                if (c.red() > 180 && c.green() < 110 && c.blue() < 110) ++n;
+            }
+        info(QStringLiteral("button %1x%2 at %3,%4 in %5, text '%6', red pixels %7")
+                 .arg(img.width()).arg(img.height()).arg(button->x()).arg(button->y())
+                 .arg(QString::fromLatin1(button->parentWidget()->metaObject()->className()), button->text()).arg(n));
+        if (qEnvironmentVariableIsSet("GIGA_TLGRAB")) img.save(QString::fromLocal8Bit(qgetenv("GIGA_TLGRAB")));
+        return n;
+    };
+    report(redPixels() > 20, "button-shows-red-dot", QString());
+    {
+        // The button shows the recording time, which moves on its own.
+        const QString before = button ? button->text() : QString();
+        for (int i = 0; i < 25; ++i) { pump(2); QThread::msleep(50); }
+        const QString after = button ? button->text() : QString();
+        report(before != after && after.contains(QLatin1Char(':')), "button-time-moves", before + QStringLiteral(" -> ") + after);
+    }
     for (int i = 0; i < 15; ++i) { pump(2); QThread::msleep(50); }
     const int start = t->frameCount(doc);
     for (int i = 0; i < 5; ++i) paintAndSettle();
