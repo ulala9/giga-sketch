@@ -123,4 +123,15 @@ void main() {
     fragColor = col;
 #endif /* USE_OCIO */
 
+#ifdef GIGA_GRAYSCALE
+    // Giga Sketch: grayscale view (value check). The color is already in
+    // display space here; take its perceived brightness (Rec. 709 weights
+    // on approximately linear light) and show that as a gray.
+    {
+        vec3 giga_lin = pow(max(fragColor.rgb, vec3(0.0)), vec3(2.2));
+        float giga_y = dot(giga_lin, vec3(0.2126, 0.7152, 0.0722));
+        fragColor.rgb = vec3(pow(giga_y, 1.0 / 2.2));
+    }
+#endif /* GIGA_GRAYSCALE */
+
 }

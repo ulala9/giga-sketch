@@ -34,6 +34,9 @@
 #include "KisPart.h"
 #include "GigaSketchLayer.h"
 #include "GigaSketchLayerActions.h"
+#include "GigaGrayscaleView.h"
+#include "opengl/kis_opengl_canvas2.h"
+#include <kxmlguifactory.h>
 #include <commands_new/KisMergeLabeledLayersCommand.h>
 #include "kis_config.h"
 #include "GigaReferenceBoard.h"
@@ -4602,6 +4605,172 @@ void testQuickBar(KisMainWindow *w)
 // paint layer (undoable), the image shows it tinted + fainter while the
 // layer's own pixels stay black, "All layers" fill references skip it, PNG
 // exports leave it out, and .kra keeps the flag.
+// Check views (feature/check-views): View > Grayscale View grays only the
+// canvas display (shader), per view, with a corner tag, Ctrl+Y in the
+// Photoshop scheme; the Check View panel shows the image mirrored and/or gray
+// and a click there centers the main view on that spot.
+void testCheckView(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    if (!doc || !view) { report(false, "setup", QStringLiteral("no document/view")); return; }
+    w->setActiveView(view);
+    view->viewManager()->setCurrentView(view);
+    pump(10);
+    KisImageSP image = doc->image();
+    KisCanvas2 *canvas = view->canvasBase();
+
+    // Pure red block on the image's left side (white elsewhere)
+    KisNodeSP layer = new KisPaintLayer(image, QStringLiteral("Red"), OPACITY_OPAQUE_U8);
+    image->addNode(layer, image->root());
+    const QRect red(0, 0, 600, 1500);
+    layer->paintDevice()->fill(red, KoColor(Qt::red, layer->paintDevice()->colorSpace()));
+    layer->setDirty(red);
+    image->waitForDone();
+    pump(10);
+
+    // --- Grayscale View
+    KisAction *action = view->viewManager()->actionManager()->actionByName(QStringLiteral("giga_grayscale_view"));
+    report(action != nullptr, "gray-action-exists", QString());
+    if (!action) return;
+    report(action->shortcut() == QKeySequence(QStringLiteral("Ctrl+Y")), "gray-shortcut-ctrl-y", action->shortcut().toString());
+    KisAction *softProof = view->viewManager()->actionManager()->actionByName(QStringLiteral("softProof"));
+    // "none" in a scheme is kept as a blank placeholder key: just make sure Ctrl+Y is gone
+    report(softProof && !softProof->shortcuts().contains(QKeySequence(QStringLiteral("Ctrl+Y"))), "softproof-no-ctrl-y",
+           softProof ? softProof->shortcut().toString() : QStringLiteral("no action"));
+    QMenu *viewMenu = qobject_cast<QMenu *>(w->guiFactory()->container(QStringLiteral("view"), w));
+    report(viewMenu && viewMenu->actions().contains(action), "gray-in-view-menu", QString());
+
+    const bool gl = GigaGrayscaleView::isSupported(canvas);
+    info(QStringLiteral("OpenGL canvas: %1").arg(gl));
+    if (gl) {
+        KisOpenGLCanvas2 *glw = qobject_cast<KisOpenGLCanvas2 *>(canvas->canvasWidget());
+        // Where the red block's middle is on screen
+        const QPoint redOnScreen = canvas->coordinatesConverter()->imageToWidget(QPointF(300, 750)).toPoint();
+        auto screenPixel = [&]() {
+            pump(10);
+            const QImage fb = glw->grabFramebuffer();
+            const qreal dpr = fb.devicePixelRatio();
+            const QPoint pt(qRound(redOnScreen.x() * dpr), qRound(redOnScreen.y() * dpr));
+            return fb.rect().contains(pt) ? fb.pixelColor(pt) : QColor();
+        };
+        QColor before = screenPixel();
+        for (int i = 0; i < 40 && !(before.isValid() && before.red() > 200 && before.green() < 60); ++i) {
+            QThread::msleep(50); // first frames may still be on their way
+            before = screenPixel();
+        }
+        info(QStringLiteral("red block on screen at %1,%2: %3").arg(redOnScreen.x()).arg(redOnScreen.y()).arg(before.name()));
+
+        action->trigger();
+        pump(10);
+        report(GigaGrayscaleView::isOn(canvas), "gray-on", QString());
+        report(action->isChecked(), "gray-action-checked", QString());
+        QLabel *tag = glw->findChild<QLabel *>(QStringLiteral("gigaGrayscaleTag"));
+        report(tag && tag->isVisible(), "gray-corner-tag", QString());
+        const QColor after = screenPixel();
+        const bool grayish = after.isValid() && qAbs(after.red() - after.green()) < 6 && qAbs(after.green() - after.blue()) < 6;
+        // Red's perceived brightness ~ 49% (sRGB/2.2 approx.) => ~126
+        report(before.isValid() && before.red() > 200 && before.green() < 60 && grayish
+                   && after.red() > 100 && after.red() < 150,
+               "gray-canvas-pixels", QStringLiteral("before %1 after %2").arg(before.name(), after.isValid() ? after.name() : QStringLiteral("none")));
+        QColor own;
+        layer->paintDevice()->pixel(300, 750, &own);
+        report(own == QColor(Qt::red), "gray-image-unchanged", own.name());
+
+        // Second view of the same document keeps its own state
+        KisView *view2 = w->newView(doc);
+        pump(20);
+        if (view2) {
+            report(!GigaGrayscaleView::isOn(view2->canvasBase()), "gray-per-view", QString());
+            w->setActiveView(view);
+            view->viewManager()->setCurrentView(view);
+            pump(10);
+        }
+
+        action->trigger();
+        pump(10);
+        report(!GigaGrayscaleView::isOn(canvas) && !action->isChecked(), "gray-off", QString());
+        pump(5);
+        report(!glw->findChild<QLabel *>(QStringLiteral("gigaGrayscaleTag")), "gray-tag-gone", QString());
+        const QColor back = screenPixel();
+        report(back.isValid() && back.red() > 200 && back.green() < 60, "gray-canvas-back-to-color", back.name());
+    }
+
+    // --- Check View panel
+    QDockWidget *dock = w->dockWidget(QStringLiteral("GigaCheckView"));
+    report(dock != nullptr, "checkview-dock-exists", QString());
+    if (!dock) return;
+    dock->setFloating(false);
+    dock->show();
+    dock->raise();
+    pump(20);
+    QWidget *pv = dock->findChild<QWidget *>(QStringLiteral("gigaCheckViewWidget"));
+    report(pv != nullptr, "checkview-widget", QString());
+    if (!pv) return;
+    if (pv->width() < 120 || pv->height() < 120) {
+        dock->setFloating(true);
+        dock->resize(320, 300);
+        pump(20);
+    }
+    info(QStringLiteral("panel %1x%2").arg(pv->width()).arg(pv->height()));
+    report(pv->property("flipH").toBool() && !pv->property("flipV").toBool() && !pv->property("gray").toBool(),
+           "checkview-defaults", QString());
+
+    // Wait for the background thumbnail
+    bool hasPicture = false;
+    for (int i = 0; i < 60 && !hasPicture; ++i) {
+        pump(5);
+        QThread::msleep(50);
+        QMetaObject::invokeMethod(pv, "hasPicture", Q_RETURN_ARG(bool, hasPicture));
+    }
+    report(hasPicture, "checkview-thumbnail", QString());
+
+    auto previewOf = [&](const QPointF &imagePt) {
+        QPointF r;
+        QMetaObject::invokeMethod(pv, "imageToPreview", Q_RETURN_ARG(QPointF, r), Q_ARG(QPointF, imagePt));
+        return r.toPoint();
+    };
+    auto panelPixel = [&](const QPoint &pt) {
+        pump(3);
+        const QImage img = pv->grab().toImage();
+        const qreal dpr = img.devicePixelRatio();
+        return img.pixelColor(qRound(pt.x() * dpr), qRound(pt.y() * dpr));
+    };
+    // Mirrored: the image's left (red) shows on the panel's right side
+    const QPoint redInPanel = previewOf(QPointF(300, 750));
+    const QPoint whiteInPanel = previewOf(QPointF(1700, 750));
+    report(redInPanel.x() > pv->width() / 2 && whiteInPanel.x() < pv->width() / 2, "checkview-mirror-mapping",
+           QStringLiteral("red at %1, white at %2, width %3").arg(redInPanel.x()).arg(whiteInPanel.x()).arg(pv->width()));
+    const QColor rp = panelPixel(redInPanel);
+    const QColor wp = panelPixel(whiteInPanel);
+    // (the test image is transparent outside the red block: checkerboard there)
+    report(rp.red() > 200 && rp.green() < 60 && wp.green() > 150, "checkview-mirrored-picture",
+           QStringLiteral("red side %1, white side %2").arg(rp.name(), wp.name()));
+
+    QToolButton *grayBtn = dock->findChild<QToolButton *>(QStringLiteral("gigaCheckGray"));
+    QToolButton *flipBtn = dock->findChild<QToolButton *>(QStringLiteral("gigaCheckFlipH"));
+    if (grayBtn) grayBtn->click();
+    const QColor gp = panelPixel(redInPanel);
+    report(grayBtn && qAbs(gp.red() - gp.green()) < 6 && gp.red() > 100 && gp.red() < 150, "checkview-gray", gp.name());
+    if (grayBtn) grayBtn->click();
+    if (flipBtn) flipBtn->click();
+    report(flipBtn && previewOf(QPointF(300, 750)).x() < pv->width() / 2, "checkview-unflip", QString());
+    if (flipBtn) flipBtn->click();
+
+    // Click on the panel => main view centered on that image point
+    const QPointF target(1500, 400);
+    const QPoint at = previewOf(target);
+    QMouseEvent press(QEvent::MouseButtonPress, at, pv->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QMouseEvent release(QEvent::MouseButtonRelease, at, pv->mapToGlobal(at), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(pv, &press);
+    QApplication::sendEvent(pv, &release);
+    pump(10);
+    const QPointF onScreen = canvas->coordinatesConverter()->imageToWidget(target);
+    const QPointF center = QRectF(canvas->canvasWidget()->rect()).center();
+    report(QLineF(onScreen, center).length() < 20, "checkview-click-centers",
+           QStringLiteral("target at %1,%2, center %3,%4").arg(onScreen.x()).arg(onScreen.y()).arg(center.x()).arg(center.y()));
+}
+
 void testSketchLayer(KisMainWindow *w)
 {
     KisDocument *doc = openTestDocument(w);
@@ -4750,6 +4919,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("canvaslook"), testCanvasLook},
         {QStringLiteral("layerbuttons"), testLayerButtons},
         {QStringLiteral("sketchlayer"), testSketchLayer},
+        {QStringLiteral("checkview"), testCheckView},
         {QStringLiteral("lassofill"), testLassoFill},
         {QStringLiteral("menuletter"), testMenuLetter},
         {QStringLiteral("cursorlook"), testCursorLook},

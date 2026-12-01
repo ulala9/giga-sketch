@@ -194,6 +194,16 @@ void KisOpenGLCanvas2::setDisplayFilter(QSharedPointer<KisDisplayFilter> display
     d->renderer->setDisplayFilter(displayFilter);
 }
 
+void KisOpenGLCanvas2::gigaSetGrayscale(bool value)
+{
+    d->renderer->gigaSetGrayscale(value);
+}
+
+bool KisOpenGLCanvas2::gigaGrayscale() const
+{
+    return d->renderer->gigaGrayscale();
+}
+
 void KisOpenGLCanvas2::notifyImageColorSpaceChanged(const KoColorSpace *cs)
 {
     KisOpenGLContextSwitchLockSkipOnQt5 contextLock(this);

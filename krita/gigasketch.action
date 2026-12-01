@@ -58,6 +58,18 @@
       <isCheckable>true</isCheckable>
       <statusTip></statusTip>
     </Action>
+    <Action name="giga_grayscale_view">
+      <icon></icon>
+      <text>Grayscale View</text>
+      <whatsThis>Show the canvas in grayscale to check values. Only the view changes: the image, color panels and the Color Sampler keep their colors. Each view has its own setting.</whatsThis>
+      <toolTip>Show the canvas in grayscale (value check)</toolTip>
+      <iconText>Grayscale View</iconText>
+      <activationFlags>1</activationFlags>
+      <activationConditions>0</activationConditions>
+      <shortcut></shortcut>
+      <isCheckable>true</isCheckable>
+      <statusTip></statusTip>
+    </Action>
     <Action name="giga_quick_bar">
       <icon></icon>
       <text>Quick Brushes and Colors</text>

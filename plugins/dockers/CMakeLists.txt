@@ -33,3 +33,4 @@ add_subdirectory(widegamutcolorselector)
 add_subdirectory(brushhud)
 add_subdirectory(textproperties)
 add_subdirectory(gigareferenceboard) # Giga Sketch
+add_subdirectory(gigacheckview) # Giga Sketch

@@ -70,7 +70,8 @@ public:
  */
 class KisOpenGLShaderLoader {
 public:
-    KisShaderProgram *loadDisplayShader(QSharedPointer<KisDisplayFilter> displayFilter, bool useHiQualityFiltering);
+    // gigaGrayscale: Giga Sketch grayscale view (adds GIGA_GRAYSCALE to the fragment shader)
+    KisShaderProgram *loadDisplayShader(QSharedPointer<KisDisplayFilter> displayFilter, bool useHiQualityFiltering, bool gigaGrayscale = false);
     KisShaderProgram *loadCheckerShader();
     KisShaderProgram *loadSolidColorShader();
 

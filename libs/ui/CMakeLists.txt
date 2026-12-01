@@ -91,6 +91,7 @@ set(kritaui_LIB_SRCS
     GigaSelfTest.cpp
     GigaSaveDated.cpp
     GigaSketchLayerActions.cpp
+    GigaGrayscaleView.cpp
     GigaLastStrokeTransform.cpp
     GigaBlenderBridge.cpp
     GigaBackgroundMemoryTrimmer.cpp
