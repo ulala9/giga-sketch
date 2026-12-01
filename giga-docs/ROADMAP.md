@@ -4,7 +4,7 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-12-01 (check views merged; next: scoping the infinite canvas, Phase 8 item 6)
+Last updated: 2026-12-01 (check views merged; infinite canvas scoped and postponed)
 
 ## Resume here
 - **Next up (user, 2026-11-27), in this order:**
@@ -31,7 +31,8 @@ Last updated: 2026-12-01 (check views merged; next: scoping the infinite canvas,
   **Phase 8 (sketching features), in the user's priority order** (set 2026-11-30): item 1 **Sketch layers**
   merged 2026-12-01 (user: "works, merge").
   Item 2 **Check views** merged 2026-12-01 (user: "works well").
-  Next (user, 2026-12-01): item 6 **Infinite canvas** first (skipping 3–5 for now); scope it, propose approach + files.
+  Item 6 **Infinite canvas** scoped 2026-12-01 and postponed by the user ("keep it for later"); plan in Phase 8.
+  Next: propose approach + files for item 3 (timelapse button), unless the user picks something else.
   Also waiting: `fix/notes-stay-solid` (user 2026-12-01: notes' opacity changing while moving around / with
   modifier keys was annoying → note fade off by default; option kept in Preferences; set off in the user's config).
 - Repo state: everything merged and pushed (2026-12-01: check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
@@ -278,8 +279,22 @@ Propose approach + files before each one; one branch each.
 4. [ ] **Line cleanup filter**: rough pencil → clean dark lines on transparent (G'MIC chain or own filter). Small.
 5. [ ] **3D pose mannequin**: pose a figure in Blender, send it as a faint guide layer through the Blender bridge
    (mannequin preset in the add-on + guide look). Small to medium.
-6. [ ] **Infinite / auto-growing canvas**: canvas grows when painting near the edge. Largest and riskiest
-   (canvas bounds, layers, undo, export); scope it carefully first. Medium to large.
+6. [ ] **Infinite / auto-growing canvas** — **postponed** (user, 2026-12-01: "sounds nice, keep it for later").
+   Plan proposed 2026-12-01 (not yet OK'd; confirm before building), branch `feature/infinite-canvas`:
+   - Reuse Krita: paint devices are unbounded (paint past the edge is kept), the RASTER_LAYER background uses a
+     default pixel (grows white for free), `KisImage::resizeImage()` shifts layers/frames/selections and keeps the
+     view still. Krita's manual version exists: `libs/ui/canvas/kis_infinity_manager.cpp` (arrow strips when
+     scrolled past the edge).
+   - Per-document Image > Infinite Canvas (saved in .kra, default off). Grow on pen lift when the stroke ends within
+     a margin (256 px) of an edge, by a chunk (half a screen); not mid-stroke (resize is a barrier stroke). Ctrl+Z
+     should undo stroke + growth together (check feasibility first; stroke commands don't merge — tell the user if
+     it must be two steps). Image > Trim Canvas to Content (+ margin). Max size (20000 px/side). Preferences >
+     General > Tools "Infinite canvas" (margin, chunk, max).
+   - Risks: short pause on lift when it grows (full redraw), check guides/assistants/reference images/notes shift,
+     animation docs, Fill tools filling to the canvas edge.
+   - Files: new `libs/ui/canvas/GigaCanvasGrower.{h,cpp}`, `kis_canvas2.cpp`, `kis_image_manager.{h,cc}`,
+     xmlgui files, libkra saver/loader (flag), `kis_config`, `kis_dlg_preferences.cc`, GigaSelfTest (`infinitecanvas`).
+   - Open question: also pre-grow on scrolling near an edge (proposed to leave out of v1).
 Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery home, stroke eraser, touch gestures.
 
 ## Performance
