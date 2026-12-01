@@ -161,3 +161,10 @@ if(APPLE)
 
     macos_test_fixrpath(KisRandomGenerator2DDemo)
 endif()
+
+# Giga Sketch: sketch layers (tint, fill reference without sketch layers)
+kis_add_test(
+    TestGigaSketchLayer.cpp
+    TEST_NAME TestGigaSketchLayer
+    LINK_LIBRARIES kritaimage kritatestsdk
+    )

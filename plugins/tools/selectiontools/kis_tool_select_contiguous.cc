@@ -114,11 +114,15 @@ void KisToolSelectContiguous::beginPrimaryAction(KoPointerEvent *event)
 
     KisPaintDeviceSP sourceDevice;
 
+    // Giga Sketch: with sketch layers, "All layers" = merged copy without them
+    const bool gigaAllButSketch = sampleLayersMode() == SampleAllLayers &&
+        KisMergeLabeledLayersCommand::gigaAllLayersNeedsMerge(image());
+
     if (sampleLayersMode() == SampleCurrentLayer) {
         sourceDevice = m_referencePaintDevice = dev;
-    } else if (sampleLayersMode() == SampleAllLayers) {
+    } else if (sampleLayersMode() == SampleAllLayers && !gigaAllButSketch) {
         sourceDevice = m_referencePaintDevice = currentImage()->projection();
-    } else if (sampleLayersMode() == SampleColorLabeledLayers) {
+    } else if (sampleLayersMode() == SampleColorLabeledLayers || gigaAllButSketch) {
         if (!m_referenceNodeList) {
             m_referencePaintDevice = KisMergeLabeledLayersCommand::createRefPaintDevice(image(), "Contiguous Selection Tool Reference Result Paint Device");
             m_referenceNodeList.reset(new KisMergeLabeledLayersCommand::ReferenceNodeInfoList);
@@ -133,7 +137,7 @@ void KisToolSelectContiguous::beginPrimaryAction(KoPointerEvent *event)
                 newReferenceNodeList,
                 m_referencePaintDevice,
                 newReferencePaintDevice,
-                colorLabelsSelected(),
+                gigaAllButSketch ? KisMergeLabeledLayersCommand::gigaAllLayersLabels() : colorLabelsSelected(),
                 KisMergeLabeledLayersCommand::GroupSelectionPolicy_SelectIfColorLabeled,
                 m_previousTime != currentTime
             ),
@@ -145,7 +149,7 @@ void KisToolSelectContiguous::beginPrimaryAction(KoPointerEvent *event)
         m_previousTime = currentTime;
     }
 
-    if (sampleLayersMode() != SampleColorLabeledLayers) {
+    if (sampleLayersMode() != SampleColorLabeledLayers && !gigaAllButSketch) {
         // Reset this so that the device from color labeled layers gets
         // regenerated when that mode is selected again
         m_referenceNodeList.reset();

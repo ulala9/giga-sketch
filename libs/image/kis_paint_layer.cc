@@ -31,6 +31,7 @@
 
 #include "kis_signal_auto_connection.h"
 #include "kis_layer_properties_icons.h"
+#include "GigaSketchLayer.h"
 
 #include "KisFrameChangeUpdateRecipe.h"
 #include "kis_onion_skin_cache.h"
@@ -196,6 +197,9 @@ KisBaseNode::PropertyList KisPaintLayer::sectionModelProperties() const
 
     l << KisLayerPropertiesIcons::getProperty(KisLayerPropertiesIcons::alphaLocked, alphaLocked());
 
+    // Giga Sketch: sketch layer toggle (shown in the row while it is on)
+    l << GigaSketchLayer::property(GigaSketchLayer::isSketch(this));
+
     if (isAnimated()) {
         l << KisLayerPropertiesIcons::getProperty(KisLayerPropertiesIcons::onionSkins, onionSkinEnabled());
     }
@@ -217,6 +221,11 @@ void KisPaintLayer::setSectionModelProperties(const KisBaseNode::PropertyList &p
         }
         else if (property.name == i18n("Onion Skins")) {
             setOnionSkinEnabled(property.state.toBool());
+        }
+        else if (property.id == GigaSketchLayer::propertyId().id()) {
+            if (property.state.toBool() != GigaSketchLayer::isSketch(this)) {
+                setNodeProperty(GigaSketchLayer::propertyId().id(), property.state.toBool());
+            }
         }
     }
 

@@ -19,6 +19,12 @@
 #include "kis_assert.h"
 #include "KisDeleteLaterWrapper.h"
 #include <kis_image_animation_interface.h>
+#include "GigaSketchLayer.h"
+
+namespace {
+// Not a real color label index (those are 0..8)
+const int GIGA_ALL_LAYERS_LABEL = -1000;
+}
 
 KisMergeLabeledLayersCommand::KisMergeLabeledLayersCommand(KisImageSP image,
                                                            KisPaintDeviceSP newRefPaintDevice,
@@ -95,6 +101,16 @@ KisPaintDeviceSP KisMergeLabeledLayersCommand::createRefPaintDevice(KisImageSP o
     return KisPaintDeviceSP(new KisPaintDevice(originalImage->colorSpace(), name));
 }
 
+QList<int> KisMergeLabeledLayersCommand::gigaAllLayersLabels()
+{
+    return {GIGA_ALL_LAYERS_LABEL};
+}
+
+bool KisMergeLabeledLayersCommand::gigaAllLayersNeedsMerge(KisImageSP image)
+{
+    return image && GigaSketchLayer::hasVisibleSketchLayers(image->root());
+}
+
 QPair<KisNodeSP, QPair<bool, bool>> KisMergeLabeledLayersCommand::collectNode(KisNodeSP node) const
 {
     if (!node->parent()) {
@@ -115,7 +131,14 @@ QPair<KisNodeSP, QPair<bool, bool>> KisMergeLabeledLayersCommand::collectNode(Ki
         return {nullptr, {true, false}};
     }
 
-    if (!m_selectedLabels.contains(node->colorLabelIndex())) {
+    // Giga Sketch: fill references never see sketch layers
+    if (GigaSketchLayer::isSketch(node)) {
+        return {nullptr, {true, false}};
+    }
+
+    const bool gigaAllLayers = m_selectedLabels.contains(GIGA_ALL_LAYERS_LABEL);
+
+    if (!gigaAllLayers && !m_selectedLabels.contains(node->colorLabelIndex())) {
         // Do not use this node if it is not labeled appropriately. The children
         // should still be visited if it is a group. The next sibling should
         // also be visited
@@ -156,6 +179,15 @@ QPair<KisNodeSP, QPair<bool, bool>> KisMergeLabeledLayersCommand::collectNode(Ki
     }
     
     if (node->inherits("KisGroupLayer")) {
+        if (GigaSketchLayer::containsSketch(node)) {
+            // Giga Sketch: the group's projection would include its sketch
+            // layers, so use its children one by one instead
+            return {nullptr, {true, true}};
+        }
+        if (gigaAllLayers) {
+            // Whole group (keeps its blending), like the image projection
+            return {node, {true, false}};
+        }
         if (m_groupSelectionPolicy == GroupSelectionPolicy_NeverSelect ||
             (m_groupSelectionPolicy == GroupSelectionPolicy_SelectIfColorLabeled && node->colorLabelIndex() == 0)) {
             // If this group node should not be used (that is, the projection of
@@ -217,6 +249,13 @@ void KisMergeLabeledLayersCommand::mergeLabeledLayers()
 
     collectNodes(m_currentRoot, currentNodesList, currentNodeInfoList);
 
+    const bool gigaAllLayers = m_selectedLabels.contains(GIGA_ALL_LAYERS_LABEL);
+    if (gigaAllLayers && hasToCheckForChangesInNodes()) {
+        // Marker, so a cached result of the color-labeled mode is never
+        // reused for "All layers" (or the other way around)
+        currentNodeInfoList.prepend({QUuid(), -1, -1});
+    }
+
     if (hasToCheckForChangesInNodes()) {
         *m_newRefNodeInfoList = currentNodeInfoList;
     }
@@ -233,13 +272,17 @@ void KisMergeLabeledLayersCommand::mergeLabeledLayers()
                 continue;
             }
 
-            if (copy->inherits("KisLayer")) {
-                KisLayer* layerCopy = dynamic_cast<KisLayer*>(copy.data());
-                KIS_ASSERT(layerCopy);
-                layerCopy->setChannelFlags(QBitArray());
-            }
+            // Giga Sketch: "All layers" keeps each layer's blending, so the
+            // result matches the image minus its sketch layers
+            if (!gigaAllLayers) {
+                if (copy->inherits("KisLayer")) {
+                    KisLayer* layerCopy = dynamic_cast<KisLayer*>(copy.data());
+                    KIS_ASSERT(layerCopy);
+                    layerCopy->setChannelFlags(QBitArray());
+                }
 
-            copy->setCompositeOpId(COMPOSITE_OVER);
+                copy->setCompositeOpId(COMPOSITE_OVER);
+            }
 
             bool success = m_refImage->addNode(copy, m_refImage->root(), 0);
 

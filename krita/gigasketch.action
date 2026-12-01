@@ -83,6 +83,18 @@
   </Actions>
   <Actions category="Layer">
     <text>Layer</text>
+    <Action name="giga_toggle_sketch_layer">
+      <icon></icon>
+      <text>Sketch Layer</text>
+      <whatsThis>Mark the selected layers as sketch layers: they show tinted and fainter, fill tools and the Magic Wand ignore them, and exports (PNG, JPG, PSD...) leave them out. Click again to turn it off.</whatsThis>
+      <toolTip>Sketch layer: tinted, ignored by fills, left out of exports</toolTip>
+      <iconText>Sketch Layer</iconText>
+      <activationFlags>1000</activationFlags>
+      <activationConditions>0</activationConditions>
+      <shortcut></shortcut>
+      <isCheckable>true</isCheckable>
+      <statusTip></statusTip>
+    </Action>
     <Action name="giga_refresh_blender_layers">
       <icon>view-refresh</icon>
       <text>Refresh Blender Layers</text>

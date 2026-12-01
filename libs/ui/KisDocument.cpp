@@ -127,6 +127,7 @@
 #include <KisDecorationsWrapperLayer.h>
 #include "kis_simple_stroke_strategy.h"
 #include <KisCursorOverrideLock.h>
+#include <GigaSketchLayer.h>
 
 // Define the protocol used here for embedded documents' URL
 // This used to "store" but QUrl didn't like it,
@@ -1422,6 +1423,16 @@ KritaUtils::BackgroudSavingStartResult KisDocument::initiateSavingInBackground(c
 
     if (clonedDocument->image()->hasOverlaySelectionMask()) {
         clonedDocument->image()->setOverlaySelectionMask(0);
+        waitForImage(clonedDocument->image());
+    }
+
+    // Giga Sketch: sketch layers stay out of exports (PNG, JPG, PSD...): they
+    // are hidden in the copy that gets written. .kra/.krz keep them as they are.
+    if (!job.mimeType.startsWith("application/x-krita") &&
+        GigaSketchLayer::settings().leaveOutOfExports &&
+        GigaSketchLayer::hideSketchLayers(clonedDocument->image()->root())) {
+
+        clonedDocument->image()->refreshGraphAsync();
         waitForImage(clonedDocument->image());
     }
 

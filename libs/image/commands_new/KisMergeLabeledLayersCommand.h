@@ -113,6 +113,16 @@ public:
 
     static KisPaintDeviceSP createRefPaintDevice(KisImageSP originalImage, QString name = "Merge Labeled Layers Reference Paint Device");
 
+    /**
+     * Giga Sketch: pass gigaAllLayersLabels() as the selected labels to merge
+     * every visible layer except sketch layers (the fill tools' "All layers"
+     * reference when the image has sketch layers). Blend modes are kept.
+     * Sketch layers are always skipped, in the color-labeled mode too.
+     */
+    static QList<int> gigaAllLayersLabels();
+    /// True when the "All layers" reference must skip sketch layers
+    static bool gigaAllLayersNeedsMerge(KisImageSP image);
+
 private:
     void mergeLabeledLayers();
     bool hasToCheckForChangesInNodes() const;

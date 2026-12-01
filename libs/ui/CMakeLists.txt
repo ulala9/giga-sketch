@@ -90,6 +90,7 @@ set(kritaui_LIB_SRCS
     GigaFloatingPanelManager.cpp
     GigaSelfTest.cpp
     GigaSaveDated.cpp
+    GigaSketchLayerActions.cpp
     GigaLastStrokeTransform.cpp
     GigaBlenderBridge.cpp
     GigaBackgroundMemoryTrimmer.cpp

@@ -7,6 +7,7 @@
  */
 
 #include "kis_layer.h"
+#include "GigaSketchLayer.h"
 
 
 #include <klocalizedstring.h>
@@ -422,6 +423,8 @@ KisLayerSP KisLayer::createMergedLayerTemplate(KisLayerSP prevLayer)
 void KisLayer::fillMergedLayerTemplate(KisLayerSP dstLayer, KisLayerSP prevLayer, bool skipPaintingThisLayer)
 {
     const bool keepBlendingOptions = canMergeAndKeepBlendOptions(prevLayer);
+    // Giga Sketch: merging uses the sketch layers' real colors
+    GigaSketchLayer::RealColorsScope gigaRealColors;
 
     QRect layerProjectionExtent = this->projection()->extent();
     QRect prevLayerProjectionExtent = prevLayer->projection()->extent();
