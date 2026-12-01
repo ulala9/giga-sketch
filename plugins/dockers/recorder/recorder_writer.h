@@ -12,6 +12,9 @@
 #include <QObject>
 #include <QPointer>
 #include <QMutex>
+#include <QRect>
+
+#include <kis_types.h>
 
 struct RecorderExportSettings;
 class RecorderConfig;
@@ -75,13 +78,15 @@ public:
     static constexpr int STATUS_ERROR = 1;
     static constexpr int STATUS_BLOCKED = 2;
 
-    RecorderWriter(
-        unsigned int i,
-        QPointer<KisCanvas2> c,
-        const RecorderWriterSettings& s,
-        const QDir& d,
-        RecorderWriterManager *m);
+    // Giga Sketch: the writer keeps its own copy of the settings and never
+    // touches the canvas or the image. The GUI thread hands it a ready-made
+    // copy of the projection (setPendingFrame), so a writer thread can be
+    // left to finish on its own after the manager is gone.
+    RecorderWriter(unsigned int i, const RecorderWriterSettings& s);
     ~RecorderWriter();
+
+    // Called from the GUI thread right before startCapturing(id) is emitted.
+    void setPendingFrame(KisPaintDeviceSP device, const QRect &bounds, int partIndex);
 
     RecorderWriter() = delete;
     RecorderWriter(const RecorderWriter&) = delete;

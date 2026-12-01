@@ -114,6 +114,8 @@
 #include <QBuffer>
 #include <QDockWidget>
 #include <QElapsedTimer>
+#include <QDirIterator>
+#include <QRegularExpression>
 #include <QKeyEvent>
 #include <QMenuBar>
 #include <QMouseEvent>
@@ -4899,6 +4901,161 @@ void testSketchLayer(KisMainWindow *w)
            undone.name(QColor::HexArgb));
 }
 
+/// Krita's Recorder panel (fix/recorder-crashes): frames are captured, stopping
+/// never freezes the GUI (the old code waited up to 5 s, then killed threads),
+/// and closing a document while recording does not crash.
+int countRecorderFrames()
+{
+    int n = 0;
+    QDirIterator it(QDir::homePath(), QStringList() << QStringLiteral("*.jpg") << QStringLiteral("*.png"),
+                    QDir::Files, QDirIterator::Subdirectories);
+    static const QRegularExpression frameName(QStringLiteral("^\\d{7}\\.(jpg|png)$"));
+    while (it.hasNext()) {
+        it.next();
+        if (frameName.match(it.fileName()).hasMatch()) ++n;
+    }
+    return n;
+}
+
+void testRecorder(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    if (!doc || !view) { report(false, "setup", QStringLiteral("no document/view")); return; }
+    KisImageSP image = doc->image();
+    // The Recorder panel puts its action straight into the window's collection.
+    QAction *record = w->actionCollection()->action(QStringLiteral("recorder_record_toggle"));
+    if (!record) record = w->findChild<QAction *>(QStringLiteral("recorder_record_toggle"));
+    report(record != nullptr, "recorder-action", QString());
+    if (!record) return;
+    // The recorder only captures while the main window is the active window.
+    w->raise();
+    w->activateWindow();
+    QApplication::setActiveWindow(w);
+    pump(10);
+    info(QStringLiteral("active window is main window: %1").arg(qobject_cast<KisMainWindow *>(QApplication::activeWindow()) != nullptr));
+
+    KisNodeSP layer = new KisPaintLayer(image, QStringLiteral("Paint"), OPACITY_OPAQUE_U8);
+    image->addNode(layer, image->root());
+    int stamp = 0;
+    auto paintSome = [&]() {
+        const QRect r((stamp * 97) % 1800, (stamp * 53) % 1300, 150, 150);
+        layer->paintDevice()->fill(r, KoColor(QColor::fromHsv((stamp * 37) % 360, 200, 220), layer->paintDevice()->colorSpace()));
+        layer->setDirty(r);
+        ++stamp;
+    };
+    auto paintFor = [&](int ms) {
+        QElapsedTimer t; t.start();
+        while (t.elapsed() < ms) { paintSome(); pump(2); QThread::msleep(40); }
+        image->waitForDone();
+    };
+
+    if (!record->isChecked()) record->trigger();
+    pump(5);
+    report(record->isChecked(), "recorder-started", QString());
+    paintFor(4000);
+    pump(10);
+    QThread::msleep(500);
+    const int frames = countRecorderFrames();
+    report(frames >= 2, "recorder-captures", QStringLiteral("%1 frames").arg(frames));
+
+    // Stop/start while painting, many times: each stop must return quickly.
+    qint64 slowest = 0;
+    for (int i = 0; i < 12; ++i) {
+        paintFor(300);
+        QElapsedTimer t; t.start();
+        record->trigger(); // off
+        pump(2);
+        slowest = qMax(slowest, t.elapsed());
+        record->trigger(); // on
+        pump(2);
+    }
+    report(slowest < 1000, "recorder-stop-fast", QStringLiteral("slowest stop %1 ms").arg(slowest));
+    report(record->isChecked(), "recorder-still-on", QString());
+
+    // A big image: frames take a while, stop while one is being written.
+    // Turn the first document's recording off, so stopping the big one really
+    // stops the writer threads (they keep running while any document records).
+    if (record->isChecked()) record->trigger();
+    pump(5);
+    KisDocument *big = KisPart::instance()->createDocument();
+    KisPart::instance()->addDocument(big, false);
+    const KoColorSpace *cs16 = KoColorSpaceRegistry::instance()->rgb16();
+    big->newImage(QStringLiteral("big"), 7000, 7000, cs16, KoColor(Qt::white, cs16), KisConfig::RASTER_LAYER, 1, QString(), 1.0);
+    w->showDocument(big);
+    pump(20);
+    KisView *bigView = w->activeView();
+    KisImageSP bigImage = big->image();
+    KisNodeSP bigLayer = new KisPaintLayer(bigImage, QStringLiteral("Paint"), OPACITY_OPAQUE_U8);
+    bigImage->addNode(bigLayer, bigImage->root());
+    if (!record->isChecked()) record->trigger();
+    qint64 slowestBig = 0;
+    for (int i = 0; i < 6; ++i) {
+        QElapsedTimer pt; pt.start();
+        while (pt.elapsed() < 1300) {
+            const QRect r((i * 900 + pt.elapsed()) % 6500, 3000, 300, 300);
+            bigLayer->paintDevice()->fill(r, KoColor(Qt::blue, bigLayer->paintDevice()->colorSpace()));
+            bigLayer->setDirty(r);
+            pump(2);
+            QThread::msleep(40);
+        }
+        QElapsedTimer t; t.start();
+        record->trigger(); // off, likely with a big frame in flight
+        pump(2);
+        slowestBig = qMax(slowestBig, t.elapsed());
+        record->trigger();
+        pump(2);
+    }
+    info(QStringLiteral("frames after big-image phase: %1").arg(countRecorderFrames()));
+    {
+        // The frame copy now happens in the GUI thread: it must stay cheap
+        // (copy-on-write tiles), even for a 7000x7000 16-bit image.
+        bigImage->waitForDone();
+        QElapsedTimer t; t.start();
+        for (int i = 0; i < 10; ++i) {
+            KisPaintDeviceSP copy = new KisPaintDevice(bigImage->colorSpace());
+            copy->makeCloneFromRough(bigImage->projection(), bigImage->bounds());
+        }
+        const qreal ms = t.nsecsElapsed() / 1e7;
+        report(ms < 30, "recorder-gui-copy-cheap", QStringLiteral("%1 ms per copy of 7000x7000 16-bit").arg(ms, 0, 'f', 2));
+    }
+    report(slowestBig < 1000, "recorder-stop-fast-big", QStringLiteral("slowest stop %1 ms").arg(slowestBig));
+
+    // Close the big document while recording (and while a frame may be in flight).
+    for (int i = 0; i < 5; ++i) {
+        bigLayer->paintDevice()->fill(QRect(i * 100, 100, 300, 300), KoColor(Qt::red, bigLayer->paintDevice()->colorSpace()));
+        bigLayer->setDirty(QRect(i * 100, 100, 300, 300));
+        pump(2);
+        QThread::msleep(300);
+    }
+    big->setModified(false);
+    if (bigView) bigView->closeView();
+    bigLayer.clear();
+    bigImage.clear();
+    pump(30);
+    QThread::msleep(2000);
+    pump(30);
+    report(true, "recorder-close-while-recording", QStringLiteral("still alive"));
+
+    // Recording goes on in the first document.
+    KisView *back = w->activeView();
+    if (back) { w->setActiveView(back); back->viewManager()->setCurrentView(back); }
+    pump(10);
+    if (!record->isChecked()) record->trigger();
+    pump(5);
+    info(QStringLiteral("active view after close: %1").arg(back ? back->document()->caption() : QStringLiteral("none")));
+    const int before = countRecorderFrames();
+    paintFor(3000);
+    QThread::msleep(800);
+    pump(10);
+    const int after = countRecorderFrames();
+    report(!record->isChecked() || after > before, "recorder-keeps-recording",
+           QStringLiteral("%1 -> %2 frames, recording %3").arg(before).arg(after).arg(record->isChecked()));
+    if (record->isChecked()) record->trigger();
+    pump(5);
+    doc->setModified(false);
+}
+
 bool runNamed(const QString &name, KisMainWindow *w)
 {
     const QList<QPair<QString, std::function<void(KisMainWindow *)>>> tests = {
@@ -4920,6 +5077,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("layerbuttons"), testLayerButtons},
         {QStringLiteral("sketchlayer"), testSketchLayer},
         {QStringLiteral("checkview"), testCheckView},
+        {QStringLiteral("recorder"), testRecorder},
         {QStringLiteral("lassofill"), testLassoFill},
         {QStringLiteral("menuletter"), testMenuLetter},
         {QStringLiteral("cursorlook"), testCursorLook},

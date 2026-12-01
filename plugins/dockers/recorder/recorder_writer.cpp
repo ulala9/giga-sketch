@@ -128,28 +128,27 @@ bool ThreadCounter::setUsedImpl(int value)
 class RecorderWriter::Private
 {
 public:
-    Private(QPointer<KisCanvas2> c, const RecorderWriterSettings &s, const QDir &d, RecorderWriterManager *m)
-        : canvas(c)
-        , settings(&s)
-        , outputDir(&d)
-        , manager(m)
+    Private(const RecorderWriterSettings &s)
+        : settings(s)
+        , outputDir(s.outputDirectory)
     {}
-    Private() = delete;
-    Private(const Private&) = default;
-    Private(Private&&) = delete;
-    Private& operator=(const Private&) = default;
-    Private& operator=(Private&&) = delete;
 
-    QPointer<KisCanvas2> canvas;
     QByteArray imageBuffer;
     int imageBufferWidth = 0;
     int imageBufferHeight = 0;
     QImage frame;
-    int frameResolution = -1;
     int partIndex = 0;                                     // Consecutive file number
-    const RecorderWriterSettings* settings;
-    const QDir* outputDir;
-    RecorderWriterManager *manager;
+
+    // Giga Sketch: own copies (they used to point into the manager, which
+    // could be destroyed while a writer thread was still busy).
+    const RecorderWriterSettings settings;
+    const QDir outputDir;
+
+    // Giga Sketch: frame handed over by the GUI thread (setPendingFrame).
+    QMutex pendingMutex;
+    KisPaintDeviceSP pendingDevice;
+    QRect pendingBounds;
+    int pendingIndex = 0;
 
     const KoColorSpace *targetCs =
         KoColorSpaceRegistry::instance()->colorSpace(RGBAColorModelID.id(),
@@ -158,36 +157,32 @@ public:
 
     int captureImage()
     {
-        KisImageSP image = canvas->image();
-
-        // Make sure we can actually capture something right now
+        // Giga Sketch: the copy of the projection was made in the GUI thread
+        // (RecorderWriterManager::onTimer). Locking the image from this
+        // thread raced with the GUI thread's own image locks.
+        KisPaintDeviceSP device;
+        QRect bounds;
         {
-            QMutexLocker lock(manager->captureMutex());
-            if (manager->canStartCapture()) {
-                // we don't want image->barrierLock() because it will wait until
-                // the full stroke is finished
-                image->immediateLockForReadOnly();
-                // Grab the next index while the capture mutex is held
-                partIndex = manager->incrementAndGetIndex();
-            } else {
-                return STATUS_BLOCKED;
-            }
+            QMutexLocker lock(&pendingMutex);
+            device = pendingDevice;
+            bounds = pendingBounds;
+            partIndex = pendingIndex;
+            pendingDevice = nullptr;
+        }
+        if (!device || bounds.isEmpty()) {
+            return STATUS_BLOCKED;
         }
 
-        // Create detached paint device that can be converted to target colorspace
-        KisPaintDeviceSP device = new KisPaintDevice(image->colorSpace());
-        device->makeCloneFromRough(image->projection(), image->bounds());
-        image->unlock();
-
+        const KoColorSpace *cs = device->colorSpace();
         const bool needSrgbConversion = [&]() {
-            if (image->colorSpace()->colorDepthId() != Integer8BitsColorDepthID
-                || image->colorSpace()->colorModelId() != RGBAColorModelID) {
+            if (cs->colorDepthId() != Integer8BitsColorDepthID
+                || cs->colorModelId() != RGBAColorModelID) {
                 return true;
             }
-            const bool hasPrimaries = image->colorSpace()->profile()->hasColorants();
-            const TransferCharacteristics gamma = image->colorSpace()->profile()->getTransferCharacteristics();
+            const bool hasPrimaries = cs->profile()->hasColorants();
+            const TransferCharacteristics gamma = cs->profile()->getTransferCharacteristics();
             if (hasPrimaries) {
-                const ColorPrimaries primaries = image->colorSpace()->profile()->getColorPrimaries();
+                const ColorPrimaries primaries = cs->profile()->getColorPrimaries();
                 if (gamma == TRC_IEC_61966_2_1 && primaries == PRIMARIES_ITU_R_BT_709_5) {
                     return false;
                 }
@@ -198,30 +193,35 @@ public:
         if (targetCs && needSrgbConversion) {
             device->convertTo(targetCs);
         }
-
-        // truncate uneven image width/height making it even for subdivided size too
-        const quint32 bitmask = ~(0xFFFFFFFFu >> (31 - settings->resolution));
-        const quint32 width = image->width() & bitmask;
-        const quint32 height = image->height() & bitmask;
-        const int bufferSize = device->pixelSize() * width * height;
-
-        bool resize = imageBuffer.size() != bufferSize;
-        if (resize)
-            imageBuffer.resize(bufferSize);
-
-        if (resize || frameResolution != settings->resolution) {
-            const int divider = 1 << settings->resolution;
-            const int outWidth = width / divider;
-            const int outHeight = height / divider;
-            uchar *outData = reinterpret_cast<uchar *>(imageBuffer.data());
-
-            frame = QImage(outData, outWidth, outHeight, QImage::Format_ARGB32);
+        if (device->pixelSize() != 4) {
+            return STATUS_ERROR; // the frame below assumes 4 bytes per pixel
         }
 
-        device->readBytes(reinterpret_cast<quint8 *>(imageBuffer.data()), 0, 0, width, height);
+        // truncate uneven image width/height making it even for subdivided size too
+        const quint32 bitmask = ~(0xFFFFFFFFu >> (31 - settings.resolution));
+        const quint32 width = bounds.width() & bitmask;
+        const quint32 height = bounds.height() & bitmask;
+        if (width == 0 || height == 0) {
+            return STATUS_BLOCKED;
+        }
+        const int bufferSize = device->pixelSize() * width * height;
 
+        if (imageBuffer.size() != bufferSize) {
+            imageBuffer.resize(bufferSize);
+        }
+        // The frame wraps imageBuffer at the output size; rebuild it every time
+        // (cheap) so a canvas size change can never leave it pointing at a
+        // buffer of another shape.
+        {
+            const int divider = 1 << settings.resolution;
+            uchar *outData = reinterpret_cast<uchar *>(imageBuffer.data());
+            frame = QImage(outData, width / divider, height / divider, QImage::Format_ARGB32);
+        }
+
+        device->readBytes(reinterpret_cast<quint8 *>(imageBuffer.data()), bounds.x(), bounds.y(), width, height);
         imageBufferWidth = width;
         imageBufferHeight = height;
+
         return STATUS_OK;
     }
 
@@ -291,24 +291,24 @@ public:
 
     int writeFrame()
     {
-        if (!outputDir->exists() && !outputDir->mkpath(settings->outputDirectory))
+        if (!outputDir.exists() && !outputDir.mkpath(settings.outputDirectory))
             return STATUS_ERROR;
 
         const QString fileName = QString("%1").arg(partIndex, 7, 10, QLatin1Char('0'));
-        const QString &filePath = QString("%1%2.%3").arg(settings->outputDirectory, fileName,
-                                                         RecorderFormatInfo::fileExtension(settings->format));
+        const QString &filePath = QString("%1%2.%3").arg(settings.outputDirectory, fileName,
+                                                         RecorderFormatInfo::fileExtension(settings.format));
 
         int factor = -1; // default value
-        switch (settings->format) {
+        switch (settings.format) {
             case RecorderFormat::JPEG:
-                factor = settings->quality; // 0...100
+                factor = settings.quality; // 0...100
                 break;
             case RecorderFormat::PNG:
-                factor = qBound(0, 100 - (settings->compression * 10), 100); // 0..10 -> 100..0
+                factor = qBound(0, 100 - (settings.compression * 10), 100); // 0..10 -> 100..0
                 break;
         }
 
-        if (!frame.save(filePath, RecorderFormatInfo::fileFormat(settings->format).data(), factor)) {
+        if (!frame.save(filePath, RecorderFormatInfo::fileFormat(settings.format).data(), factor)) {
             QFile(filePath).remove(); // remove corrupted frame
             return STATUS_ERROR;
         }
@@ -318,15 +318,18 @@ public:
 
 };
 
-RecorderWriter::RecorderWriter(
-    unsigned int i,
-    QPointer<KisCanvas2> c,
-    const RecorderWriterSettings& s,
-    const QDir& d,
-    RecorderWriterManager *m)
-    : d(new Private(c, s, d, m))
+RecorderWriter::RecorderWriter(unsigned int i, const RecorderWriterSettings& s)
+    : d(new Private(s))
     , id(i)
 {}
+
+void RecorderWriter::setPendingFrame(KisPaintDeviceSP device, const QRect &bounds, int partIndex)
+{
+    QMutexLocker lock(&d->pendingMutex);
+    d->pendingDevice = device;
+    d->pendingBounds = bounds;
+    d->pendingIndex = partIndex;
+}
 
 RecorderWriter::~RecorderWriter()
 {
@@ -345,7 +348,7 @@ void  RecorderWriter::onCaptureImage(int writerId)
     }
 
     // downscale image buffer
-    for (int res = 0; res < d->settings->resolution; ++res)
+    for (int res = 0; res < d->settings.resolution; ++res)
         d->halfSizeImageBuffer();
 
     d->removeFrameTransparency();
@@ -362,14 +365,13 @@ struct WriterPoolEl
     using RecorderWriterPtr = QSharedPointer<RecorderWriter>;
 
     WriterPoolEl(
-        RecorderWriterManager* m,
         unsigned int i,
-        QPointer<KisCanvas2> c,
-        const RecorderWriterSettings& s,
-        const QDir& d
+        const RecorderWriterSettings& s
     )
-        : thread(QThreadPtr::create(m))
-        , writer(RecorderWriterPtr::create(i, c, s, d, m))
+        // Giga Sketch: no QObject parent. The shared pointer owns the thread;
+        // with the manager as parent too, it was deleted twice on shutdown.
+        : thread(QThreadPtr::create())
+        , writer(RecorderWriterPtr::create(i, s))
     {}
 
     bool    inUse{false};
@@ -430,34 +432,85 @@ public:
         return recordIndex;
     }
 
+    // Giga Sketch: keeps busy writer threads alive until they finish.
+    static QList<QPair<QSharedPointer<QThread>, QSharedPointer<RecorderWriter>>> &busyWriters()
+    {
+        static QList<QPair<QSharedPointer<QThread>, QSharedPointer<RecorderWriter>>> busy;
+        return busy;
+    }
+
+    static void releaseBusyWriter(QThread *rawThread)
+    {
+        auto &busy = busyWriters();
+        for (int i = 0; i < busy.size(); ++i) {
+            if (busy[i].first.get() == rawThread) {
+                auto entry = busy.takeAt(i);
+                entry.first->wait();
+                // The writer belonged to the finished thread; nothing runs
+                // there any more, so it can be deleted from here.
+                entry.second.reset();
+                entry.first.reset();
+                return;
+            }
+        }
+    }
+
+    static constexpr int gigaShortWaitMs = 300;
+
+    static void adoptBusyWriter(QSharedPointer<QThread> thread, QSharedPointer<RecorderWriter> writer)
+    {
+        static bool quitHookInstalled = false;
+        if (!quitHookInstalled) {
+            quitHookInstalled = true;
+            // A QThread still running when it is destroyed aborts the program:
+            // let busy writers finish before the app exits.
+            QObject::connect(qApp, &QCoreApplication::aboutToQuit, qApp, []() {
+                auto &busy = busyWriters();
+                for (auto &entry : busy) {
+                    entry.first->wait();
+                }
+                busy.clear();
+            });
+        }
+        busyWriters().append(qMakePair(thread, writer));
+        QThread *rawThread = thread.get();
+        // Queued: runs in the GUI thread after the writer thread has ended.
+        QObject::connect(rawThread, &QThread::finished, qApp,
+                         [rawThread]() { releaseBusyWriter(rawThread); },
+                         Qt::QueuedConnection);
+        if (thread->isFinished()) {
+            // It ended between the check and the connect.
+            QTimer::singleShot(0, qApp, [rawThread]() { releaseBusyWriter(rawThread); });
+        }
+    }
+
     bool clearWriterPool()
     {
         bool result = true;
         bool alreadyWarn = false;
-        bool alreadyErr = false;
         for(auto& el: writerPool)
         {
-            el.thread->quit();
-            el.thread->wait(RecorderConst::waitThreadTimeoutMs);
+            // Giga Sketch: disconnect first so no new frame is queued, and
+            // wait only briefly: a writer still busy with a big frame is
+            // adopted below instead of freezing the GUI for up to 5 s.
             disconnect(q, SIGNAL(startCapturing(int)), el.writer.get(), SLOT(onCaptureImage(int)));
             disconnect(el.writer.get(), SIGNAL(capturingDone(int, int)), q, SLOT(onCapturingDone(int, int)));
+            el.thread->quit();
+            el.thread->wait(gigaShortWaitMs);
             if (el.thread->isRunning())
             {
+                // Giga Sketch: never QThread::terminate() a writer. Killing it
+                // while it allocates memory or writes a file corrupts the
+                // process. The thread already got quit(), so it ends after
+                // its current frame; keep it alive until then. The writer has
+                // its own copies of everything it uses, so this is safe even
+                // after the manager is gone.
                 if (!alreadyWarn) {
-                    warnResources << "One of the Recorder WriterPool threads has been blocked and has to be terminated. "
+                    warnResources << "A Recorder WriterPool thread is still busy; it will finish in the background. "
                                   << "Thread Name: " << el.thread->objectName();
                     alreadyWarn = true;
                 }
-                el.thread->terminate();
-                if (!el.thread->wait(RecorderConst::waitThreadTimeoutMs))
-                {
-                    if (!alreadyErr) {
-                        errResources << "Something odd has been happen. Krita was unable to stop one of the Recorder WriterPool Threads. "
-                                     << "Thread Name: " << el.thread->objectName();
-                        alreadyErr = true;
-                    }
-                    result = false;
-                }
+                adoptBusyWriter(el.thread, el.writer);
             }
         }
 
@@ -478,7 +531,7 @@ public:
             freeWriterId = newWorkerId - 1; // Set the value to the last existing writerEl index ->
                                             // The next call of searchForFreeWriter() will than automatically find newWorkerId
 
-            writerPool.append(WriterPoolEl(q, newWorkerId, canvas, settings, outputDir));
+            writerPool.append(WriterPoolEl(newWorkerId, settings));
 
             auto writerPtr = writerPool[newWorkerId].writer;
             auto threadPtr = writerPool[newWorkerId].thread;
@@ -512,6 +565,10 @@ RecorderWriterManager::RecorderWriterManager(const RecorderExportSettings &es)
 
 RecorderWriterManager::~RecorderWriterManager()
 {
+    // Giga Sketch: stop the writer threads before their pool goes away
+    // (destroying a running QThread aborts the program).
+    d->timer.stop();
+    d->clearWriterPool();
     delete d;
 }
 
@@ -638,7 +695,9 @@ void RecorderWriterManager::onTimer()
 
     // take snapshots only if main window is active
     // else some dialogs like filters may disappear when canvas->image()->lock() is called
-    if (qobject_cast<KisMainWindow*>(QApplication::activeWindow()) == nullptr)
+    // (Giga Sketch: the UI self-test runs unfocused, so it skips this check.)
+    static const bool selfTest = qEnvironmentVariableIsSet("GIGA_SELFTEST");
+    if (!selfTest && qobject_cast<KisMainWindow*>(QApplication::activeWindow()) == nullptr)
         return;
 
     if ((!d->settings.recordIsolateLayerMode) &&
@@ -662,8 +721,29 @@ void RecorderWriterManager::onTimer()
         return;
     }
 
+    // Giga Sketch: copy the projection here, in the GUI thread. The copy shares
+    // tiles (copy-on-write), so it is cheap and does not wait for strokes.
+    // The writer threads used to lock the image themselves, which raced with
+    // the GUI thread's own image locks (freezes and crashes).
+    KisImageSP image = d->canvas->image();
+    if (!image)
+        return;
+    KisPaintDeviceSP device;
+    QRect bounds;
+    int partIndex = 0;
+    {
+        QMutexLocker lock(&d->captureMutex);
+        if (!canStartCapture())
+            return;
+        bounds = image->bounds();
+        device = new KisPaintDevice(image->colorSpace());
+        device->makeCloneFromRough(image->projection(), bounds);
+        partIndex = incrementAndGetIndex();
+    }
+
     d->writerPool[d->freeWriterId].inUse = true;
     d->writerPool[d->freeWriterId].thread->setPriority(QThread::HighPriority);
+    d->writerPool[d->freeWriterId].writer->setPendingFrame(device, bounds, partIndex);
     recorderThreads.incUsedAndNotify();
     Q_EMIT startCapturing(d->freeWriterId);
 }
@@ -683,11 +763,10 @@ void RecorderWriterManager::onCapturingDone(int workerId, int status)
 
 void RecorderWriterManager::onImageModified()
 {
+    // Giga Sketch: this runs in the image's worker threads (direct
+    // connection), so it must not touch the canvas, which the GUI thread may
+    // be deleting. The isolate-layer check is done in onTimer instead.
     if (!d->enabled || !canStartCapture() )
-        return;
-
-    if ((!d->settings.recordIsolateLayerMode) &&
-            (d->canvas->image()->isIsolatingLayer() || d->canvas->image()->isIsolatingGroup()))
         return;
 
     d->imageModified = true;
