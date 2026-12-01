@@ -288,11 +288,15 @@ void KisToolEncloseAndFill::slot_delegateTool_enclosingMaskProduced(KisPixelSele
     KisResourcesSnapshotSP resources =
         new KisResourcesSnapshot(image(), currentNode(), this->canvas()->resourceManager());
 
+    // Giga Sketch: with sketch layers, "All layers" = merged copy without them
+    const bool gigaAllButSketch = m_reference == AllLayers &&
+        KisMergeLabeledLayersCommand::gigaAllLayersNeedsMerge(image());
+
     if (m_reference == CurrentLayer) {
         m_referencePaintDevice = currentNode()->paintDevice();
-    } else if (m_reference == AllLayers) {
+    } else if (m_reference == AllLayers && !gigaAllButSketch) {
         m_referencePaintDevice = currentImage()->projection();
-    } else if (m_reference == ColorLabeledLayers) {
+    } else if (m_reference == ColorLabeledLayers || gigaAllButSketch) {
         if (!m_referenceNodeList) {
             m_referencePaintDevice = KisMergeLabeledLayersCommand::createRefPaintDevice(image(), "Enclose and Fill Tool Reference Result Paint Device");
             m_referenceNodeList.reset(new KisMergeLabeledLayersCommand::ReferenceNodeInfoList);
@@ -309,10 +313,10 @@ void KisToolEncloseAndFill::slot_delegateTool_enclosingMaskProduced(KisPixelSele
                     newReferenceNodeList,
                     m_referencePaintDevice,
                     newReferencePaintDevice,
-                    m_selectedColorLabels,
+                    gigaAllButSketch ? KisMergeLabeledLayersCommand::gigaAllLayersLabels() : m_selectedColorLabels,
                     KisMergeLabeledLayersCommand::GroupSelectionPolicy_SelectIfColorLabeled,
                     m_previousTime != currentTime,
-                    m_useActiveLayer ? currentNode() : nullptr
+                    (m_useActiveLayer && !gigaAllButSketch) ? currentNode() : nullptr
                 )),
                 false,
                 KisStrokeJobData::SEQUENTIAL,
@@ -324,7 +328,7 @@ void KisToolEncloseAndFill::slot_delegateTool_enclosingMaskProduced(KisPixelSele
         m_previousTime = currentTime;
     }
 
-    if (m_reference != ColorLabeledLayers) {
+    if (m_reference != ColorLabeledLayers && !gigaAllButSketch) {
         // Reset this so that the device from color labeled layers gets
         // regenerated when that mode is selected again
         m_referenceNodeList.reset();

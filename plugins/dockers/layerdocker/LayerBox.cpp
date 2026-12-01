@@ -11,6 +11,7 @@
  */
 
 #include "LayerBox.h"
+#include <GigaSketchLayerActions.h>
 
 #include <QApplication>
 #include <QToolButton>
@@ -1364,6 +1365,12 @@ void LayerBox::updateLayerOpMenu(const QModelIndex &index, QMenu &menu) {
         addActionToMenu(locksMenu, "toggle_layer_lock");
         addActionToMenu(locksMenu, "toggle_layer_inherit_alpha");
         addActionToMenu(locksMenu, "toggle_layer_alpha_lock");
+
+        // Giga Sketch: Sketch Layer on/off (checked state refreshed first)
+        if (KisAction *sketch = m_canvas ? m_canvas->viewManager()->actionManager()->actionByName("giga_toggle_sketch_layer") : nullptr) {
+            GigaSketchLayerActions::syncAction(sketch, m_canvas->viewManager());
+            menu.addAction(sketch);
+        }
 
         if (singleNode) {
             QMenu *addLayerMenu = menu.addMenu(i18n("&Add"));

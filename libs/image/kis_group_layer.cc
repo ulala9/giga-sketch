@@ -7,6 +7,7 @@
  */
 
 #include "kis_group_layer.h"
+#include "GigaSketchLayer.h"
 
 #include <KoIcon.h>
 #include <kis_icon.h>
@@ -242,7 +243,8 @@ KisPaintDeviceSP KisGroupLayer::tryObligeChild() const
                  child->compositeOpId() == COMPOSITE_COPY) &&
                 child->opacity() == OPACITY_OPAQUE_U8 &&
                 *projection->colorSpace() == *colorSpace() &&
-                !child->layerStyle()) {
+                !child->layerStyle() &&
+                !GigaSketchLayer::isSketch(child)) { // Giga Sketch: must go through the tinted blend
 
             quint8 defaultOpacity =
                     m_d->paintDevice->defaultPixel().opacityU8();

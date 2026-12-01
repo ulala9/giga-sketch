@@ -12,6 +12,9 @@
 #include "GigaBrushPopup.h"
 #include "GigaBrushSize.h"
 #include "GigaNoteInteraction.h"
+#include "GigaSketchLayerActions.h"
+#include <GigaSketchLayer.h>
+#include <kis_color_button.h>
 #include <GigaBranding.h>
 #include "GigaAccent.h"
 #include <QColorDialog>
@@ -574,6 +577,44 @@ GeneralTab::GeneralTab(QWidget *_parent, const char *_name)
         toolsForm->insertRow(row + 2, QString(), m_chkGigaNotesFade);
     }
 
+    // Giga Sketch: sketch layers (Layer > Sketch Layer), right under the sticky notes rows.
+    {
+        const GigaSketchLayer::Settings sketch = GigaSketchLayer::settings();
+        QWidget *sketchRow = new QWidget(this);
+        QHBoxLayout *sketchLayout = new QHBoxLayout(sketchRow);
+        sketchLayout->setContentsMargins(0, 0, 0, 0);
+        m_gigaSketchTint = new KisColorButton(sketchRow);
+        m_gigaSketchTint->setObjectName(QStringLiteral("GigaSketchTint"));
+        m_gigaSketchTint->setColor(KoColor(sketch.tint, KoColorSpaceRegistry::instance()->rgb8()));
+        m_gigaSketchTint->setToolTip(i18n("Tint of sketch layers: dark lines take this color, white stays white."));
+        m_gigaSketchOpacity = new QSpinBox(sketchRow);
+        m_gigaSketchOpacity->setObjectName(QStringLiteral("GigaSketchOpacity"));
+        m_gigaSketchOpacity->setRange(10, 100);
+        m_gigaSketchOpacity->setSuffix(i18n(" %"));
+        m_gigaSketchOpacity->setValue(sketch.opacityPercent);
+        m_gigaSketchOpacity->setToolTip(i18n("How strongly sketch layers show (on top of the layer's own opacity)."));
+        sketchLayout->addWidget(new QLabel(i18n("Tint"), sketchRow));
+        sketchLayout->addWidget(m_gigaSketchTint);
+        sketchLayout->addSpacing(12);
+        sketchLayout->addWidget(new QLabel(i18n("Opacity"), sketchRow));
+        sketchLayout->addWidget(m_gigaSketchOpacity);
+        sketchLayout->addStretch(1);
+
+        m_chkGigaSketchLeaveOut = new QCheckBox(i18n("Leave sketch layers out of exports"), this);
+        m_chkGigaSketchLeaveOut->setObjectName(QStringLiteral("GigaSketchLeaveOut"));
+        m_chkGigaSketchLeaveOut->setToolTip(i18n("PNG, JPG, Save Dated JPG and other formats are written without sketch layers "
+                                                 "(layered formats like PSD keep them, hidden). Saving a .kra keeps everything."));
+        m_chkGigaSketchLeaveOut->setChecked(sketch.leaveOutOfExports);
+
+        if (QFormLayout *toolsForm = qobject_cast<QFormLayout*>(m_chkGigaNotesFade->parentWidget()->layout())) {
+            int row = -1;
+            QFormLayout::ItemRole role;
+            toolsForm->getWidgetPosition(m_chkGigaNotesFade, &row, &role);
+            toolsForm->insertRow(row + 1, i18n("Sketch layers:"), sketchRow);
+            toolsForm->insertRow(row + 2, QString(), m_chkGigaSketchLeaveOut);
+        }
+    }
+
     cmbTouchPainting->addItem(
         KoPointerEvent::tabletInputReceived() ? i18nc("touch painting", "Auto (Disabled)")
                                               : i18nc("touch painting", "Auto (Enabled)"));
@@ -1046,6 +1087,12 @@ void GeneralTab::setDefault()
     m_chkSwitchSelectionCtrlAlt->setChecked(cfg.switchSelectionCtrlAlt(true));
     if (m_cmbGigaNotesAnyTool) m_cmbGigaNotesAnyTool->setCurrentIndex(0); // Giga Sketch: notes work with every tool
     if (m_chkGigaNotesFade) m_chkGigaNotesFade->setChecked(true);
+    if (m_gigaSketchTint) { // Giga Sketch: sketch layer defaults
+        const GigaSketchLayer::Settings d = GigaSketchLayer::defaultSettings();
+        m_gigaSketchTint->setColor(KoColor(d.tint, KoColorSpaceRegistry::instance()->rgb8()));
+        m_gigaSketchOpacity->setValue(d.opacityPercent);
+        m_chkGigaSketchLeaveOut->setChecked(d.leaveOutOfExports);
+    }
     if (m_cmbGigaRightClick) m_cmbGigaRightClick->setCurrentIndex(0); // Giga Sketch: brush popup
     if (m_chkGigaRoundBrushSize) m_chkGigaRoundBrushSize->setChecked(true); // Giga Sketch: round sizes
     cmbTouchPainting->setCurrentIndex(int(cfg.touchPainting(true)));
@@ -3232,6 +3279,17 @@ bool KisDlgPreferences::editPreferences(std::optional<PageDesc>page)
         }
         if (m_general->m_chkGigaNotesFade) {
             GigaNoteInteraction::setFadeWhilePaintingEnabled(m_general->m_chkGigaNotesFade->isChecked());
+        }
+        if (m_general->m_gigaSketchTint) {
+            GigaSketchLayer::Settings sketch;
+            sketch.tint = m_general->m_gigaSketchTint->color().toQColor();
+            sketch.opacityPercent = m_general->m_gigaSketchOpacity->value();
+            sketch.leaveOutOfExports = m_general->m_chkGigaSketchLeaveOut->isChecked();
+            const GigaSketchLayer::Settings old = GigaSketchLayer::settings();
+            GigaSketchLayer::setSettings(sketch);
+            if (old.tint != sketch.tint || old.opacityPercent != sketch.opacityPercent) {
+                GigaSketchLayerActions::refreshAllDocuments();
+            }
         }
         if (m_general->m_cmbGigaRightClick) {
             GigaBrushPopup::setRightClickMode(GigaBrushPopup::RightClickMode(m_general->m_cmbGigaRightClick->currentData().toInt()));

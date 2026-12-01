@@ -32,6 +32,9 @@
 #include "KisMainWindow.h"
 #include "KisDocument.h"
 #include "KisPart.h"
+#include "GigaSketchLayer.h"
+#include "GigaSketchLayerActions.h"
+#include <commands_new/KisMergeLabeledLayersCommand.h>
 #include "kis_config.h"
 #include "GigaReferenceBoard.h"
 #include "GigaNote.h"
@@ -4595,6 +4598,138 @@ void testQuickBar(KisMainWindow *w)
     bar->setSectionVisible(GigaQuickBar::Brushes, true);
 }
 
+// Sketch layers (feature/sketch-layers): Layer > Sketch Layer flags the active
+// paint layer (undoable), the image shows it tinted + fainter while the
+// layer's own pixels stay black, "All layers" fill references skip it, PNG
+// exports leave it out, and .kra keeps the flag.
+void testSketchLayer(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    if (!doc || !view) { report(false, "setup", QStringLiteral("no document/view")); return; }
+    w->setActiveView(view);
+    view->viewManager()->setCurrentView(view);
+    pump(10);
+
+    KisImageSP image = doc->image();
+    // A layer above the white background
+    KisNodeSP layer = new KisPaintLayer(image, QStringLiteral("Sketch"), OPACITY_OPAQUE_U8);
+    image->addNode(layer, image->root());
+    image->waitForDone();
+    view->viewManager()->nodeManager()->slotNonUiActivatedNode(layer);
+    pump(5);
+    if (view->viewManager()->nodeManager()->activeNode() != layer) {
+        // Headless: no active layer yet (see testLassoFill)
+        view->setCurrentNode(layer);
+        view->canvasBase()->resourceManager()->setResource(KoCanvasResource::CurrentKritaNode, QVariant::fromValue(KisNodeWSP(layer)));
+        pump(5);
+    }
+
+    // Black square in the middle of a white image (white = background color)
+    const QRect square(900, 650, 200, 200);
+    const QPoint inside = square.center();
+    const KoColorSpace *cs = layer->paintDevice()->colorSpace();
+    layer->paintDevice()->fill(square, KoColor(Qt::black, cs));
+    layer->setDirty(square);
+    image->waitForDone();
+    pump(5);
+
+    auto projPixel = [&]() {
+        image->waitForDone();
+        QColor c;
+        image->projection()->pixel(inside.x(), inside.y(), &c);
+        return c;
+    };
+    const QColor before = projPixel();
+    report(before.red() < 10 && before.blue() < 10, "sketch-before-black", before.name(QColor::HexArgb));
+
+    KisAction *action = view->viewManager()->actionManager()->actionByName(QStringLiteral("giga_toggle_sketch_layer"));
+    report(action != nullptr, "sketch-action-exists", QString());
+    if (!action) return;
+    // Headless runs never refresh action states: do what opening the Layer menu does
+    GigaSketchLayerActions::syncAction(action, view->viewManager());
+    {
+        KisNodeSP an = view->viewManager()->nodeManager()->activeNode();
+        info(QStringLiteral("action enabled %1, active node %2, selected %3")
+                 .arg(action->isEnabled()).arg(an ? an->name() : QStringLiteral("none"))
+                 .arg(view->viewManager()->nodeManager()->selectedNodes().size()));
+    }
+    action->trigger();
+    pump(10);
+    image->waitForDone();
+    pump(5);
+    report(GigaSketchLayer::isSketch(layer), "sketch-flag-on", doc->undoStack()->undoText());
+    report(action->isChecked(), "sketch-action-checked", QString());
+
+    bool rowIcon = false;
+    Q_FOREACH (const KisBaseNode::Property &prop, layer->sectionModelProperties()) {
+        if (prop.id == GigaSketchLayer::propertyId().id() && prop.state.toBool()) rowIcon = !prop.onIcon.isNull();
+    }
+    report(rowIcon, "sketch-layers-panel-icon", QString());
+
+    const QColor tinted = projPixel();
+    report(tinted.blue() > tinted.red() + 30 && tinted.red() > 60, "sketch-tinted",
+           QStringLiteral("projection %1").arg(tinted.name(QColor::HexArgb)));
+    QColor own;
+    layer->paintDevice()->pixel(inside.x(), inside.y(), &own);
+    report(own == QColor(Qt::black), "sketch-pixels-unchanged", own.name(QColor::HexArgb));
+    QColor layerProj;
+    layer->projection()->pixel(inside.x(), inside.y(), &layerProj);
+    report(layerProj == QColor(Qt::black), "sketch-layer-projection-untinted", layerProj.name(QColor::HexArgb));
+
+    // Fill reference ("All layers"): merged copy without sketch layers
+    report(KisMergeLabeledLayersCommand::gigaAllLayersNeedsMerge(image), "sketch-fill-needs-merge", QString());
+    {
+        KisPaintDeviceSP ref = KisMergeLabeledLayersCommand::createRefPaintDevice(image);
+        KisMergeLabeledLayersCommand cmd(image, ref, KisMergeLabeledLayersCommand::gigaAllLayersLabels(),
+                                         KisMergeLabeledLayersCommand::GroupSelectionPolicy_SelectIfColorLabeled);
+        cmd.redo();
+        QColor c;
+        ref->pixel(inside.x(), inside.y(), &c);
+        report(c.alpha() == 0 || c.lightness() > 240, "sketch-fill-reference-skips",
+               QStringLiteral("reference %1").arg(c.name(QColor::HexArgb)));
+    }
+
+    // Export: PNG without the sketch layer
+    const QString png = QDir::home().filePath(QStringLiteral("sketch-test.png"));
+    // Same path as File > Export / Save Dated JPG (background save of a copy)
+    doc->setFileBatchMode(true);
+    bool exported = doc->exportDocument(png, "image/png", false, false);
+    doc->setFileBatchMode(false);
+    QElapsedTimer exportTimer;
+    exportTimer.start();
+    while (exported && (doc->isSaving() || !QFileInfo::exists(png)) && exportTimer.elapsed() < 20000) pump(5);
+    pump(10);
+    exported = exported && QFileInfo::exists(png);
+    const QImage out(png);
+    const QColor outC = out.isNull() ? QColor() : out.pixelColor(inside);
+    report(exported && !out.isNull() && outC.lightness() > 240, "sketch-export-leaves-out",
+           QStringLiteral("exported %1, pixel %2").arg(exported).arg(outC.name(QColor::HexArgb)));
+    report(GigaSketchLayer::isSketch(layer) && layer->visible(), "sketch-export-keeps-document", QString());
+    report(projPixel() == tinted, "sketch-export-canvas-unchanged", QString());
+
+    // .kra keeps the flag
+    const QString kra = QDir::home().filePath(QStringLiteral("sketch-test.kra"));
+    const bool saved = doc->exportDocumentSync(kra, "application/x-krita");
+    KisDocument *reopened = KisPart::instance()->createDocument();
+    const bool opened = saved && reopened->openPath(kra, KisDocument::DontAddToRecent);
+    int sketchCount = 0;
+    if (opened) {
+        KisLayerUtils::recursiveApplyNodes(reopened->image()->root(), [&](KisNodeSP node) {
+            if (GigaSketchLayer::isSketch(node)) ++sketchCount;
+        });
+    }
+    report(opened && sketchCount == 1, "sketch-kra-roundtrip", QStringLiteral("saved %1 opened %2 sketch layers %3").arg(saved).arg(opened).arg(sketchCount));
+    delete reopened;
+
+    // Undo turns it off and the black comes back
+    doc->undoStack()->undo();
+    pump(10);
+    const QColor undone = projPixel();
+    report(!GigaSketchLayer::isSketch(layer) && undone.red() < 10 && undone.blue() < 10, "sketch-undo",
+           undone.name(QColor::HexArgb));
+}
+
 bool runNamed(const QString &name, KisMainWindow *w)
 {
     const QList<QPair<QString, std::function<void(KisMainWindow *)>>> tests = {
@@ -4614,6 +4749,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("blender"), testBlenderBridge},
         {QStringLiteral("canvaslook"), testCanvasLook},
         {QStringLiteral("layerbuttons"), testLayerButtons},
+        {QStringLiteral("sketchlayer"), testSketchLayer},
         {QStringLiteral("lassofill"), testLassoFill},
         {QStringLiteral("menuletter"), testMenuLetter},
         {QStringLiteral("cursorlook"), testCursorLook},

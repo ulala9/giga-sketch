@@ -258,11 +258,16 @@ void KisToolFill::beginFilling(const QPoint &seedPoint)
 
     KisPaintDeviceSP referencePaintDevice = nullptr;
     if (m_effectiveFillMode != FillMode_FillSelection) {
+        // Giga Sketch: with sketch layers, "All layers" = merged copy without them
+        const bool gigaAllButSketch = m_reference == Reference_AllLayers &&
+            KisMergeLabeledLayersCommand::gigaAllLayersNeedsMerge(image());
+        const bool useMergedReference = m_reference == Reference_ColorLabeledLayers || gigaAllButSketch;
+
         if (m_reference == Reference_CurrentLayer) {
             referencePaintDevice = currentNode()->paintDevice();
-        } else if (m_reference == Reference_AllLayers) {
+        } else if (m_reference == Reference_AllLayers && !gigaAllButSketch) {
             referencePaintDevice = currentImage()->projection();
-        } else if (m_reference == Reference_ColorLabeledLayers) {
+        } else if (useMergedReference) {
             if (!m_referenceNodeList) {
                 referencePaintDevice = KisMergeLabeledLayersCommand::createRefPaintDevice(image(), "Fill Tool Reference Result Paint Device");
                 m_referenceNodeList.reset(new KisMergeLabeledLayersCommand::ReferenceNodeInfoList);
@@ -281,10 +286,10 @@ void KisToolFill::beginFilling(const QPoint &seedPoint)
                         newReferenceNodeList,
                         referencePaintDevice,
                         newReferencePaintDevice,
-                        m_selectedColorLabels,
+                        gigaAllButSketch ? KisMergeLabeledLayersCommand::gigaAllLayersLabels() : m_selectedColorLabels,
                         KisMergeLabeledLayersCommand::GroupSelectionPolicy_SelectIfColorLabeled,
                         m_previousTime != currentTime,
-                        m_useActiveLayer ? currentNode() : nullptr
+                        (m_useActiveLayer && !gigaAllButSketch) ? currentNode() : nullptr
                     )),
                     false,
                     KisStrokeJobData::SEQUENTIAL,
@@ -297,7 +302,7 @@ void KisToolFill::beginFilling(const QPoint &seedPoint)
         }
 
         QSharedPointer<KoColor> referenceColor(new KoColor);
-        if (m_reference == Reference_ColorLabeledLayers) {
+        if (useMergedReference) {
             // We need to obtain the reference color from the reference paint
             // device, but it is produced in a stroke, so we must get the color
             // after the device is ready. So we get it in the stroke

@@ -4,6 +4,10 @@
 -->
 <RCC>
     <qresource prefix="/giga-icons">
+        <file>light_gigaSketchOn.svg</file>
+        <file>dark_gigaSketchOn.svg</file>
+        <file>light_gigaSketchOff.svg</file>
+        <file>dark_gigaSketchOff.svg</file>
         <file>light_calligraphy.svg</file>
         <file>dark_calligraphy.svg</file>
         <file>light_giga_tool_lasso_fill.svg</file>

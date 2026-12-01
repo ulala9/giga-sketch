@@ -72,6 +72,8 @@
 #include "GigaSaveDated.h"
 #include "GigaLastStrokeTransform.h"
 #include "GigaBlenderBridge.h"
+#include "GigaSketchLayerActions.h"
+#include "kis_node_manager.h"
 #include "GigaNoteActions.h"
 #include "GigaBrushPopup.h"
 #include "GigaNote.h"
@@ -996,6 +998,18 @@ void KisMainWindow::gigaAddEditMenuItems()
         QMenu *convert = qobject_cast<QMenu *>(guiFactory()->container(QStringLiteral("LayerConvert"), this));
         QAction *before = (convert && layerMenu->actions().contains(convert->menuAction())) ? convert->menuAction() : nullptr;
         layerMenu->insertAction(before, refreshBlender);
+    }
+
+    // Layer > Sketch Layer, just above the Convert submenu (both menu layouts).
+    QAction *sketchLayer = actionCollection()->action(QStringLiteral("giga_toggle_sketch_layer"));
+    if (layerMenu && sketchLayer && !layerMenu->actions().contains(sketchLayer)) {
+        QMenu *convert = qobject_cast<QMenu *>(guiFactory()->container(QStringLiteral("LayerConvert"), this));
+        QAction *before = (convert && layerMenu->actions().contains(convert->menuAction())) ? convert->menuAction() : nullptr;
+        layerMenu->insertAction(before, sketchLayer);
+        // The Layers panel icon can change the state too: refresh on open
+        connect(layerMenu, &QMenu::aboutToShow, sketchLayer, [this, sketchLayer]() {
+            GigaSketchLayerActions::syncAction(sketchLayer, viewManager());
+        });
     }
 }
 
@@ -3986,6 +4000,19 @@ void KisMainWindow::createActions()
         connect(refreshBlender, &QAction::triggered, this, []() {
             if (GigaBlenderBridge *bridge = GigaBlenderBridge::instance()) bridge->refreshFromMenu();
         });
+    }
+
+    // Giga Sketch: Layer > Sketch Layer (gigasketch.action, checkable, no default shortcut).
+    if (KisAction *sketchLayer = actionManager->createAction("giga_toggle_sketch_layer")) {
+        connect(sketchLayer, &QAction::triggered, this, [this, sketchLayer]() {
+            GigaSketchLayerActions::toggle(viewManager());
+            GigaSketchLayerActions::syncAction(sketchLayer, viewManager());
+        });
+        if (viewManager() && viewManager()->nodeManager()) {
+            connect(viewManager()->nodeManager(), &KisNodeManager::sigNodeActivated, sketchLayer, [this, sketchLayer]() {
+                GigaSketchLayerActions::syncAction(sketchLayer, viewManager());
+            });
+        }
     }
 
     d->exportFileAdvance  = actionManager->createAction("file_export_advanced");

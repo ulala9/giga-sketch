@@ -5,6 +5,7 @@
  */
 
 #include "kis_layer_utils.h"
+#include "GigaSketchLayer.h"
 
 #include <algorithm>
 
@@ -743,6 +744,8 @@ namespace Private {
             if (!m_info->rasterizedDstLayer) return;
 
             KisPainter gc(m_info->rasterizedDstLayer->paintDevice());
+            // Giga Sketch: merging uses the sketch layers' real colors
+            GigaSketchLayer::RealColorsScope gigaRealColors;
 
             foreach (KisNodeSP node, m_info->allSrcNodes()) {
                 QRect rc = node->exactBounds() | m_info->image->bounds();

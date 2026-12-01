@@ -5,6 +5,7 @@
  */
 
 #include "kis_layer_projection_plane.h"
+#include "GigaSketchLayer.h"
 
 #include <QBitArray>
 #include <KoColorSpace.h>
@@ -68,9 +69,26 @@ void KisLayerProjectionPlane::applyImpl(KisPainter *painter, const QRect &rect, 
         device = tmp;
     }
 
+    quint8 opacity = m_d->layer->projectionLeaf()->opacity();
+
+    // Giga Sketch: sketch layers are tinted and drawn fainter while they are
+    // blended in. A temporary copy is tinted, so the layer itself (and its
+    // projection, used by Merge Down/thumbnails) keeps the real colors.
+    QScopedPointer<KisCachedPaintDevice::Guard> gigaSketchGuard;
+    if (GigaSketchLayer::isSketch(m_d->layer) && GigaSketchLayer::lookEnabledOnThisThread()) {
+        if (!d1) {
+            gigaSketchGuard.reset(new KisCachedPaintDevice::Guard(device, m_d->cachedDevice));
+            KisPaintDeviceSP tmp = gigaSketchGuard->device();
+            tmp->makeCloneFromRough(device, needRect);
+            device = tmp;
+        }
+        GigaSketchLayer::applyTint(device, needRect);
+        opacity = GigaSketchLayer::sketchOpacity(opacity);
+    }
+
     painter->setChannelFlags(channelFlags);
     painter->setCompositeOpId(m_d->layer->compositeOpId());
-    painter->setOpacityU8(m_d->layer->projectionLeaf()->opacity());
+    painter->setOpacityU8(opacity);
     painter->bitBlt(needRect.topLeft(), device, needRect);
 }
 

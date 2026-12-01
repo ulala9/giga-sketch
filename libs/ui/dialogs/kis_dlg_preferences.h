@@ -38,6 +38,7 @@ class KisProofingConfigModel;
 class KisFrameRateLimitModel;
 class QCheckBox;
 class QSpinBox;
+class KisColorButton;
 
 /**
  *  "General"-tab for preferences dialog
@@ -130,6 +131,11 @@ public:
     // Giga Sketch: sticky notes from every tool / fade while painting (GigaNoteInteraction), added in code
     QComboBox *m_cmbGigaNotesAnyTool {nullptr};
     QCheckBox *m_chkGigaNotesFade {nullptr};
+
+    // Giga Sketch: sketch layer look + export (GigaSketchLayer), added in code
+    KisColorButton *m_gigaSketchTint {nullptr};
+    QSpinBox *m_gigaSketchOpacity {nullptr};
+    QCheckBox *m_chkGigaSketchLeaveOut {nullptr};
 
     static void setColorSamplerPreviewStyleItems(QComboBox *cmb);
     static void setColorSamplerPreviewStyleIndexByValue(QComboBox *cmb, KisConfig::ColorSamplerPreviewStyle style);

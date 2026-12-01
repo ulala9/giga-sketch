@@ -6,6 +6,7 @@
  */
 
 #include "kis_kra_savexml_visitor.h"
+#include "GigaSketchLayer.h"
 #include "kis_kra_tags.h"
 #include "kis_kra_utils.h"
 #include "kis_layer_properties_icons.h"
@@ -397,6 +398,11 @@ void KisSaveXmlVisitor::saveLayer(QDomElement & el, const QString & layerType, c
     el.setAttribute(COLLAPSED, layer->collapsed());
     el.setAttribute(COLOR_LABEL, layer->colorLabelIndex());
     el.setAttribute(VISIBLE_IN_TIMELINE, layer->isPinnedToTimeline());
+
+    // Giga Sketch: sketch layer flag (stock Krita ignores the attribute)
+    if (GigaSketchLayer::isSketch(layer)) {
+        el.setAttribute("giga-sketch", "1");
+    }
 
     if(layerType == SHAPE_LAYER) {
         const KisShapeLayer *shapeLayer = static_cast<const KisShapeLayer*>(layer);
