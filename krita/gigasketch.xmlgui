@@ -34,6 +34,13 @@ xsi:schemaLocation="http://www.kde.org/standards/kxmlgui/1.0  http://www.kde.org
       <Action name="file_import_video_animation"/>
       <Action name="render_animation"/>
       <Separator/>
+      <Menu name="giga_timelapse_menu">
+        <text>Timelapse</text>
+        <Action name="giga_timelapse_record"/>
+        <Action name="giga_timelapse_export"/>
+        <Action name="giga_timelapse_export_30s"/>
+      </Menu>
+      <Separator/>
       <Action name="save_incremental_version"/>
       <Action name="save_incremental_backup"/>
       <Separator/>
@@ -481,6 +488,7 @@ xsi:schemaLocation="http://www.kde.org/standards/kxmlgui/1.0  http://www.kde.org
     <Action name="brushslider2"/>
     <Action name="mirror_actions"/>
     <Action name="expanding_spacer_1"/>
+    <Action name="giga_timelapse_button"/>
     <Action name="giga_quick_bar"/>
     <Action name="select_layout"/>
     <Action name="workspaces"/>
