@@ -75,6 +75,9 @@ public:
     void paintToolOutline(const KisOptimizedBrushOutline &path, const QRect &viewportUpdateRect, const int thickness, qreal opacity);
 
     void setDisplayFilter(QSharedPointer<KisDisplayFilter> displayFilter);
+    // Giga Sketch: grayscale view (value check), display only
+    void gigaSetGrayscale(bool value);
+    bool gigaGrayscale() const;
     void notifyImageColorSpaceChanged(const KoColorSpace *cs);
 
     void setWrapAroundViewingMode(bool value);

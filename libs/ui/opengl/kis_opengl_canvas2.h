@@ -64,6 +64,9 @@ public:
     void paintToolOutline(const KisOptimizedBrushOutline &path, int thickness = 1);
     /// Giga Sketch: with an overall opacity (fade while painting) and the two-tone look.
     void paintToolOutline(const KisOptimizedBrushOutline &path, int thickness, qreal opacity);
+    /// Giga Sketch: grayscale view (value check), changes only how the canvas is shown.
+    void gigaSetGrayscale(bool value);
+    bool gigaGrayscale() const;
 
 
 public: // Implement kis_abstract_canvas_widget interface

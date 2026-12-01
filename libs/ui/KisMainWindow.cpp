@@ -73,6 +73,7 @@
 #include "GigaLastStrokeTransform.h"
 #include "GigaBlenderBridge.h"
 #include "GigaSketchLayerActions.h"
+#include "GigaGrayscaleView.h"
 #include "kis_node_manager.h"
 #include "GigaNoteActions.h"
 #include "GigaBrushPopup.h"
@@ -1018,6 +1019,9 @@ void KisMainWindow::gigaAddViewMenuItems()
     QMenu *viewMenu = qobject_cast<QMenu *>(guiFactory()->container(QStringLiteral("view"), this));
     if (!viewMenu) return;
     viewMenu->addSeparator();
+    if (QAction *grayscale = actionCollection()->action(QStringLiteral("giga_grayscale_view"))) {
+        viewMenu->addAction(grayscale);
+    }
     if (QAction *showNotes = actionCollection()->action(QStringLiteral("giga_show_annotations"))) {
         viewMenu->addAction(showNotes);
     }
@@ -4011,6 +4015,19 @@ void KisMainWindow::createActions()
         if (viewManager() && viewManager()->nodeManager()) {
             connect(viewManager()->nodeManager(), &KisNodeManager::sigNodeActivated, sketchLayer, [this, sketchLayer]() {
                 GigaSketchLayerActions::syncAction(sketchLayer, viewManager());
+            });
+        }
+    }
+
+    // Giga Sketch: View > Grayscale View (gigasketch.action; Ctrl+Y in the Photoshop scheme).
+    if (KisAction *grayscale = actionManager->createAction("giga_grayscale_view")) {
+        connect(grayscale, &QAction::triggered, this, [this, grayscale]() {
+            GigaGrayscaleView::toggle(viewManager());
+            GigaGrayscaleView::syncAction(grayscale, viewManager());
+        });
+        if (viewManager()) {
+            connect(viewManager(), &KisViewManager::viewChanged, grayscale, [this, grayscale]() {
+                GigaGrayscaleView::syncAction(grayscale, viewManager());
             });
         }
     }

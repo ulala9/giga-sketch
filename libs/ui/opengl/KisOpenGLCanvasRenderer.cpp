@@ -82,6 +82,10 @@ public:
 
     bool displayShaderCompiledWithDisplayFilterSupport{false};
 
+    // Giga Sketch: grayscale view (value check), per canvas
+    bool gigaGrayscale{false};
+    bool displayShaderCompiledWithGigaGrayscale{false};
+
     GLfloat checkSizeScale;
     bool scrollCheckers;
 
@@ -197,6 +201,20 @@ QColor KisOpenGLCanvasRenderer::borderColor() const
 void KisOpenGLCanvasRenderer::setDisplayFilter(QSharedPointer<KisDisplayFilter> displayFilter)
 {
     setDisplayFilterImpl(displayFilter, false);
+}
+
+void KisOpenGLCanvasRenderer::gigaSetGrayscale(bool value)
+{
+    // The display shader is rebuilt on the next paint (renderCanvasGL),
+    // where the GL context is current.
+    if (d->gigaGrayscale == value) return;
+    d->gigaGrayscale = value;
+    canvas()->updateCanvas();
+}
+
+bool KisOpenGLCanvasRenderer::gigaGrayscale() const
+{
+    return d->gigaGrayscale;
 }
 
 void KisOpenGLCanvasRenderer::setDisplayFilterImpl(QSharedPointer<KisDisplayFilter> displayFilter, bool initializing)
@@ -318,8 +336,9 @@ void KisOpenGLCanvasRenderer::initializeDisplayShader()
     d->displayShader = 0;
 
     try {
-        d->displayShader = d->shaderLoader.loadDisplayShader(d->displayFilter, useHiQualityFiltering);
+        d->displayShader = d->shaderLoader.loadDisplayShader(d->displayFilter, useHiQualityFiltering, d->gigaGrayscale);
         d->displayShaderCompiledWithDisplayFilterSupport = bool(d->displayFilter);
+        d->displayShaderCompiledWithGigaGrayscale = d->gigaGrayscale;
     } catch (const ShaderLoaderException &e) {
         reportFailedShaderCompilation(e.what());
     }
@@ -1276,7 +1295,8 @@ QRectF KisOpenGLCanvasRenderer::surfaceToWidget(const QRectF &rc)
 void KisOpenGLCanvasRenderer::renderCanvasGL(const QRect &updateRect)
 {
     if ((d->displayFilter && d->displayFilter->updateShader()) ||
-        (bool(d->displayFilter) != d->displayShaderCompiledWithDisplayFilterSupport)) {
+        (bool(d->displayFilter) != d->displayShaderCompiledWithDisplayFilterSupport) ||
+        (d->gigaGrayscale != d->displayShaderCompiledWithGigaGrayscale)) {
 
         KIS_SAFE_ASSERT_RECOVER_NOOP(d->canvasInitialized);
 

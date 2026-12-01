@@ -135,7 +135,7 @@ KisShaderProgram *KisOpenGLShaderLoader::loadShader(QString vertPath, QString fr
  * Additionally, it picks the appropriate shader files depending on the availability
  * of OpenGL3.
  */
-KisShaderProgram *KisOpenGLShaderLoader::loadDisplayShader(QSharedPointer<KisDisplayFilter> displayFilter, bool useHiQualityFiltering)
+KisShaderProgram *KisOpenGLShaderLoader::loadDisplayShader(QSharedPointer<KisDisplayFilter> displayFilter, bool useHiQualityFiltering, bool gigaGrayscale)
 {
     QByteArray fragHeader;
 
@@ -152,6 +152,11 @@ KisShaderProgram *KisOpenGLShaderLoader::loadDisplayShader(QSharedPointer<KisDis
     if (haveDisplayFilter) {
         fragHeader.append("#define USE_OCIO\n");
         fragHeader.append(displayFilter->program().toLatin1());
+    }
+
+    // Giga Sketch: grayscale view, applied after the display filter
+    if (gigaGrayscale) {
+        fragHeader.append("#define GIGA_GRAYSCALE\n");
     }
 
     QString vertPath, fragPath;
