@@ -4,7 +4,7 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-12-01 (Phase 8 item 2 check views built, waiting for hand test)
+Last updated: 2026-12-01 (check views merged; next: scoping the infinite canvas, Phase 8 item 6)
 
 ## Resume here
 - **Next up (user, 2026-11-27), in this order:**
@@ -30,11 +30,11 @@ Last updated: 2026-12-01 (Phase 8 item 2 check views built, waiting for hand tes
   below/above Merge distance, colors at joints, opacity < 100%, selection, lag on lift with big brushes. Then merge.
   **Phase 8 (sketching features), in the user's priority order** (set 2026-11-30): item 1 **Sketch layers**
   merged 2026-12-01 (user: "works, merge").
-  Item 2 **Check views** built 2026-12-01 (`feature/check-views`, in giga-test), waiting for the hand test.
-  Next after it: propose approach + files for item 3 (timelapse button).
+  Item 2 **Check views** merged 2026-12-01 (user: "works well").
+  Next (user, 2026-12-01): item 6 **Infinite canvas** first (skipping 3–5 for now); scope it, propose approach + files.
   Also waiting: `fix/notes-stay-solid` (user 2026-12-01: notes' opacity changing while moving around / with
   modifier keys was annoying → note fade off by default; option kept in Preferences; set off in the user's config).
-- Repo state: everything merged and pushed (2026-12-01: sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
+- Repo state: everything merged and pushed (2026-12-01: check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
   refboard-scale, american-spelling; 2026-11-18: brush-size-rounding; 2026-11-17: background-memory-trim, brush-popup, tool-context-menus, layers-delete-right; 2026-11-16: annotations, blender-layer-transform, plus earlier
   transform-last-stroke, stroke-points(-proportional), refboard-image-search, refboard-delete-key; all hand-tested).
   Text tools are "okish"; don't push more text work.
@@ -45,7 +45,7 @@ Last updated: 2026-12-01 (Phase 8 item 2 check views built, waiting for hand tes
   feature branch: `git switch giga-test && git merge --no-ff <branch>` → `ninja install`, so the user always tests
   everything at once. After a feature merges into `giga-main`: merge `giga-main` into `giga-test`. If `giga-test`
   gets messy, recreate it: `git branch -D giga-test`, start from `giga-main`, re-merge the pending branches.
-  Pending in `giga-test` now: `feature/check-views`, `fix/notes-stay-solid`, `feature/brush-resize-speed`, `feature/lasso-stabilizer`, `feature/blob-brush` (Blob *Brush*, waiting for hand test),
+  Pending in `giga-test` now: `fix/notes-stay-solid`, `feature/brush-resize-speed`, `feature/lasso-stabilizer`, `feature/blob-brush` (Blob *Brush*, waiting for hand test),
   the 9 Phase 7 branches (`feature/brush-taper`, `feature/brush-stabilizer-per-preset`, `feature/brush-moving-grain`,
   `feature/brush-editor-undo`, `feature/brush-save-clarity`, `feature/brush-pressure-feedback`, `feature/brush-test-pad`,
   `feature/brush-editor-findability`, `feature/brush-editor-panel`) and `feature/giga-tool-icons`
@@ -266,7 +266,7 @@ Propose approach + files before each one; one branch each.
    Save Dated JPG, save/reopen .kra, Merge Down a sketch layer (real colors, no blue), Preferences tint/opacity.
    Known limits: New Layer from Visible copies the tinted look; a group *containing* a sketch layer bakes the
    tint when merged; Color Sampler samples the tinted look.
-2. [ ] **Check views** (`feature/check-views`, built 2026-12-01, **waiting for the hand test**): View >
+2. [x] **Check views** (`feature/check-views`, merged 2026-12-01, user: "works well"): View >
    Grayscale View (Ctrl+Y in the Photoshop scheme; Soft Proofing lost Ctrl+Y there, user OK'd) grays only the canvas
    display, per view, "Grayscale" tag in the corner. Window > Dockers > Check View: whole image, mirrored by default,
    buttons Flip ↔ / Flip ↕ / Gray, click/drag = move the main view there; updates ~200 ms after you stop painting.
