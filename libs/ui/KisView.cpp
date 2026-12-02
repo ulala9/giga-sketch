@@ -53,6 +53,7 @@
 #include "KisPart.h"
 #include "GigaNotesDecoration.h"
 #include "GigaSelectionBar.h"
+#include "GigaCanvasTags.h"
 #include "GigaNoteInteraction.h"
 #include "KisReferenceImagesDecoration.h"
 #include "KisRemoteFileFetcher.h"
@@ -253,6 +254,8 @@ KisView::KisView(KisDocument *document, KisViewManager *viewManager, QWidget *pa
     }
     // Giga Sketch: Fill / Erase / Transform / ... bar under the selection.
     new GigaSelectionBar(this);
+    // Giga Sketch: "Mirrored" / rotation / "Soft Proof" / "Grayscale" tags in the canvas corner.
+    new GigaCanvasTags(this);
 
     d->showFloatingMessage = cfg.showCanvasMessages();
     slotScreenOrResolutionChanged();
