@@ -4,6 +4,10 @@
  *  SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "GigaSelfTest.h"
+#include "tool/GigaLassoSmoother.h"
+#include <kis_selection.h>
+#include <kis_selection_manager.h>
+#include <QThread>
 #include <kis_paint_layer.h>
 #include "kis_tool_utils.h"
 #include "GigaBrushPopup.h"
@@ -4500,6 +4504,182 @@ void testRightClickMenus(KisMainWindow *w)
     report(hasFill, "selection-menu-fill", menuNames(selMenu).join(QStringLiteral(" | ")));
 }
 
+// Lasso stabilizer (feature/lasso-stabilizer): the Freehand Selection tool and
+// the Lasso Fill tool get a Stabilizer section (shared settings); a zigzag
+// lasso gives a much shorter (smoother) selection outline with smoothing on.
+void testLassoStabilizer(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    KisCanvas2 *canvas = view ? view->canvasBase() : nullptr;
+    if (!doc || !canvas) { report(false, "setup", QStringLiteral("no document/canvas")); return; }
+    KisImageSP image = doc->image();
+    w->setActiveView(view);
+    view->viewManager()->setCurrentView(view);
+    pump(10);
+    KisNodeSP layer = image->root()->lastChild();
+    view->viewManager()->nodeManager()->slotNonUiActivatedNode(layer);
+    pump(5);
+    if (!view->currentNode()) {
+        view->setCurrentNode(layer);
+        canvas->resourceManager()->setResource(KoCanvasResource::CurrentKritaNode, QVariant::fromValue(KisNodeWSP(layer)));
+        pump(5);
+    }
+
+    GigaLassoSmoothingSettings *settings = GigaLassoSmoothingSettings::instance();
+    const GigaLassoSmoothingSettings::Values userValues = settings->values();
+
+    KoToolManager::instance()->switchToolRequested(QStringLiteral("KisToolSelectOutline"));
+    pump(20);
+    KoToolBase *tool = KoToolManager::instance()->toolById(canvas, QStringLiteral("KisToolSelectOutline"));
+    if (!tool) { report(false, "setup", QStringLiteral("no freehand selection tool")); return; }
+    QList<QPointer<QWidget>> widgets = tool->optionWidgets();
+    pump(5);
+    QComboBox *selectCombo = nullptr;
+    for (const QPointer<QWidget> &ow : widgets) {
+        if (ow && !selectCombo) selectCombo = ow->findChild<QComboBox *>(QStringLiteral("GigaLassoStabilizerMode"));
+    }
+    report(selectCombo != nullptr, "lassostab-select-section", QString());
+
+    // A tool reads its config on activation; build its options only after that.
+    KoToolManager::instance()->switchToolRequested(QStringLiteral("GigaToolLassoFill"));
+    pump(20);
+    KoToolBase *fillTool = KoToolManager::instance()->toolById(canvas, QStringLiteral("GigaToolLassoFill"));
+    QComboBox *fillCombo = nullptr;
+    if (fillTool) {
+        for (const QPointer<QWidget> &ow : fillTool->optionWidgets()) {
+            if (ow && !fillCombo) fillCombo = ow->findChild<QComboBox *>(QStringLiteral("GigaLassoStabilizerMode"));
+        }
+    }
+    report(fillCombo != nullptr, "lassostab-fill-section", QString());
+    if (selectCombo && fillCombo) {
+        selectCombo->setCurrentIndex(selectCombo->findData(int(GigaLassoSmoothingSettings::Stabilizer)));
+        pump(2);
+        report(fillCombo->currentData().toInt() == int(GigaLassoSmoothingSettings::Stabilizer)
+                   && settings->values().mode == GigaLassoSmoothingSettings::Stabilizer,
+               "lassostab-shared-settings", QStringLiteral("fill combo %1").arg(fillCombo->currentData().toInt()));
+        // Rows are hidden through a wrapper in the section, so ask "visible
+        // within the section".
+        QWidget *section = selectCombo->parentWidget();
+        while (section && section->objectName() != QLatin1String("GigaLassoStabilizer")) section = section->parentWidget();
+        QWidget *samples = section ? section->findChild<QWidget *>(QStringLiteral("GigaLassoStabilizerSamples")) : nullptr;
+        QWidget *amount = section ? section->findChild<QWidget *>(QStringLiteral("GigaLassoStabilizerAmount")) : nullptr;
+        const bool samplesShown = samples && samples->isVisibleTo(section);
+        const bool amountShown = amount && amount->isVisibleTo(section);
+        report(samplesShown && !amountShown, "lassostab-mode-rows",
+               QStringLiteral("samples %1 amount %2").arg(samplesShown).arg(amountShown));
+    }
+    KoToolManager::instance()->switchToolRequested(QStringLiteral("KisToolSelectOutline"));
+    pump(20);
+
+    QWidget *cw = canvas->canvasWidget();
+    const QPoint c = cw->rect().center();
+    const KisCoordinatesConverter *conv = canvas->coordinatesConverter();
+    // The Deselect action may be disabled in a test window; call it directly.
+    // Without it the next lasso would start inside the old selection and drag it.
+    auto deselectAll = [&]() {
+        view->viewManager()->selectionManager()->deselect();
+        image->waitForDone();
+        pump(5);
+        return !view->viewManager()->selection();
+    };
+
+    // Zigzag circle: radius r, +-8 screen px in/out on every sample.
+    auto lasso = [&](KoToolBase *t, bool restInMiddle) {
+        KisTool *kt = static_cast<KisTool *>(t);
+        auto send = [&](int phase, const QPointF &p) {
+            QMouseEvent e(phase == 0 ? QEvent::MouseButtonPress : phase == 1 ? QEvent::MouseMove : QEvent::MouseButtonRelease,
+                          p, cw->mapToGlobal(p), Qt::LeftButton, phase == 2 ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+            QSpontaneKeyEvent::setSpontaneous(&e);
+            KoPointerEvent ev(&e, conv->widgetToDocument(p));
+            if (phase == 0) kt->beginPrimaryAction(&ev);
+            else if (phase == 1) kt->continuePrimaryAction(&ev);
+            else kt->endPrimaryAction(&ev);
+        };
+        const qreal r = qMin(cw->width(), cw->height()) / 4.0;
+        const int n = 180;
+        QPointF last;
+        send(0, QPointF(c) + QPointF(r, 0));
+        for (int i = 1; i <= n; ++i) {
+            const qreal a = i * 2 * M_PI / n;
+            const qreal rr = r + ((i % 2) ? 8.0 : -8.0);
+            last = QPointF(c) + QPointF(rr * std::cos(a), rr * std::sin(a));
+            send(1, last);
+            QThread::msleep(2);
+            pump(1);
+            if (restInMiddle && i == n / 2) {
+                // Pen rests: the rest timer keeps pulling the line in.
+                for (int k = 0; k < 15; ++k) { QThread::msleep(10); pump(1); }
+            }
+        }
+        send(2, last);
+        pump(5);
+        image->waitForDone();
+        pump(10);
+    };
+    auto outlineLength = [&]() -> qreal {
+        for (int i = 0; i < 100; ++i) {
+            KisSelectionSP s = view->viewManager()->selection();
+            if (s && s->outlineCacheValid()) return s->outlineCache().length() * conv->effectiveZoom();
+            QThread::msleep(20);
+            pump(2);
+        }
+        return -1;
+    };
+    auto runMode = [&](GigaLassoSmoothingSettings::Mode mode) {
+        if (!deselectAll()) info(QStringLiteral("deselect left a selection"));
+        GigaLassoSmoothingSettings::Values v = settings->values();
+        v.mode = mode;
+        v.stabilizerSamples = 20;
+        v.stabilizerDelay = 0;
+        v.weightedDistance = 50;
+        v.curveAmount = 0.6;
+        v.finishAtPen = true;
+        settings->setValues(v);
+        lasso(tool, mode == GigaLassoSmoothingSettings::Stabilizer);
+        return outlineLength();
+    };
+
+    const qreal r = qMin(cw->width(), cw->height()) / 4.0;
+    const qreal circle = 2 * M_PI * r;
+    const qreal none = runMode(GigaLassoSmoothingSettings::None);
+    report(none > circle * 1.5, "lassostab-none-zigzag",
+           QStringLiteral("outline %1 screen px, circle %2").arg(none).arg(circle));
+    const QList<QPair<GigaLassoSmoothingSettings::Mode, const char *>> modes = {
+        {GigaLassoSmoothingSettings::Stabilizer, "lassostab-stabilizer"},
+        {GigaLassoSmoothingSettings::Weighted, "lassostab-weighted"},
+        {GigaLassoSmoothingSettings::SmoothCurve, "lassostab-curve"},
+    };
+    for (const auto &m : modes) {
+        const qreal len = runMode(m.first);
+        report(len > circle * 0.6 && len < none * 0.75, m.second,
+               QStringLiteral("outline %1 screen px (none %2, circle %3)").arg(len).arg(none).arg(circle));
+    }
+    const qreal basic = runMode(GigaLassoSmoothingSettings::Basic);
+    report(basic > 0, "lassostab-basic", QStringLiteral("outline %1 screen px").arg(basic));
+    deselectAll();
+
+    // Lasso Fill with Smooth Curve still fills.
+    if (fillTool) {
+        const KoColorSpace *cs = layer->paintDevice()->colorSpace();
+        canvas->resourceManager()->setForegroundColor(KoColor(Qt::red, cs));
+        GigaLassoSmoothingSettings::Values v = settings->values();
+        v.mode = GigaLassoSmoothingSettings::SmoothCurve;
+        settings->setValues(v);
+        KoToolManager::instance()->switchToolRequested(QStringLiteral("GigaToolLassoFill"));
+        pump(20);
+        lasso(fillTool, false);
+        const QPoint px = conv->widgetToImage(QPointF(c)).toPoint();
+        QColor q;
+        layer->paintDevice()->pixel(px.x(), px.y(), &q);
+        report(q.red() > 200 && q.green() < 50 && q.alpha() == 255, "lassostab-fill-fills", q.name(QColor::HexArgb));
+    }
+
+    settings->setValues(userValues);
+    KoToolManager::instance()->switchToolRequested(QStringLiteral("KisToolSelectOutline"));
+    pump(10);
+}
+
 // Eraser toggle (E): by default the selected brush just erases (Krita's
 // behavior); with "Switch to a separate eraser brush" the eraser has its own.
 void testEraserToggle(KisMainWindow *w)
@@ -5523,6 +5703,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("rightclick"), testRightClickMenus},
         {QStringLiteral("memtrim"), testMemoryTrim},
         {QStringLiteral("harmony"), testHarmonyWheel},
+        {QStringLiteral("lassostab"), testLassoStabilizer},
         {QStringLiteral("eraser"), testEraserToggle},
         {QStringLiteral("quickbar"), testQuickBar},
     };

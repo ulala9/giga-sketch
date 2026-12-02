@@ -21,6 +21,7 @@ kis_add_tests(
     KisSafeDocumentLoaderTest.cpp
     KisSurfaceColorSpaceWrapperTest.cpp
     KisCurveSmootherTest.cpp
+    GigaLassoSmootherTest.cpp
     KisQuickShapeRecognizerTest.cpp
     TestGigaSaveDated.cpp
     TestGigaZoomOption.cpp

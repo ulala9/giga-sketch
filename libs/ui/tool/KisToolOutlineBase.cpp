@@ -9,6 +9,8 @@
  */
 
 #include <QAction>
+#include <QElapsedTimer>
+#include <QTimer>
 
 #include <KoPointerEvent.h>
 #include <KoShapeController.h>
@@ -21,6 +23,31 @@
 
 #include "KisToolOutlineBase.h"
 #include "input/KisInputActionGroup.h"
+#include "GigaLassoSmoother.h"
+
+/**
+ * Giga Sketch lasso stabilizer.
+ *
+ * Everything here runs on the GUI thread: the lasso only collects points
+ * while it is drawn, and the selection (or fill) is made once, after the pen
+ * lifts. So smoothing can't block painting. While a segment is being dragged
+ * a GigaLassoSmoother turns raw pen positions into smoothed points, which go
+ * into m_points just like raw ones would. A 15 ms timer lets the line catch up
+ * while the pen rests (Stabilizer, Smooth Curve). Ctrl+click points are not
+ * smoothed: each drag is its own segment, starting at the clicked point.
+ */
+struct KisToolOutlineBase::GigaSmoothing {
+    static constexpr int REST_INTERVAL_MS = 15;
+
+    bool enabled {false};
+    QScopedPointer<GigaLassoSmoother> smoother; ///< the segment being dragged
+    bool showLagLine {false};
+    QTimer restTimer;
+    QElapsedTimer clock;
+    qint64 lastSampleMs {0};
+    int updatedPoints {0};     ///< m_points already covered by a canvas update
+    QRectF lastPreviewRect;    ///< view rect of the pending line + lag line
+};
 
 KisToolOutlineBase::KisToolOutlineBase(KoCanvasBase * canvas, ToolType type, const QCursor & cursor)
     : KisToolShape(canvas, cursor)
@@ -28,7 +55,11 @@ KisToolOutlineBase::KisToolOutlineBase(KoCanvasBase * canvas, ToolType type, con
     , m_type(type)
     , m_numberOfContinuedModePoints(0)
     , m_hasUserInteractionRunning(false)
-{}
+    , m_giga(new GigaSmoothing)
+{
+    m_giga->restTimer.setInterval(GigaSmoothing::REST_INTERVAL_MS);
+    connect(&m_giga->restTimer, &QTimer::timeout, this, [this]() { gigaRestTick(); });
+}
 
 KisToolOutlineBase::~KisToolOutlineBase()
 {}
@@ -181,12 +212,20 @@ void KisToolOutlineBase::beginPrimaryAction(KoPointerEvent *event)
         beginShape();
     }
 
+    QPointF point;
     if (m_continuedMode) {
-        m_points.append(convertToPixelCoordAndSnap(event));
+        point = convertToPixelCoordAndSnap(event);
         ++m_numberOfContinuedModePoints;
     } else {
         m_numberOfContinuedModePoints = 0;
-        m_points.append(convertToPixelCoord(event));
+        point = convertToPixelCoord(event);
+    }
+
+    if (m_giga->enabled
+            && GigaLassoSmoothingSettings::instance()->values().mode != GigaLassoSmoothingSettings::None) {
+        gigaBeginSegment(point); // appends the point
+    } else {
+        m_points.append(point);
     }
 }
 
@@ -195,6 +234,10 @@ void KisToolOutlineBase::continuePrimaryAction(KoPointerEvent *event)
     CHECK_MODE_SANITY_OR_RETURN(KisTool::PAINT_MODE);
 
     QPointF point = convertToPixelCoord(event);
+    if (m_giga->smoother) {
+        gigaAddSample(point);
+        return;
+    }
     m_points.append(point);
     updateFeedback();
 }
@@ -202,6 +245,8 @@ void KisToolOutlineBase::continuePrimaryAction(KoPointerEvent *event)
 void KisToolOutlineBase::endPrimaryAction(KoPointerEvent *event)
 {
     CHECK_MODE_SANITY_OR_RETURN(KisTool::PAINT_MODE);
+    // Giga Sketch: the dragged segment ends here (reaches the pen if set).
+    gigaEndSegment();
     setMode(KisTool::HOVER_MODE);
     if (!m_continuedMode) {
         // If the event was not originated by the user releasing the button
@@ -225,10 +270,32 @@ void KisToolOutlineBase::paint(QPainter& gc, const KoViewConverter &converter)
         for (qint32 i = 1; i < m_points.size(); ++i) {
             outline.lineTo(pixelToView(m_points[i]));
         }
+        // Giga Sketch: the smoothed part that isn't settled yet.
+        if (m_giga->smoother) {
+            const QPolygonF pending = m_giga->smoother->pendingPath();
+            for (const QPointF &p : pending) {
+                outline.lineTo(pixelToView(p));
+            }
+        }
         if (m_continuedMode && mode() != KisTool::PAINT_MODE) {
             outline.lineTo(pixelToView(m_lastCursorPos));
         }
         paintToolOutline(&gc, outline);
+
+        // Giga Sketch: thin lag line from the smoothed line to the pen.
+        if (m_giga->smoother && m_giga->showLagLine) {
+            const QPointF head = pixelToView(m_giga->smoother->head());
+            const QPointF pen = pixelToView(m_giga->smoother->pen());
+            if (QLineF(head, pen).length() > 1.0) {
+                gc.save();
+                QPen lagPen(QColor(160, 160, 160, 170), 1.0, Qt::DashLine);
+                lagPen.setCosmetic(true);
+                gc.setPen(lagPen);
+                gc.setRenderHint(QPainter::Antialiasing, true);
+                gc.drawLine(head, pen);
+                gc.restore();
+            }
+        }
     }
 
     KisToolShape::paint(gc, converter);
@@ -271,6 +338,9 @@ void KisToolOutlineBase::endStroke()
         return;
     }
     uninstallBlockActionGuard();
+    // Giga Sketch: a stroke ended while dragging (e.g. tool switch) keeps
+    // its smoothed points.
+    gigaEndSegment();
     setMode(KisTool::HOVER_MODE);
     m_hasUserInteractionRunning = false;
 
@@ -285,6 +355,7 @@ void KisToolOutlineBase::cancelStroke()
         return;
     }
     uninstallBlockActionGuard();
+    gigaReset();
     setMode(KisTool::HOVER_MODE);
     m_hasUserInteractionRunning = false;
 
@@ -315,4 +386,129 @@ void KisToolOutlineBase::installBlockActionGuard()
 void KisToolOutlineBase::uninstallBlockActionGuard()
 {
     m_blockModifyingActionsGuard.reset();
+}
+
+// ---------------------------------------------------------------------------
+// Giga Sketch lasso stabilizer
+// ---------------------------------------------------------------------------
+
+void KisToolOutlineBase::setGigaSmoothingEnabled(bool enabled)
+{
+    if (!enabled) {
+        gigaReset();
+    }
+    m_giga->enabled = enabled;
+}
+
+void KisToolOutlineBase::gigaBeginSegment(const QPointF &pos)
+{
+    const GigaLassoSmoothingSettings::Values &values = GigaLassoSmoothingSettings::instance()->values();
+
+    // Screen pixels per image pixel, so the settings feel the same at any zoom.
+    const qreal zoom = QLineF(pixelToView(QPointF(0, 0)), pixelToView(QPointF(1, 0))).length();
+
+    m_giga->smoother.reset(new GigaLassoSmoother(values, zoom));
+    m_giga->showLagLine = values.showLagLine && values.mode != GigaLassoSmoothingSettings::Basic;
+    m_giga->clock.start();
+    m_giga->lastSampleMs = 0;
+    m_giga->updatedPoints = m_points.size();
+    m_giga->lastPreviewRect = QRectF();
+
+    m_giga->smoother->begin(pos, 0, m_points);
+
+    if (m_giga->smoother->needsRestSteps()) {
+        m_giga->restTimer.start();
+    }
+}
+
+void KisToolOutlineBase::gigaAddSample(const QPointF &pos)
+{
+    if (!m_giga->smoother) return;
+    const QPointF oldPen = m_giga->smoother->pen();
+    m_giga->lastSampleMs = m_giga->clock.elapsed();
+    m_giga->smoother->addSample(pos, int(m_giga->lastSampleMs), m_points);
+    gigaUpdatePreview(QRectF(oldPen, pos).normalized());
+}
+
+void KisToolOutlineBase::gigaRestTick()
+{
+    if (!m_giga->smoother) {
+        m_giga->restTimer.stop();
+        return;
+    }
+    const qint64 now = m_giga->clock.elapsed();
+    // Only when the pen really rests; moving pens are handled per event.
+    if (now - m_giga->lastSampleMs < GigaSmoothing::REST_INTERVAL_MS) return;
+    m_giga->smoother->restStep(int(now), m_points);
+    gigaUpdatePreview(QRectF());
+}
+
+void KisToolOutlineBase::gigaEndSegment()
+{
+    if (!m_giga->smoother) return;
+    m_giga->restTimer.stop();
+    m_giga->smoother->end(m_points);
+    // Drop the smoother first so the preview no longer has a pending line,
+    // then repaint the old pending/lag area plus the new points.
+    m_giga->smoother.reset();
+    gigaUpdatePreview(QRectF());
+    m_giga->lastPreviewRect = QRectF();
+}
+
+void KisToolOutlineBase::gigaReset()
+{
+    m_giga->restTimer.stop();
+    if (m_giga->smoother) {
+        m_giga->smoother.reset();
+        if (!m_giga->lastPreviewRect.isEmpty()) {
+            updateCanvasViewRect(m_giga->lastPreviewRect);
+        }
+    }
+    m_giga->lastPreviewRect = QRectF();
+}
+
+void KisToolOutlineBase::gigaUpdatePreview(const QRectF &extraPixelRect)
+{
+    // Repaint: new points since the last update (plus the point before them,
+    // for the joining segment), the pending line, the lag line, and wherever
+    // the pending/lag line was last time (so it gets erased).
+    QPolygonF pixelPoints;
+    const int from = qMax(0, m_giga->updatedPoints - 1);
+    for (int i = from; i < m_points.size(); i++) {
+        pixelPoints << m_points[i];
+    }
+    m_giga->updatedPoints = m_points.size();
+
+    QPolygonF livePoints;
+    if (m_giga->smoother) {
+        livePoints = m_giga->smoother->pendingPath();
+        if (!m_points.isEmpty()) livePoints << m_points.last();
+        livePoints << m_giga->smoother->head() << m_giga->smoother->pen();
+    }
+
+    // pixelToView of a rect under rotation gives its bounding box, which is
+    // what we want. Grow for the line width and antialiasing (this also keeps
+    // a single point from being an empty rect).
+    const qreal grow = FEEDBACK_LINE_WIDTH + 2;
+    auto viewRect = [this, grow](const QRectF &pixelRect) {
+        return pixelToView(pixelRect).adjusted(-grow, -grow, grow, grow);
+    };
+
+    QRectF update = m_giga->lastPreviewRect;
+    auto add = [&update](const QRectF &r) {
+        update = update.isEmpty() ? r : update.united(r);
+    };
+    if (!pixelPoints.isEmpty()) add(viewRect(pixelPoints.boundingRect()));
+    if (!extraPixelRect.isNull() || !extraPixelRect.topLeft().isNull()) add(viewRect(extraPixelRect));
+
+    QRectF liveRect;
+    if (!livePoints.isEmpty()) {
+        liveRect = viewRect(livePoints.boundingRect());
+        add(liveRect);
+    }
+    m_giga->lastPreviewRect = liveRect;
+
+    if (!update.isEmpty()) {
+        updateCanvasViewRect(update);
+    }
 }
