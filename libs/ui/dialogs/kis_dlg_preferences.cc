@@ -16,6 +16,7 @@
 #include <GigaSketchLayer.h>
 #include <kis_color_button.h>
 #include "tool/GigaSelectionEdge.h"
+#include "GigaClipping.h"
 #include <GigaBranding.h>
 #include "GigaAccent.h"
 #include <QColorDialog>
@@ -608,6 +609,16 @@ GeneralTab::GeneralTab(QWidget *_parent, const char *_name)
         QFormLayout::ItemRole role;
         toolsForm->getWidgetPosition(m_chkSwitchSelectionCtrlAlt, &row, &role);
         toolsForm->insertRow(row + 1, i18n("Feather a selection:"), m_cmbGigaSelectionFeather);
+        // Giga Sketch: what Alt+click on a layer in the Layers panel does (GigaClipping).
+        m_cmbGigaAltClickLayer = new QComboBox(this);
+        m_cmbGigaAltClickLayer->setObjectName(QStringLiteral("GigaAltClickLayer"));
+        m_cmbGigaAltClickLayer->addItem(i18n("Show only that layer (background layers stay)"), true);
+        m_cmbGigaAltClickLayer->addItem(i18n("Isolate that layer (Krita)"), false);
+        m_cmbGigaAltClickLayer->setToolTip(i18n("Alt+click on a layer in the Layers panel. \"Show only\" hides the other "
+                                               "layers (Alt+click again brings them back) and leaves layers marked as "
+                                               "Background Layer visible; Krita's isolate mode shows only that layer."));
+        m_cmbGigaAltClickLayer->setCurrentIndex(GigaClipping::altClickSolo() ? 0 : 1);
+        toolsForm->insertRow(row + 2, i18n("Alt+click a layer:"), m_cmbGigaAltClickLayer);
     }
 
     // Giga Sketch: sticky notes (GigaNoteInteraction), right under "Switch Control/Alt selection modifiers".
@@ -1151,6 +1162,7 @@ void GeneralTab::setDefault()
     if (m_chkGigaRoundBrushSize) m_chkGigaRoundBrushSize->setChecked(true); // Giga Sketch: round sizes
     if (m_sldGigaResizeSpeed) m_sldGigaResizeSpeed->setValue(1.0); // Giga Sketch: Krita's resize speed
     if (m_cmbGigaSelectionFeather) m_cmbGigaSelectionFeather->setCurrentIndex(0); // Giga Sketch: handle only
+    if (m_cmbGigaAltClickLayer) m_cmbGigaAltClickLayer->setCurrentIndex(0); // Giga Sketch: Alt+click = show only
     if (m_cmbGigaEraserMode) m_cmbGigaEraserMode->setCurrentIndex(0); // Giga Sketch: erase with the selected brush
     cmbTouchPainting->setCurrentIndex(int(cfg.touchPainting(true)));
     chkTouchPressureSensitivity->setChecked(true);
@@ -3359,6 +3371,9 @@ bool KisDlgPreferences::editPreferences(std::optional<PageDesc>page)
         }
         if (m_general->m_cmbGigaSelectionFeather) {
             GigaSelectionEdge::setEdgeMode(GigaSelectionEdge::EdgeMode(m_general->m_cmbGigaSelectionFeather->currentData().toInt()));
+        }
+        if (m_general->m_cmbGigaAltClickLayer) {
+            GigaClipping::setAltClickSolo(m_general->m_cmbGigaAltClickLayer->currentData().toBool());
         }
         if (m_general->m_cmbGigaEraserMode) {
             cfg.writeEntry("gigaSeparateEraser", m_general->m_cmbGigaEraserMode->currentData().toBool());

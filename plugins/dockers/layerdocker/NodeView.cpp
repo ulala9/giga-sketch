@@ -28,10 +28,14 @@
 #include <QPersistentModelIndex>
 #include <QApplication>
 #include <QPainter>
+#include <QPainterPath>
+#include <kis_node.h>
 #include <QScrollBar>
 #include <QScroller>
 
 #include "kis_node_view_color_scheme.h"
+#include "kis_node_filter_proxy_model.h"
+#include "GigaClipping.h"
 
 #if (QT_VERSION >= QT_VERSION_CHECK(6, 0, 0))
 #define QT6_SHIFT_SELECTION_WORKAROUND
@@ -74,7 +78,42 @@ public:
     bool shiftClickFix;
 #endif
     bool ignoreDataChanged = false;
+
+    // Giga Sketch: Alt+hover/click on the line between two layers = clipping mask.
+    int gigaClipLineY = -1;     ///< viewport y of the highlighted line, -1 = none
+    bool gigaClipCursor = false;
 };
+
+namespace {
+/// Cursor for Alt over the line between two layers: a layer with a bent arrow into the one below.
+QCursor gigaClipCursorShape()
+{
+    static QCursor cursor;
+    static bool made = false;
+    if (!made) {
+        made = true;
+        QPixmap pm(32, 32);
+        pm.fill(Qt::transparent);
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::Antialiasing);
+        for (int pass = 0; pass < 2; ++pass) {
+            p.setPen(QPen(pass == 0 ? Qt::black : Qt::white, pass == 0 ? 4.0 : 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.setBrush(Qt::NoBrush);
+            p.drawRect(QRectF(12.5, 18.5, 14, 9));          // the layer below
+            QPainterPath arrow;
+            arrow.moveTo(6, 6);
+            arrow.lineTo(6, 14);
+            arrow.quadTo(6, 22, 12, 22);
+            p.drawPath(arrow);                               // bent arrow into it
+            p.drawLine(QPointF(9, 19), QPointF(12, 22));
+            p.drawLine(QPointF(9, 25), QPointF(12, 22));
+        }
+        p.end();
+        cursor = QCursor(pm, 6, 6);
+    }
+    return cursor;
+}
+}
 
 
 NodeView::NodeView(QWidget *parent)
@@ -206,8 +245,92 @@ QModelIndex NodeView::indexAt(const QPoint &point) const
     return index;
 }
 
+KisNodeSP NodeView::gigaNodeFromIndex(const QModelIndex &index) const
+{
+    if (!index.isValid()) return KisNodeSP();
+    if (KisNodeFilterProxyModel *proxy = dynamic_cast<KisNodeFilterProxyModel *>(model())) {
+        return proxy->nodeFromIndex(index);
+    }
+    if (KisNodeModel *nodeModel = dynamic_cast<KisNodeModel *>(model())) {
+        return nodeModel->nodeFromIndex(index);
+    }
+    return KisNodeSP();
+}
+
+bool NodeView::gigaClipTargetAt(const QPoint &pos, KisNodeSP *upper, KisNodeSP *lower, int *lineY) const
+{
+    // Only the layer name area, not the eye/checkbox columns.
+    QModelIndex index = QTreeView::indexAt(pos);
+    if (!index.isValid() || index.column() != DEFAULT_COL) return false;
+    const QRect rect = visualRect(index);
+    const int zone = qMax(3, rect.height() / 6);   // px each side of the line
+
+    QModelIndex upperIndex;
+    QModelIndex lowerIndex;
+    int y = -1;
+    if (pos.y() - rect.top() <= zone) {
+        upperIndex = indexAbove(index);
+        lowerIndex = index;
+        y = rect.top();
+    } else if (rect.bottom() - pos.y() <= zone) {
+        upperIndex = index;
+        lowerIndex = indexBelow(index);
+        y = rect.bottom() + 1;
+    } else {
+        return false;
+    }
+    KisNodeSP u = gigaNodeFromIndex(upperIndex.siblingAtColumn(0));
+    KisNodeSP l = gigaNodeFromIndex(lowerIndex.siblingAtColumn(0));
+    if (GigaClipping::actionFor(u, l) == GigaClipping::NotPossible) return false;
+    if (upper) *upper = u;
+    if (lower) *lower = l;
+    if (lineY) *lineY = y;
+    return true;
+}
+
+void NodeView::gigaUpdateClipHover(const QPoint &pos, Qt::KeyboardModifiers modifiers)
+{
+    int y = -1;
+    const bool on = modifiers == Qt::AltModifier && gigaClipTargetAt(pos, nullptr, nullptr, &y);
+    if (!on) y = -1;
+    if (y != d->gigaClipLineY) {
+        d->gigaClipLineY = y;
+        viewport()->update();
+    }
+    if (on != d->gigaClipCursor) {
+        d->gigaClipCursor = on;
+        if (on) {
+            viewport()->setCursor(gigaClipCursorShape());
+            setToolTip(QString());
+        } else {
+            viewport()->unsetCursor();
+        }
+    }
+}
+
 bool NodeView::viewportEvent(QEvent *e)
 {
+    // Giga Sketch: Alt+click on the line between two layers = clipping mask (Photoshop habit).
+    if (model() && e->type() == QEvent::MouseButtonPress) {
+        QMouseEvent *me = static_cast<QMouseEvent *>(e);
+        KisNodeSP upper;
+        KisNodeSP lower;
+        if (me->button() == Qt::LeftButton && me->modifiers() == Qt::AltModifier
+            && gigaClipTargetAt(me->pos(), &upper, &lower, nullptr)) {
+            GigaClipping::toggle(upper, lower);
+            d->gigaClipLineY = -1;
+            viewport()->update();
+            return true;
+        }
+    }
+    if (model() && e->type() == QEvent::MouseMove) {
+        QMouseEvent *me = static_cast<QMouseEvent *>(e);
+        gigaUpdateClipHover(me->pos(), me->buttons() == Qt::NoButton ? me->modifiers() : Qt::NoModifier);
+    }
+    if (e->type() == QEvent::Leave) {
+        gigaUpdateClipHover(QPoint(-1, -1), Qt::NoModifier);
+    }
+
     if (model()) {
         switch(e->type()) {
         case QEvent::MouseButtonPress: {
@@ -453,6 +576,13 @@ void NodeView::paintEvent(QPaintEvent *event)
 {
     event->accept();
     QTreeView::paintEvent(event);
+
+    // Giga Sketch: the line an Alt+click would clip at.
+    if (d->gigaClipLineY >= 0) {
+        QPainter p(viewport());
+        const QColor c = palette().color(QPalette::Highlight);
+        p.fillRect(QRect(0, d->gigaClipLineY - 1, viewport()->width(), 3), c);
+    }
 }
 
 void NodeView::drawBranches(QPainter *painter, const QRect &rect,

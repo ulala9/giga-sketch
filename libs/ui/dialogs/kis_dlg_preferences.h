@@ -143,6 +143,8 @@ public:
 
     // Giga Sketch: feather with the handle only / also by dragging the edge (GigaSelectionEdge), added in code
     QComboBox *m_cmbGigaSelectionFeather {nullptr};
+    // Giga Sketch: Alt+click on a layer = show only it / Krita's isolate (GigaClipping), added in code
+    QComboBox *m_cmbGigaAltClickLayer {nullptr};
 
     // Giga Sketch: what the eraser toggle (E) does: erase with the selected
     // brush, or swap to a separate eraser brush (config gigaSeparateEraser), added in code
