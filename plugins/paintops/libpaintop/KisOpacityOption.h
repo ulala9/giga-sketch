@@ -17,7 +17,8 @@ public:
 
     KisOpacityOption(const KisPropertiesConfiguration *setting, KisNodeSP currentNode);
 
-    using BaseClass::apply;
+    /// Giga Sketch: includes the stroke's taper (KisPaintInformation::gigaTaperOpacity())
+    qreal apply(const KisPaintInformation & info) const;
 
     void apply(KisPainter* painter, const KisPaintInformation& info) const;
 

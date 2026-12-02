@@ -9,6 +9,7 @@
 
 #include <kis_properties_configuration.h>
 #include <kis_painter.h>
+#include <brushengine/kis_paint_information.h>
 #include <kis_node.h>
 #include <kis_indirect_painting_support.h>
 
@@ -42,6 +43,7 @@ void KisFlowOpacityOption2::apply(const KisPaintInformation &info, qreal *opacit
     if (m_opacityOption.isChecked()) {
         *opacity = m_opacityOption.computeSizeLikeValue(info, !m_indirectPaintingActive);
     }
+    *opacity *= info.gigaTaperOpacity(); // Giga Sketch: taper (see GigaTaper.h)
     *flow = m_flowOption.apply(info);
 }
 

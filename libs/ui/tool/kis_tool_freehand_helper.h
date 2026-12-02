@@ -153,6 +153,14 @@ private:
     void curveStart(const KisPaintInformation &firstPaintInfo);
     void curveEnd();
     void curvePaintSegments(const QVector<KisCurveSmoother::Segment> &segments);
+    // Giga Sketch brush taper (see brushengine/GigaTaper.h)
+    void taperBegin();
+    void taperApply(int strokeInfoId, KisPaintInformation &pi1, KisPaintInformation *pi2, qreal length);
+    void taperPaintSegment(const KisCurveSmoother::Segment &segment, qreal end1, qreal end2);
+    void taperFlushEnd(const QVector<KisCurveSmoother::Segment> &finalSegments);
+    bool taperStartTail(int nowMs, int durationMs);
+    bool taperTailStep(int nowMs, bool finishNow);
+    QPolygonF taperHeldPath() const;
     /// Giga Sketch QuickShape: replace the current stroke with @p path.
     void quickShapeReplaceStroke(const QPainterPath &path);
     void endPaintImpl();
