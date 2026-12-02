@@ -1087,7 +1087,11 @@ bool NodeDelegate::editorEvent(QEvent *event, QAbstractItemModel *model, const Q
                 OptionalProperty clickedProperty = d->findVisibilityProperty(props);
                 if (!clickedProperty) return false;
 
-                d->toggleProperty(props, clickedProperty, mouseEvent->modifiers(), index);
+                // Giga Sketch: Alt+click on the eye = show only this layer (Photoshop habit),
+                // the same as Krita's Shift+click.
+                Qt::KeyboardModifiers modifiers = mouseEvent->modifiers();
+                if (modifiers == Qt::AltModifier) modifiers = Qt::ShiftModifier;
+                d->toggleProperty(props, clickedProperty, modifiers, index);
 
                 return true;
             }
@@ -1165,7 +1169,12 @@ bool NodeDelegate::editorEvent(QEvent *event, QAbstractItemModel *model, const Q
                 }
 
                 KisBaseNode::PropertyList props = index.data(KisNodeModel::PropertiesRole).value<KisBaseNode::PropertyList>();
-                d->toggleProperty(props, &(*clickedProperty), mouseEvent->modifiers(), index);
+                Qt::KeyboardModifiers modifiers = mouseEvent->modifiers();
+                // Giga Sketch: Alt+click on an eye = solo, like Shift+click.
+                if (modifiers == Qt::AltModifier && clickedProperty->id == KisLayerPropertiesIcons::visible.id()) {
+                    modifiers = Qt::ShiftModifier;
+                }
+                d->toggleProperty(props, &(*clickedProperty), modifiers, index);
                 return true;
             }
         }

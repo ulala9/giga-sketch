@@ -12,6 +12,7 @@
 #include <optional>
 
 #include "kritalayerdocker_export.h"
+#include "kis_types.h"
 
 class QStyleOptionViewItem;
 class KisNodeModel;
@@ -107,6 +108,11 @@ protected:
     virtual void showContextMenu(const QPoint &globalPos, const QModelIndex &index);
     void startDrag (Qt::DropActions supportedActions) override;
     QPixmap createDragPixmap() const;
+
+    // Giga Sketch: Alt+click on the line between two layers = clipping mask (GigaClipping).
+    KisNodeSP gigaNodeFromIndex(const QModelIndex &index) const;
+    bool gigaClipTargetAt(const QPoint &pos, KisNodeSP *upper, KisNodeSP *lower, int *lineY) const;
+    void gigaUpdateClipHover(const QPoint &pos, Qt::KeyboardModifiers modifiers);
 
     /**
      * Calculates the index of the nearest item to the cursor position
