@@ -1532,7 +1532,14 @@ void KisPaintopBox::slotGuiChangedCurrentPreset() // Called only when UI is chan
         // some of the options add the values incrementally
         // (e.g. KisPaintOpUtils::RequiredBrushFilesListTag), therefore they
         // may add up if we pass the same preset multiple times
-        preset->settings()->resetSettings();
+        // Giga Sketch: keep the brush's Giga Sketch settings that no editor
+        // page writes back (e.g. "GigaStabilizer/...", "GigaBlob/..."); the
+        // pages that own their keys (like "GigaTaper/...") overwrite them anyway.
+        QStringList gigaKeys;
+        Q_FOREACH (const QString &key, preset->settings()->getPropertiesKeys()) {
+            if (key.startsWith(QLatin1String("Giga"))) gigaKeys << key;
+        }
+        preset->settings()->resetSettings(gigaKeys);
 
         m_presetsEditor->writeOptionSetting(const_cast<KisPaintOpSettings*>(preset->settings().data()));
     }
