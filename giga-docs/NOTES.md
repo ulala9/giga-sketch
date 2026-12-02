@@ -1019,6 +1019,9 @@ Judge text work by "no new failures": `ctest -R "[Tt]ext|[Ff]ont|[Ss]vg"`.
 - `plugins/dockers/gigareferenceboard/GigaReferenceBoardView.{h,cpp}`: rubber-band selection on empty space, selection
   set kept in the view; group move/scale each one undo command (helpers in `libs/ui/GigaReferenceBoard.{h,cpp}`).
 - Scale handles: four corners of the selection frame; anchor = opposite corner (Alt = center); GigaNote items only move.
+- F key (`feature/refboard-focus-key`): `focusSelection()` — 1 selected → `focusImage`, several → camera fits the union
+  of boardRects (FIT_MARGIN, m_focused stays null so outlines/handles stay), none → `fitAll`. `isFocusKey` = plain F
+  (keypad flag ignored), claimed in ShortcutOverride; auto-repeat ignored. Context menu shows F as a hint only.
 
 ## Blob Brush (feature/blob-brush, 2026-11-21; replaces the Blob *layer* of `archive/blob-layer`, user decision)
 - A brush setting, not a layer: preset properties `GigaBlob/Enabled|MergeDistance|EdgeSoftness|Amount|ColorBlend`
