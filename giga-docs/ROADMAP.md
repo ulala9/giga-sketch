@@ -117,7 +117,9 @@ Last updated: 2026-12-02 (Photoshop UX batch built, 4 branches pending the user'
   GigaSelfTest.cpp / libs/ui/CMakeLists.txt / kis_dlg_preferences.{h,cc}, all additive):
   - `feature/layers-alt-clicks`: Layers panel Alt+hover/click on the line between two layers = clipping mask
     (groups base+clipped layers when other layers lie below, so it clips to just that layer), again = release;
-    Alt+click eye = solo (Krita's Shift+click). Self-test `clipping`. Check: hover line + cursor with Alt, clip over a
+    Alt+click eye or layer row = solo (Krita's Shift+click; Alt+click on a row was Krita's Isolate Layer, now a
+    preference: General > Tools "Alt+click a layer"). Also fixes two stock solo bugs (eye click hid the clicked layer
+    too; a second click never restored). Self-test `clipping`. Check: hover line + cursor with Alt, clip over a
     background, clip a second layer onto the same base (joins the group), release, undo/redo, groups, locked layers.
   - `feature/brush-hud`: Alt+right-drag on the canvas: sideways = size (like Shift+drag), up/down = hardness (red
     disc preview, up = harder); Alt+Shift+right-drag = color square + hue strip at the pointer, release keeps,
@@ -136,7 +138,8 @@ Last updated: 2026-12-02 (Photoshop UX batch built, 4 branches pending the user'
   - `feature/background-layer` (user follow-up): Layer > Background Layer (+ Layers panel right-click), row icon;
     "show only this layer" (Alt/Shift+click eye) leaves flagged layers (and group contents) as they are. New
     documents mark their bottom "Background" layer (not with "canvas color"). Saved in .kra. Self-test
-    `backgroundlayer` (solo itself checked by hand: the Layers list is empty headless). Check: solo another layer
+    `backgroundlayer` (real Layers panel clicks; **merge layers-alt-clicks first**, this branch contains it). 2026-12-02
+    user report: Alt+click on a row still hid Background (it was Krita's isolate mode) → fixed. Check: solo another layer
     → Background stays; solo again → everything back; hidden background stays hidden; flagged group; old files.
 - [x] Canvas look: dark surround, finer checkerboard, blue grid, Grid "Draw on" (`feature/procreate-canvas-look`, merged 2026-11-15)
 - [x] User shortcut on Alt+<letter> beats a menu's Alt+letter (`fix/shortcut-beats-menu-letter`, merged 2026-11-15)
@@ -352,6 +355,8 @@ Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery hom
 - After a crash/power loss: a 0-byte `build/libs/ui/kritaui_autogen/include/moc_*.cpp` causes link errors
   (`undefined reference to vtable/staticMetaObject`). Delete it and `touch` its header, then rebuild (2026-11-15).
 - Pre-existing upstream test failures (not ours): TestSvgParser/Cloned/RoundTrip, SvgTextCursorTest RTL/vertical.
+- Self-tests can click the real Layers panel: call `KisApplication::processPostponedSynchronizationEvents()` while
+  waiting for rows (see `backgroundlayer`). Older notes saying "the Layers list is empty headless" predate this.
 - Flaky self-tests (2026-12-02): `timelapse` frames-after-canvas-resize fails ~1 run in 3; `brushstab`
   brushstab-written-to-brush fails in the full run only (wait(700) timing), passes alone.
 

@@ -1328,3 +1328,17 @@ bottom half (`libs/ui/tool/KisAsyncColorSamplerHelper.cpp`, Preferences > Cursor
   stasis) are skipped without recursing, so they're never recorded and restore leaves them too. Action
   `giga_toggle_background_layer` (`GigaBackgroundLayerActions`), Layer menu next to Sketch Layer (added in code),
   LayerBox right-click menu.
+- **Solo / Alt+click fixes** (`feature/layers-alt-clicks`, 2026-12-02): Alt+click on a layer row ran Krita's
+  Isolate Layer (`KisNodeModel::AlternateActiveRole` → `KisImage::startIsolatedMode`: the projection becomes that
+  node's projection, visibility untouched, so background flags can't apply). Now it runs the visibility solo
+  (`NodeDelegate` → `toggleProperty(..., ShiftModifier)`); `GigaClipping::altClickSolo()` (config
+  `gigaAltClickSolo`) brings isolate back. Stock bugs fixed in NodeDelegate: (1) the eye column passed its column-1
+  index, but `togglePropertyRecursive` compares column-0 indexes → the clicked layer was hidden too (now
+  `index.siblingAtColumn(0)`); (2) `KisNodePropertyListCommand::redo` returns early when the property *states* are
+  unchanged, so layers whose visibility doesn't change (the soloed one) never store `isInStasis` → a second click
+  re-recorded instead of restoring. Now `anyInStasisRecursive`: same layer again → `restorePropertyInStasisRecursive`
+  (only rows really in stasis), another layer → Review (moves the solo, keeps saved states).
+- **Headless Layers panel**: the list was empty in self-tests because `KisDummiesFacadeBase` adds rows through
+  `KisSynchronizedConnection` events, which `KisApplication::notify` postpones while event recursion > 1 (tests run
+  inside a timer). `KisApplication::processPostponedSynchronizationEvents()` delivers them; then real clicks on
+  `listLayers` work (header moves the eye column to x = 0: use `visualRect(index(row, 1))`).
