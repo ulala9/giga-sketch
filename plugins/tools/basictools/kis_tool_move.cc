@@ -18,6 +18,7 @@
 #include "kis_cursor.h"
 #include "kis_selection.h"
 #include "kis_canvas2.h"
+#include "kis_coordinates_converter.h"
 #include "kis_image.h"
 
 #include "kis_tool_utils.h"
@@ -254,6 +255,10 @@ bool KisToolMove::startStrokeImpl(MoveToolMode mode, const QPoint *pos)
     m_strokeId = image->startStroke(strategy);
     m_currentlyProcessingNodes = nodes;
     m_currentlyUsingSelection = isMoveSelection;
+    // Giga Sketch: smart guides need the moved layers; without a selection the stroke
+    // picks them itself and reports them in slotStrokePickedLayers().
+    m_gigaMovingNodes = nodes;
+    m_gigaMovingKnown = isMoveSelection;
     m_currentMode = mode;
     m_accumulatedOffset = QPoint();
 
@@ -353,6 +358,8 @@ void KisToolMove::slotStrokeStartedEmpty()
 
 void KisToolMove::slotStrokePickedLayers(const KisNodeList &nodes)
 {
+    m_gigaMovingNodes = nodes;
+    m_gigaMovingKnown = true;
     if (nodes.isEmpty()) {
         useCursor(Qt::ForbiddenCursor);
     } else {
@@ -441,6 +448,46 @@ void KisToolMove::paint(QPainter& gc, const KoViewConverter &converter)
         QPainterPath path = pixelToView(handles);
         paintToolOutline(&gc, path);
     }
+
+    // Giga Sketch: smart guide lines and the distance moved (GigaSmartGuides).
+    KisCanvas2 *kisCanvas = dynamic_cast<KisCanvas2 *>(canvas());
+    if (mode() == KisTool::PAINT_MODE && m_strokeId && kisCanvas) {
+        const KisCoordinatesConverter *conv = kisCanvas->coordinatesConverter();
+        const QTransform imageToView = conv->imageToDocumentTransform() * conv->documentToFlakeTransform();
+        GigaSmartGuides::paintLines(gc, m_gigaSnap, imageToView);
+        if (!m_handlesRect.isEmpty()) {
+            const QPoint moved = m_dragPos - m_dragStart;
+            const QRectF r = imageToView.mapRect(QRectF(m_handlesRect.translated(currentOffset())));
+            GigaSmartGuides::paintLabel(gc, r.bottomRight() + QPointF(10, 10),
+                                        i18nc("distance moved, X then Y", "X %1  Y %2",
+                                              GigaSmartGuides::signedPx(moved.x()),
+                                              GigaSmartGuides::signedPx(moved.y())));
+        }
+    }
+}
+
+QPoint KisToolMove::gigaSnapPos(const QPoint &pos, Qt::KeyboardModifiers modifiers)
+{
+    m_gigaSnap = GigaSmartGuides::Snap();
+    KisCanvas2 *kisCanvas = dynamic_cast<KisCanvas2 *>(canvas());
+    if (!kisCanvas || m_handlesRect.isEmpty() || !m_gigaMovingKnown || !GigaSmartGuides::activeNow()) {
+        return pos;
+    }
+    if (!m_gigaTargetsCollected) {
+        m_gigaTargetsCollected = true;
+        m_gigaTargets = GigaSmartGuides::collect(currentImage(), m_gigaMovingNodes);
+    }
+    if (m_gigaTargets.isEmpty()) return pos;
+    const QPoint offset = m_accumulatedOffset + pos - m_dragStart;
+    const QRectF moving(m_handlesRect.translated(offset));
+    const qreal threshold = kisCanvas->coordinatesConverter()
+        ->widgetToImage(QRectF(0, 0, GigaSmartGuides::kSnapScreenPx, GigaSmartGuides::kSnapScreenPx)).width();
+    // With Shift (one axis only) the locked axis stays put.
+    const QPoint along = pos - m_dragStart;
+    const bool shift = modifiers & Qt::ShiftModifier;
+    m_gigaSnap = GigaSmartGuides::snap(moving, m_gigaTargets, threshold,
+                                       !shift || along.x() != 0, !shift || along.y() != 0);
+    return pos + QPoint(qRound(m_gigaSnap.offset.x()), qRound(m_gigaSnap.offset.y()));
 }
 
 void KisToolMove::deactivate()
@@ -584,6 +631,10 @@ void KisToolMove::startAction(KoPointerEvent *event, MoveToolMode mode)
 
     if (startStrokeImpl(mode, &pos)) {
         setMode(KisTool::PAINT_MODE);
+        // Giga Sketch: smart guides; targets are collected once the moved layers are known.
+        m_gigaSnap = GigaSmartGuides::Snap();
+        m_gigaTargets = GigaSmartGuides::Targets();
+        m_gigaTargetsCollected = false;
 
         if (m_currentlyUsingSelection) {
             KisImageSP image = currentImage();
@@ -607,6 +658,7 @@ void KisToolMove::continueAction(KoPointerEvent *event)
 
     QPoint pos = convertToPixelCoordAndSnap(event).toPoint();
     pos = applyModifiers(event->modifiers(), pos);
+    pos = gigaSnapPos(pos, event->modifiers());
     m_dragPos = pos;
 
     drag(pos);
@@ -623,6 +675,9 @@ void KisToolMove::endAction(KoPointerEvent *event)
 
     QPoint pos = convertToPixelCoordAndSnap(event).toPoint();
     pos = applyModifiers(event->modifiers(), pos);
+    pos = gigaSnapPos(pos, event->modifiers());
+    m_gigaSnap = GigaSmartGuides::Snap();
+    m_gigaTargets = GigaSmartGuides::Targets();
     drag(pos);
 
     m_accumulatedOffset += pos - m_dragStart;

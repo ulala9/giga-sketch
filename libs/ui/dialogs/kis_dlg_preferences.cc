@@ -16,6 +16,7 @@
 #include <GigaSketchLayer.h>
 #include <kis_color_button.h>
 #include "tool/GigaSelectionEdge.h"
+#include "tool/GigaSmartGuides.h"
 #include <GigaBranding.h>
 #include "GigaAccent.h"
 #include <QColorDialog>
@@ -608,6 +609,14 @@ GeneralTab::GeneralTab(QWidget *_parent, const char *_name)
         QFormLayout::ItemRole role;
         toolsForm->getWidgetPosition(m_chkSwitchSelectionCtrlAlt, &row, &role);
         toolsForm->insertRow(row + 1, i18n("Feather a selection:"), m_cmbGigaSelectionFeather);
+        // Giga Sketch: smart guides (GigaSmartGuides), right under it.
+        m_chkGigaSmartGuides = new QCheckBox(i18n("Snap to the canvas and other layers, show distances"), this);
+        m_chkGigaSmartGuides->setObjectName(QStringLiteral("GigaSmartGuides"));
+        m_chkGigaSmartGuides->setToolTip(i18n("While moving with the Move or Transform tool, edges and centers snap to the "
+                                              "canvas and to other visible layers, with a colored line. Hold Ctrl while "
+                                              "dragging to move freely."));
+        m_chkGigaSmartGuides->setChecked(GigaSmartGuides::enabled());
+        toolsForm->insertRow(row + 2, i18n("Smart guides:"), m_chkGigaSmartGuides);
     }
 
     // Giga Sketch: sticky notes (GigaNoteInteraction), right under "Switch Control/Alt selection modifiers".
@@ -1151,6 +1160,7 @@ void GeneralTab::setDefault()
     if (m_chkGigaRoundBrushSize) m_chkGigaRoundBrushSize->setChecked(true); // Giga Sketch: round sizes
     if (m_sldGigaResizeSpeed) m_sldGigaResizeSpeed->setValue(1.0); // Giga Sketch: Krita's resize speed
     if (m_cmbGigaSelectionFeather) m_cmbGigaSelectionFeather->setCurrentIndex(0); // Giga Sketch: handle only
+    if (m_chkGigaSmartGuides) m_chkGigaSmartGuides->setChecked(true); // Giga Sketch: smart guides on
     if (m_cmbGigaEraserMode) m_cmbGigaEraserMode->setCurrentIndex(0); // Giga Sketch: erase with the selected brush
     cmbTouchPainting->setCurrentIndex(int(cfg.touchPainting(true)));
     chkTouchPressureSensitivity->setChecked(true);
@@ -3359,6 +3369,9 @@ bool KisDlgPreferences::editPreferences(std::optional<PageDesc>page)
         }
         if (m_general->m_cmbGigaSelectionFeather) {
             GigaSelectionEdge::setEdgeMode(GigaSelectionEdge::EdgeMode(m_general->m_cmbGigaSelectionFeather->currentData().toInt()));
+        }
+        if (m_general->m_chkGigaSmartGuides) {
+            GigaSmartGuides::setEnabled(m_general->m_chkGigaSmartGuides->isChecked());
         }
         if (m_general->m_cmbGigaEraserMode) {
             cfg.writeEntry("gigaSeparateEraser", m_general->m_cmbGigaEraserMode->currentData().toBool());

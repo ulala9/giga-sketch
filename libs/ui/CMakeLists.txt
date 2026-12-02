@@ -243,6 +243,7 @@ set(kritaui_LIB_SRCS
     tool/GigaLastStroke.cpp
     tool/GigaStrokePath.cpp
     tool/GigaSelectionEdge.cpp
+    tool/GigaSmartGuides.cpp
     tool/kis_tool_multihand_helper.cpp
     tool/kis_figure_painting_tool_helper.cpp
     tool/KisAsynchronousStrokeUpdateHelper.cpp
