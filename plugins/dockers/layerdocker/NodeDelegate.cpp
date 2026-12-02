@@ -30,6 +30,7 @@
 #include "kis_node_view_color_scheme.h"
 #include "kis_icon_utils.h"
 #include "kis_layer_properties_icons.h"
+#include "GigaBackgroundLayer.h"
 #include "krita_utils.h"
 #include "kis_config_notifier.h"
 #include <kis_painting_tweaks.h>
@@ -604,6 +605,12 @@ void NodeDelegate::Private::togglePropertyRecursive(const QModelIndex &root, con
         OptionalProperty prop = findProperty(props, clickedProperty);
 
         if (!prop) continue;
+
+        // Giga Sketch: "show only this layer" leaves background layers (and their contents) alone.
+        if (clickedProperty->id == KisLayerPropertiesIcons::visible.id() && GigaBackgroundLayer::isBackground(props)
+            && !prop->isInStasis) {
+            continue;
+        }
 
         if (record == StasisOperation::Record) {
              prop->stateInStasis = prop->state.toBool();

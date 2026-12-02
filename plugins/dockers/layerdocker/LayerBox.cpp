@@ -12,6 +12,7 @@
 
 #include "LayerBox.h"
 #include <GigaSketchLayerActions.h>
+#include <GigaBackgroundLayerActions.h>
 
 #include <QApplication>
 #include <QToolButton>
@@ -1370,6 +1371,11 @@ void LayerBox::updateLayerOpMenu(const QModelIndex &index, QMenu &menu) {
         if (KisAction *sketch = m_canvas ? m_canvas->viewManager()->actionManager()->actionByName("giga_toggle_sketch_layer") : nullptr) {
             GigaSketchLayerActions::syncAction(sketch, m_canvas->viewManager());
             menu.addAction(sketch);
+        }
+        // Giga Sketch: Background Layer on/off (stays visible when soloing)
+        if (KisAction *bg = m_canvas ? m_canvas->viewManager()->actionManager()->actionByName("giga_toggle_background_layer") : nullptr) {
+            GigaBackgroundLayerActions::syncAction(bg, m_canvas->viewManager());
+            menu.addAction(bg);
         }
 
         if (singleNode) {

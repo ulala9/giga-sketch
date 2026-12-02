@@ -141,6 +141,18 @@
   </Actions>
   <Actions category="Layer">
     <text>Layer</text>
+    <Action name="giga_toggle_background_layer">
+      <icon></icon>
+      <text>Background Layer</text>
+      <whatsThis>Mark the selected layers as background layers: "show only this layer" (Alt+click or Shift+click on an eye in the Layers panel) leaves them as they are. Click again to turn it off.</whatsThis>
+      <toolTip>Background layer: stays visible when you show only one layer</toolTip>
+      <iconText>Background Layer</iconText>
+      <activationFlags>1000</activationFlags>
+      <activationConditions>0</activationConditions>
+      <shortcut></shortcut>
+      <isCheckable>true</isCheckable>
+      <statusTip></statusTip>
+    </Action>
     <Action name="giga_toggle_sketch_layer">
       <icon></icon>
       <text>Sketch Layer</text>

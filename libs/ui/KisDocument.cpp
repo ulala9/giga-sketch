@@ -107,6 +107,7 @@
 #include "KisPart.h"
 #include "KisApplication.h"
 #include "KisDocument.h"
+#include "GigaBackgroundLayer.h"
 #include <GigaBranding.h>
 #include "GigaLastStrokeTransform.h"
 #include "KisImportExportManager.h"
@@ -2748,6 +2749,11 @@ bool KisDocument::newImage(const QString& name,
     }
 
     Q_CHECK_PTR(bgLayer);
+    // Giga Sketch: a real background (paint or fill layer, not "canvas color") stays
+    // visible when another layer is soloed (GigaBackgroundLayer).
+    if (bgStyle != KisConfig::CANVAS_COLOR) {
+        bgLayer->setNodeProperty(GigaBackgroundLayer::propertyId().id(), true);
+    }
     image->addNode(bgLayer.data(), image->rootLayer().data());
     bgLayer->setDirty(QRect(0, 0, width, height));
 

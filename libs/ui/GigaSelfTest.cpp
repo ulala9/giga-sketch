@@ -148,6 +148,8 @@
 #include <QKeyEvent>
 #include <QMenuBar>
 #include <QMouseEvent>
+#include <GigaBackgroundLayer.h>
+#include "GigaBackgroundLayerActions.h"
 #include <QPainter>
 #include <QPointer>
 #include <QStatusBar>
@@ -6576,6 +6578,73 @@ void testCheckView(KisMainWindow *w)
            QStringLiteral("target at %1,%2, center %3,%4").arg(onScreen.x()).arg(onScreen.y()).arg(center.x()).arg(center.y()));
 }
 
+// Giga Sketch: background layers (GigaBackgroundLayer): new documents mark their background,
+// Layer > Background Layer toggles it (undoable), .kra keeps it. The solo click itself needs the
+// Layers panel, which stays empty headless: checked by hand.
+void testBackgroundLayer(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    if (!doc || !view) { report(false, "setup", QStringLiteral("no document/view")); return; }
+    w->setActiveView(view);
+    view->viewManager()->setCurrentView(view);
+    pump(10);
+    KisImageSP image = doc->image();
+    KisNodeSP bottom = image->root()->firstChild();
+    report(bottom && GigaBackgroundLayer::isBackground(bottom), "bglayer-new-document-marked",
+           bottom ? bottom->name() : QStringLiteral("none"));
+    bool rowIcon = false;
+    if (bottom) {
+        Q_FOREACH (const KisBaseNode::Property &prop, bottom->sectionModelProperties()) {
+            if (prop.id == GigaBackgroundLayer::propertyId().id() && prop.state.toBool()) rowIcon = !prop.onIcon.isNull();
+        }
+    }
+    report(rowIcon, "bglayer-row-icon", QString());
+
+    KisNodeSP layer = new KisPaintLayer(image, QStringLiteral("Paint"), OPACITY_OPAQUE_U8);
+    image->addNode(layer, image->root());
+    image->waitForDone();
+    view->viewManager()->nodeManager()->slotNonUiActivatedNode(layer);
+    pump(5);
+    if (view->viewManager()->nodeManager()->activeNode() != layer) {
+        // Headless: no active layer yet (see testSketchLayer)
+        view->setCurrentNode(layer);
+        view->canvasBase()->resourceManager()->setResource(KoCanvasResource::CurrentKritaNode, QVariant::fromValue(KisNodeWSP(layer)));
+        pump(5);
+    }
+    report(!GigaBackgroundLayer::isBackground(layer), "bglayer-new-layer-not-marked", QString());
+
+    KisAction *action = view->viewManager()->actionManager()->actionByName(QStringLiteral("giga_toggle_background_layer"));
+    report(action != nullptr, "bglayer-action-exists", QString());
+    if (action && view->viewManager()->nodeManager()->activeNode() == layer) {
+        GigaBackgroundLayerActions::syncAction(action, view->viewManager());
+        action->trigger();
+        image->waitForDone();
+        pump(5);
+        report(GigaBackgroundLayer::isBackground(layer) && action->isChecked(), "bglayer-toggle-on", doc->undoStack()->undoText());
+        doc->undoStack()->undo();
+        image->waitForDone();
+        pump(5);
+        report(!GigaBackgroundLayer::isBackground(layer), "bglayer-undo", QString());
+    } else {
+        info(QStringLiteral("headless: no active layer for the action, setting the flag directly"));
+    }
+    layer->setNodeProperty(GigaBackgroundLayer::propertyId().id(), true);
+
+    const QString kra = QDir::home().filePath(QStringLiteral("bglayer-test.kra"));
+    const bool saved = doc->exportDocumentSync(kra, "application/x-krita");
+    KisDocument *reopened = KisPart::instance()->createDocument();
+    const bool opened = saved && reopened->openPath(kra, KisDocument::DontAddToRecent);
+    int count = 0;
+    if (opened) {
+        KisLayerUtils::recursiveApplyNodes(reopened->image()->root(), [&](KisNodeSP node) {
+            if (GigaBackgroundLayer::isBackground(node)) ++count;
+        });
+    }
+    report(opened && count == 2, "bglayer-kra-roundtrip", QStringLiteral("saved %1 opened %2 marked %3").arg(saved).arg(opened).arg(count));
+    delete reopened;
+}
+
 void testSketchLayer(KisMainWindow *w)
 {
     KisDocument *doc = openTestDocument(w);
@@ -7168,6 +7237,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("canvaslook"), testCanvasLook},
         {QStringLiteral("layerbuttons"), testLayerButtons},
         {QStringLiteral("sketchlayer"), testSketchLayer},
+        {QStringLiteral("backgroundlayer"), testBackgroundLayer},
         {QStringLiteral("checkview"), testCheckView},
         {QStringLiteral("timelapse"), testTimelapse},
         {QStringLiteral("recorder"), testRecorder},
