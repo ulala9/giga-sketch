@@ -7,6 +7,7 @@
 
 #include "kis_input_profile_manager.h"
 #include <GigaBranding.h>
+#include "GigaCanvasHud.h"
 #include "kis_input_profile.h"
 
 #include <QMap>
@@ -309,11 +310,30 @@ void KisInputProfileManager::loadProfiles()
 
         KisInputProfile *newProfile = addProfile(entry.name);
         Q_FOREACH(KisAbstractInputAction * action, d->actions) {
-            if (!config.hasGroup(action->id())) {
+            KConfigGroup grp;
+            if (config.hasGroup(action->id())) {
+                grp = config.group(action->id());
+            } else if (action->id().startsWith(QLatin1String("Giga")) && profileEntries[profileName].size() > 1) {
+                // Giga Sketch: a profile the user saved before this action existed gets the
+                // shipped default (the least local copy of the same profile), so new actions
+                // work without resetting the canvas input settings.
+                KConfig shipped(profileEntries[profileName].last().fullpath, KConfig::SimpleConfig);
+                if (!shipped.hasGroup(action->id())) continue;
+                KConfigGroup src = shipped.group(action->id());
+                Q_FOREACH (const QString &value, src.entryMap()) {
+                    KisShortcutConfiguration *shortcut = new KisShortcutConfiguration;
+                    shortcut->setAction(action);
+                    if (shortcut->unserialize(value)) {
+                        newProfile->addShortcut(shortcut);
+                    } else {
+                        delete shortcut;
+                    }
+                }
+                continue;
+            } else {
                 continue;
             }
 
-            KConfigGroup grp = config.group(action->id());
             //Read the settings for the action and create the appropriate shortcuts.
             Q_FOREACH(const QString & entry, grp.entryMap()) {
                 KisShortcutConfiguration *shortcut = new KisShortcutConfiguration;
@@ -454,6 +474,9 @@ void KisInputProfileManager::Private::createActions()
     actions.append(new KisChangeFrameAction());
     actions.append(new KisZoomAndRotateAction());
     actions.append(new KisTouchGestureAction());
+    // Giga Sketch: on-canvas brush size/hardness and color picker (GigaCanvasHud).
+    actions.append(new GigaBrushHudAction());
+    actions.append(new GigaColorHudAction());
 }
 
 QString KisInputProfileManager::Private::profileFileName(const QString &profileName)

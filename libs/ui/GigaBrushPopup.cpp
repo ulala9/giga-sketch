@@ -82,13 +82,18 @@ QStringList &recentList()
 }
 
 /// The round "auto" brush tips have a Fade setting (our Hardness). Image tips don't.
-bool presetHasHardness(KisPaintOpPresetSP preset)
+bool hasHardnessImpl(KisPaintOpPresetSP preset)
 {
     if (!preset || !preset->settings()) return false;
     const QString def = preset->settings()->getString(QStringLiteral("brush_definition"));
     return def.contains(QLatin1String("auto_brush")) && def.contains(QLatin1String("hfade"));
 }
 } // namespace
+
+bool GigaBrushPopup::presetHasHardness(KisPaintOpPresetSP preset)
+{
+    return hasHardnessImpl(preset);
+}
 
 GigaBrushPopup::RightClickMode GigaBrushPopup::rightClickMode()
 {
@@ -302,7 +307,7 @@ void GigaBrushPopup::syncFromCanvas()
         if (!qFuzzyCompare(m_size->minimum(), lo) || !qFuzzyCompare(m_size->maximum(), hi)) m_size->setRange(lo, hi, 2);
     }
     m_size->setValue(resources->resource(KoCanvasResource::Size).toDouble());
-    const bool hasHardness = presetHasHardness(preset);
+    const bool hasHardness = hasHardnessImpl(preset);
     m_hardness->setEnabled(hasHardness);
     m_hardnessLabel->setEnabled(hasHardness);
     if (hasHardness) {

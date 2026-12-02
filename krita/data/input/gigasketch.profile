@@ -4,6 +4,8 @@
 # Shift+drag changes brush size (as in Krita) and straight lines are
 # hold S + click/drag instead of Shift+click, and Ctrl / Ctrl+Shift + pen-down
 # paint (for QuickShape, which snaps while Ctrl is held).
+# Alt + right-drag = brush size (sideways) / hardness (up-down), Alt + Shift +
+# right-drag = color picker at the pointer (Photoshop habits).
 [Alternate Invocation]
 0={1;2;[1000023,1000020];1;0;0}
 1={0;2;[];0;0;0}
@@ -18,6 +20,12 @@
 
 [Exposure or Gamma]
 0={0;2;[];0;0;0}
+
+[Giga Brush Size and Hardness]
+0={0;2;[1000023];2;0;0}
+
+[Giga Color Picker HUD]
+0={0;2;[1000023,1000020];2;0;0}
 
 [General]
 name=Giga Sketch
