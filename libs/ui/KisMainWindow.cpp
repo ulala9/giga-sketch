@@ -118,6 +118,7 @@
 #include <KoToolManager.h>
 #include "KoToolDocker.h"
 #include "toolbox/KoToolBoxFactory.h"
+#include "GigaBrushEditorDock.h"
 #include <KoDockRegistry.h>
 #include <KoPluginLoader.h>
 #include <KoColorSpaceEngine.h>
@@ -476,6 +477,14 @@ KisMainWindow::KisMainWindow(QUuid uuid)
 
     if (toolbox) {
         dockwidgetActions[toolbox->toggleViewAction()->text()] = toolbox->toggleViewAction();
+    }
+
+    // Giga Sketch: the brush editor as a panel (hidden until opened)
+    {
+        GigaBrushEditorDockFactory brushEditorFactory;
+        if (QDockWidget *brushEditor = createDockWidget(&brushEditorFactory)) {
+            dockwidgetActions[brushEditor->toggleViewAction()->text()] = brushEditor->toggleViewAction();
+        }
     }
 
     for (KoDockFactoryBase *factory : KoDockRegistry::instance()->sortedDockWidgetFactories()) {

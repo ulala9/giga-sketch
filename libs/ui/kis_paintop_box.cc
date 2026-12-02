@@ -12,6 +12,7 @@
  */
 
 #include "kis_paintop_box.h"
+#include <QDockWidget>
 #include "GigaSizeRangeOption.h"
 #include "GigaBrushPopup.h"
 #include "GigaQuickBar.h"
@@ -785,6 +786,14 @@ void KisPaintopBox::slotUpdateOptionsWidgetPopup()
 
 void KisPaintopBox::togglePresetEditor()
 {
+    // Giga Sketch: the editor is in its panel: bring that to the front
+    if (m_gigaEditorHost) {
+        if (QDockWidget *dock = qobject_cast<QDockWidget *>(m_gigaEditorHost->parentWidget())) {
+            dock->show();
+            dock->raise();
+        }
+        return;
+    }
     if (m_brushEditorPopupButton->isPopupWidgetVisible()) {
         m_brushEditorPopupButton->hidePopupWidget();
     } else {
@@ -1686,6 +1695,43 @@ void KisPaintopBox::updatePresetConfig()
     }
 }
 
+
+void KisPaintopBox::gigaSetEditorHost(QWidget *host)
+{
+    // Giga Sketch: move the brush editor between its popup and the Brush
+    // Editor panel. GUI thread; the editor keeps all its connections.
+    if (host == m_gigaEditorHost) return;
+    if (m_brushEditorPopupButton->isPopupWidgetVisible()) m_brushEditorPopupButton->hidePopupWidget();
+    m_gigaEditorHost = host;
+    if (host) {
+        m_presetsEditor->setParent(host);
+        if (host->layout()) host->layout()->addWidget(m_presetsEditor);
+        m_presetsEditor->show();
+        // the toolbar button now brings the panel forward instead of the popup
+        m_brushEditorPopupButton->installEventFilter(this);
+    } else {
+        m_brushEditorPopupButton->removeEventFilter(this);
+        m_brushEditorPopupButton->setPopupWidget(m_presetsEditor);
+        m_brushEditorPopupButton->setPopupWidgetDetached(KisConfig(true).paintopPopupDetached());
+    }
+    slotUpdateOptionsWidgetPopup();
+}
+
+bool KisPaintopBox::eventFilter(QObject *watched, QEvent *event)
+{
+    // Giga Sketch: while the editor is in its panel, the toolbar's
+    // brush-editor button brings the panel forward (its popup is empty).
+    if (watched == m_brushEditorPopupButton && m_gigaEditorHost) {
+        if (event->type() == QEvent::MouseButtonPress) {
+            togglePresetEditor();
+            return true;
+        }
+        if (event->type() == QEvent::MouseButtonRelease || event->type() == QEvent::MouseButtonDblClick) {
+            return true;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
+}
 
 void KisPaintopBox::gigaApplySizeRange()
 {
