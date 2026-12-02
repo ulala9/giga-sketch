@@ -4,7 +4,7 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-12-01 (timelapse button merged; next: proposing Phase 8 item 4, line cleanup filter)
+Last updated: 2026-12-02 (line cleanup filter skipped by the user; next: proposing Phase 8 item 5, pose mannequin)
 
 ## Resume here
 - **Next up (user, 2026-11-27), in this order:**
@@ -34,7 +34,8 @@ Last updated: 2026-12-01 (timelapse button merged; next: proposing Phase 8 item 
   Item 6 **Infinite canvas** scoped 2026-12-01 and postponed by the user ("keep it for later"); plan in Phase 8.
   Item 3 **Timelapse** merged 2026-12-01 (`feature/timelapse-button`, user: "It's fine"). `fix/recorder-crashes`
   (Krita's Recorder panel) still in giga-test, not hand-tested (the user uses the new button).
-  **Next (user, 2026-12-01: "lets move to next feature"):** item 4 (line cleanup filter): propose approach + files.
+  Item 4 **Line cleanup filter** skipped (user, 2026-12-02: "let's skip that"); plan was proposed, not built.
+  **Next:** item 5 (3D pose mannequin): propose approach + files.
   Also waiting: `fix/notes-stay-solid` (user 2026-12-01: notes' opacity changing while moving around / with
   modifier keys was annoying → note fade off by default; option kept in Preferences; set off in the user's config).
 - Repo state: everything merged and pushed (2026-12-01: timelapse-button, check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
@@ -48,7 +49,7 @@ Last updated: 2026-12-01 (timelapse button merged; next: proposing Phase 8 item 
   feature branch: `git switch giga-test && git merge --no-ff <branch>` → `ninja install`, so the user always tests
   everything at once. After a feature merges into `giga-main`: merge `giga-main` into `giga-test`. If `giga-test`
   gets messy, recreate it: `git branch -D giga-test`, start from `giga-main`, re-merge the pending branches.
-  Pending in `giga-test` now: `fix/recorder-crashes`, `fix/notes-stay-solid`, `feature/brush-resize-speed`, `feature/lasso-stabilizer`, `feature/blob-brush` (Blob *Brush*, waiting for hand test),
+  Pending in `giga-test` now: `fix/gmic-preview-crash` (G'MIC crash on opening; found unrecorded 2026-12-02), `fix/recorder-crashes`, `fix/notes-stay-solid`, `feature/brush-resize-speed`, `feature/lasso-stabilizer`, `feature/blob-brush` (Blob *Brush*, waiting for hand test),
   the 9 Phase 7 branches (`feature/brush-taper`, `feature/brush-stabilizer-per-preset`, `feature/brush-moving-grain`,
   `feature/brush-editor-undo`, `feature/brush-save-clarity`, `feature/brush-pressure-feedback`, `feature/brush-test-pad`,
   `feature/brush-editor-findability`, `feature/brush-editor-panel`) and `feature/giga-tool-icons`
@@ -293,7 +294,9 @@ Propose approach + files before each one; one branch each.
      dot/length, export full + 30 s and play them, save/close/reopen (resumes, same recording), close a document
      while recording, quit while recording, lag while painting big canvases. Krita's Recorder panel: record,
      stop/start quickly, close a document while recording.
-4. [ ] **Line cleanup filter**: rough pencil → clean dark lines on transparent (G'MIC chain or own filter). Small.
+4. [ ] **Line cleanup filter** — **skipped** (user, 2026-12-02). Proposed plan, if it comes back: own filter
+   Filters > Adjust > Line Cleanup (paper removal radius, smoothing, paper/line levels → alpha, remove specks,
+   line color Black/Foreground/Keep), new plugin `plugins/filters/gigalinecleanup/`, not threaded (speck removal).
 5. [ ] **3D pose mannequin**: pose a figure in Blender, send it as a faint guide layer through the Blender bridge
    (mannequin preset in the add-on + guide look). Small to medium.
 6. [ ] **Infinite / auto-growing canvas** — **postponed** (user, 2026-12-01: "sounds nice, keep it for later").
