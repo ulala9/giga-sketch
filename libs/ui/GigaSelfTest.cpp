@@ -163,6 +163,7 @@
 #include <KoResourcePaths.h>
 #include <QRegularExpression>
 #include "GigaSelectionBar.h"
+#include "tool/GigaSmartGuides.h"
 #include <QPainter>
 #include <QPointer>
 #include <QStatusBar>
@@ -4458,6 +4459,36 @@ void testSelectionBar(KisMainWindow *w)
     select();
     report(!bar->isVisible(), "selbar-preference-off", QString());
     GigaSelectionBar::setEnabled(true);
+// Giga Sketch: smart guides (GigaSmartGuides): edges and centers snap to other layers
+// and the canvas within the threshold; Shift axis lock; the preference.
+void testSmartGuides(KisMainWindow *w)
+{
+    // The snapping math alone
+    {
+        GigaSmartGuides::Targets t;
+        t.canvas = QRectF(0, 0, 1000, 800);
+        t.rects << t.canvas << QRectF(100, 100, 200, 100);
+        const GigaSmartGuides::Snap a = GigaSmartGuides::snap(QRectF(303, 410, 50, 50), t, 6);
+        report(a.snappedX && qAbs(a.offset.x() + 3) < 1e-6 && !a.snappedY && a.lines.size() == 1,
+               "smartguides-edge-to-edge", QStringLiteral("dx %1 lines %2").arg(a.offset.x()).arg(a.lines.size()));
+        const GigaSmartGuides::Snap b = GigaSmartGuides::snap(QRectF(472, 372, 50, 50), t, 6);
+        report(b.snappedX && b.snappedY && qAbs(b.offset.x() - 3) < 1e-6 && qAbs(b.offset.y() - 3) < 1e-6,
+               "smartguides-canvas-center", QStringLiteral("%1,%2").arg(b.offset.x()).arg(b.offset.y()));
+        const GigaSmartGuides::Snap c = GigaSmartGuides::snap(QRectF(303, 410, 50, 50), t, 6, false, true);
+        report(!c.snappedX, "smartguides-axis-lock", QString());
+        const GigaSmartGuides::Snap d = GigaSmartGuides::snap(QRectF(320, 420, 50, 50), t, 6);
+        report(!d.snappedX && !d.snappedY && d.lines.isEmpty(), "smartguides-far-no-snap", QString());
+    }
+
+    // The tools themselves (Move/Transform drags) don't run headless (a Move tool drag
+    // never moves the layer in a test run), so they are checked by hand.
+    Q_UNUSED(w);
+    GigaSmartGuides::setEnabled(false);
+    report(!GigaSmartGuides::enabled() && !GigaSmartGuides::activeNow(), "smartguides-preference-off", QString());
+    GigaSmartGuides::setEnabled(true);
+    report(GigaSmartGuides::enabled(), "smartguides-preference-on", QString());
+    report(GigaSmartGuides::signedPx(12.4) == QLatin1String("+12") && GigaSmartGuides::signedPx(-3) == QString(QChar(0x2212)) + QLatin1String("3"),
+           "smartguides-readout-text", GigaSmartGuides::signedPx(-3));
 }
 
 // Giga Sketch: "Brush resize speed" (GigaBrushSize::resizeSpeed). The same Shift+drag should change
@@ -7782,6 +7813,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("resizespeed"), testResizeSpeed},
         {QStringLiteral("brushhud"), testBrushHud},
         {QStringLiteral("selectionbar"), testSelectionBar},
+        {QStringLiteral("smartguides"), testSmartGuides},
         {QStringLiteral("blobbrush"), testBlobBrush},
         {QStringLiteral("rightclick"), testRightClickMenus},
         {QStringLiteral("memtrim"), testMemoryTrim},

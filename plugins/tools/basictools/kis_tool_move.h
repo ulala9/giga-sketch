@@ -14,6 +14,7 @@
 #include <KisToolPaintFactoryBase.h>
 #include <kis_types.h>
 #include <kis_tool.h>
+#include "GigaSmartGuides.h"
 #include <flake/kis_node_shape.h>
 #include <kis_icon.h>
 #include <QKeySequence>
@@ -173,6 +174,13 @@ private:
 
     QPoint m_lastCursorPos;
     QScopedPointer<QMenu> m_gigaLayerMenu; // Giga Sketch: right-click layer picker
+    // Giga Sketch: smart guides while dragging (GigaSmartGuides)
+    GigaSmartGuides::Targets m_gigaTargets;
+    GigaSmartGuides::Snap m_gigaSnap;
+    KisNodeList m_gigaMovingNodes;   ///< what this stroke moves (picked asynchronously)
+    bool m_gigaMovingKnown {false};
+    bool m_gigaTargetsCollected {false};
+    QPoint gigaSnapPos(const QPoint &pos, Qt::KeyboardModifiers modifiers);
     KisSignalCompressor m_updateCursorCompressor;
     KisSignalAutoConnectionsStore m_actionConnections;
     KisSignalAutoConnectionsStore m_canvasConnections;

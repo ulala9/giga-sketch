@@ -5,6 +5,10 @@
  */
 
 #include "kis_free_transform_strategy.h"
+#include "GigaSmartGuides.h"
+#include <klocalizedstring.h>
+#include "kis_image.h"
+#include "kis_node.h"
 
 #include <QPointF>
 #include <QPainter>
@@ -126,6 +130,11 @@ struct KisFreeTransformStrategy::Private
     QTransform clickTransform;
 
     bool isTransforming {false};
+
+    // Giga Sketch: smart guides while moving, readouts while transforming (GigaSmartGuides).
+    GigaSmartGuides::Targets gigaTargets;
+    GigaSmartGuides::Snap gigaSnap;
+    QPointF gigaLastMousePos;
 
     QCursor getScaleCursor(const QPointF &handlePt);
     QCursor getShearCursor(const QPointF &start, const QPointF &end);
@@ -424,6 +433,44 @@ void KisFreeTransformStrategy::paint(QPainter &gc)
     }
 
     gc.restore();
+
+    // Giga Sketch: smart guide lines and a readout next to the pointer while dragging.
+    if (m_d->isTransforming) {
+        const QTransform imageToView = m_d->converter->imageToDocumentTransform() * m_d->converter->documentToFlakeTransform();
+        GigaSmartGuides::paintLines(gc, m_d->gigaSnap, imageToView);
+        QString text;
+        switch (m_d->function) {
+        case MOVE: {
+            const QPointF d = m_d->currentArgs.transformedCenter() - m_d->clickArgs.transformedCenter();
+            text = i18nc("distance moved, X then Y", "X %1  Y %2",
+                         GigaSmartGuides::signedPx(d.x()), GigaSmartGuides::signedPx(d.y()));
+            break;
+        }
+        case ROTATE:
+        case ROTATEBOUNDS: {
+            qreal deg = kisRadiansToDegrees(m_d->currentArgs.aZ());
+            while (deg > 180.0) deg -= 360.0;
+            while (deg <= -180.0) deg += 360.0;
+            text = i18nc("rotation angle readout", "%1\u00b0", QString::number(deg, 'f', 1));
+            break;
+        }
+        case RIGHTSCALE: case TOPRIGHTSCALE: case TOPSCALE: case TOPLEFTSCALE:
+        case LEFTSCALE: case BOTTOMLEFTSCALE: case BOTTOMSCALE: case BOTTOMRIGHTSCALE: {
+            const QRectF r = m_d->transaction.originalRect();
+            const qreal sx = qAbs(m_d->currentArgs.scaleX());
+            const qreal sy = qAbs(m_d->currentArgs.scaleY());
+            text = i18nc("size readout while scaling", "W %1 px (%2%)  H %3 px (%4%)",
+                         qRound(r.width() * sx), qRound(sx * 100), qRound(r.height() * sy), qRound(sy * 100));
+            break;
+        }
+        default:
+            break;
+        }
+        if (!text.isEmpty()) {
+            const QPointF at = imageToView.map(m_d->gigaLastMousePos) + QPointF(18, 18);
+            GigaSmartGuides::paintLabel(gc, at, text);
+        }
+    }
 }
 
 void KisFreeTransformStrategy::externalConfigChanged()
@@ -435,6 +482,14 @@ bool KisFreeTransformStrategy::beginPrimaryAction(const QPointF &pt)
 {
     m_d->clickArgs = m_d->currentArgs;
     m_d->clickPos = pt;
+    m_d->gigaLastMousePos = pt;
+    m_d->gigaSnap = GigaSmartGuides::Snap();
+    m_d->gigaTargets = GigaSmartGuides::Targets();
+    // Giga Sketch: what the transformed content can line up with (smart guides).
+    if (m_d->function == MOVE && GigaSmartGuides::enabled() && !m_d->transaction.rootNodes().isEmpty()) {
+        KisImageSP image = m_d->transaction.rootNodes().first()->image().toStrongRef();
+        m_d->gigaTargets = GigaSmartGuides::collect(image, m_d->transaction.transformedNodes());
+    }
 
     KisTransformUtils::MatricesPack m(m_d->clickArgs);
     m_d->clickTransform = m.finalTransform();
@@ -454,6 +509,7 @@ void KisFreeTransformStrategy::continuePrimaryAction(const QPointF &mousePos,
     // Note: "altModifierActive" just tells us if the alt key is being pressed
 
     m_d->isTransforming = true;
+    m_d->gigaLastMousePos = mousePos;
     const QPointF anchorPoint = m_d->clickArgs.originalCenter() + m_d->clickArgs.rotationCenterOffset();
 
     switch (m_d->function) {
@@ -477,6 +533,23 @@ void KisFreeTransformStrategy::continuePrimaryAction(const QPointF &mousePos,
         }
 
         m_d->currentArgs.setTransformedCenter(m_d->clickArgs.transformedCenter() + diff);
+
+        // Giga Sketch: snap the transformed bounds to the canvas and other layers.
+        m_d->gigaSnap = GigaSmartGuides::Snap();
+        if (!m_d->gigaTargets.isEmpty() && GigaSmartGuides::activeNow()) {
+            KisTransformUtils::MatricesPack mm(m_d->currentArgs);
+            const QPolygonF &hull = m_d->transaction.convexHull();
+            const QRectF bounds = mm.finalTransform()
+                .map(hull.isEmpty() ? QPolygonF(m_d->transaction.originalRect()) : hull).boundingRect();
+            const qreal threshold = m_d->converter->widgetToImage(
+                QRectF(0, 0, GigaSmartGuides::kSnapScreenPx, GigaSmartGuides::kSnapScreenPx)).width();
+            m_d->gigaSnap = GigaSmartGuides::snap(bounds, m_d->gigaTargets, threshold,
+                                                  !shiftModifierActive || qAbs(diff.x()) > 1e-6,
+                                                  !shiftModifierActive || qAbs(diff.y()) > 1e-6);
+            if (m_d->gigaSnap.snappedX || m_d->gigaSnap.snappedY) {
+                m_d->currentArgs.setTransformedCenter(m_d->currentArgs.transformedCenter() + m_d->gigaSnap.offset);
+            }
+        }
 
         break;
     }
@@ -835,6 +908,8 @@ bool KisFreeTransformStrategy::endPrimaryAction()
 {
     bool shouldSave = !m_d->imageTooBig;
     m_d->isTransforming = false;
+    m_d->gigaSnap = GigaSmartGuides::Snap();
+    m_d->gigaTargets = GigaSmartGuides::Targets();
 
     if (m_d->imageTooBig) {
         m_d->currentArgs = m_d->clickArgs;

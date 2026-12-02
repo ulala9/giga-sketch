@@ -18,6 +18,7 @@
 #include "tool/GigaSelectionEdge.h"
 #include "GigaClipping.h"
 #include "GigaSelectionBar.h"
+#include "tool/GigaSmartGuides.h"
 #include <GigaBranding.h>
 #include "GigaAccent.h"
 #include <QColorDialog>
@@ -627,6 +628,14 @@ GeneralTab::GeneralTab(QWidget *_parent, const char *_name)
                                                "draw and with the Transform tool; its close button hides it until the next selection."));
         m_chkGigaSelectionBar->setChecked(GigaSelectionBar::enabled());
         toolsForm->insertRow(row + 2, i18n("Selection bar:"), m_chkGigaSelectionBar);
+        // Giga Sketch: smart guides (GigaSmartGuides), right under it.
+        m_chkGigaSmartGuides = new QCheckBox(i18n("Snap to the canvas and other layers, show distances"), this);
+        m_chkGigaSmartGuides->setObjectName(QStringLiteral("GigaSmartGuides"));
+        m_chkGigaSmartGuides->setToolTip(i18n("While moving with the Move or Transform tool, edges and centers snap to the "
+                                              "canvas and to other visible layers, with a colored line. Hold Ctrl while "
+                                              "dragging to move freely."));
+        m_chkGigaSmartGuides->setChecked(GigaSmartGuides::enabled());
+        toolsForm->insertRow(row + 2, i18n("Smart guides:"), m_chkGigaSmartGuides);
     }
 
     // Giga Sketch: sticky notes (GigaNoteInteraction), right under "Switch Control/Alt selection modifiers".
@@ -1172,6 +1181,7 @@ void GeneralTab::setDefault()
     if (m_cmbGigaSelectionFeather) m_cmbGigaSelectionFeather->setCurrentIndex(0); // Giga Sketch: handle only
     if (m_cmbGigaAltClickLayer) m_cmbGigaAltClickLayer->setCurrentIndex(0); // Giga Sketch: Alt+click = show only
     if (m_chkGigaSelectionBar) m_chkGigaSelectionBar->setChecked(true); // Giga Sketch: selection bar on
+    if (m_chkGigaSmartGuides) m_chkGigaSmartGuides->setChecked(true); // Giga Sketch: smart guides on
     if (m_cmbGigaEraserMode) m_cmbGigaEraserMode->setCurrentIndex(0); // Giga Sketch: erase with the selected brush
     cmbTouchPainting->setCurrentIndex(int(cfg.touchPainting(true)));
     chkTouchPressureSensitivity->setChecked(true);
@@ -3385,6 +3395,8 @@ bool KisDlgPreferences::editPreferences(std::optional<PageDesc>page)
             GigaClipping::setAltClickSolo(m_general->m_cmbGigaAltClickLayer->currentData().toBool());
         if (m_general->m_chkGigaSelectionBar) {
             GigaSelectionBar::setEnabled(m_general->m_chkGigaSelectionBar->isChecked());
+        if (m_general->m_chkGigaSmartGuides) {
+            GigaSmartGuides::setEnabled(m_general->m_chkGigaSmartGuides->isChecked());
         }
         if (m_general->m_cmbGigaEraserMode) {
             cfg.writeEntry("gigaSeparateEraser", m_general->m_cmbGigaEraserMode->currentData().toBool());
