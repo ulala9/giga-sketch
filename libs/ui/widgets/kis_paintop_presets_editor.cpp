@@ -85,7 +85,6 @@ struct KisPaintOpPresetsEditor::Private
     QToolButton *gigaCompare {nullptr}; // Giga Sketch: hold to show the saved brush
     bool gigaShowingSaved {false};
 
-
     GigaPresetEditorUndo *gigaUndo {nullptr}; // Giga Sketch: undo/redo of brush changes
 };
 

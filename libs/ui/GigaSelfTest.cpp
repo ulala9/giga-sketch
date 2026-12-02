@@ -7,7 +7,6 @@
 #include "GigaBrushEditorDock.h"
 #include "widgets/GigaPresetStrokeThumbnails.h"
 #include "kis_categorized_list_model.h"
-#include <kis_categorized_list_view.h>
 #include <QLineEdit>
 #include <QDir>
 #include "widgets/GigaScratchReplay.h"
@@ -15,31 +14,25 @@
 #include "GigaPenPressure.h"
 #include "widgets/kis_curve_widget.h"
 #include "GigaSavedPresets.h"
-#include <kis_categorized_list_view.h>
 #include "widgets/GigaPresetEditorUndo.h"
 #include <brushengine/GigaTaper.h>
 #include <kis_categorized_list_view.h>
 #include "tool/GigaSelectionEdge.h"
+#include "tool/GigaLassoSmoother.h"
 #include "tool/kis_selection_tool_helper.h"
 #include "tool/kis_shape_tool_helper.h"
 #include <kis_pixel_selection.h>
-#include <kis_selection.h>
-#include <QThread>
-#include "tool/GigaLassoSmoother.h"
 #include <kis_selection.h>
 #include <kis_selection_manager.h>
 #include <QThread>
 #include <kis_paint_layer.h>
 #include "kis_tool_utils.h"
 #include "GigaBrushPopup.h"
-#include "GigaBlobStroke.h"
-#include "kis_paintop_preset.h"
 #include "GigaQuickBar.h"
-#include "kis_paintop_preset.h"
-#include <KisResourceModel.h>
-#include "kis_canvas_resource_provider.h"
 #include <KoResourceServerProvider.h>
 #include <kundo2stack.h>
+#include "GigaBlobStroke.h"
+#include "kis_paintop_preset.h"
 #include "GigaBrushSize.h"
 #include "kis_popup_palette.h"
 #include "kis_paintop_box.h"
@@ -145,13 +138,13 @@
 #include <QDockWidget>
 #include <QElapsedTimer>
 #include <QDirIterator>
-#include <QRegularExpression>
 #include <QProcess>
 #include <QtMath>
 #include <QStandardPaths>
 #include <QToolBar>
 #include "GigaTimelapse.h"
 #include "GigaTimelapseButton.h"
+#include <QRegularExpression>
 #include <QKeyEvent>
 #include <QMenuBar>
 #include <QMouseEvent>
@@ -4686,6 +4679,65 @@ void testRightClickMenus(KisMainWindow *w)
     report(hasFill, "selection-menu-fill", menuNames(selMenu).join(QStringLiteral(" | ")));
 }
 
+// Eraser toggle (E): by default the selected brush just erases (Krita's
+// behavior); with "Switch to a separate eraser brush" the eraser has its own.
+void testEraserToggle(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    if (!doc || !view) { report(false, "setup", QStringLiteral("no document/view")); return; }
+    w->setActiveView(view);
+    view->viewManager()->setCurrentView(view);
+    pump(10);
+    KoToolManager::instance()->switchToolRequested(QStringLiteral("KritaShape/KisToolBrush"));
+    pump(20);
+    KisCanvasResourceProvider *provider = view->viewManager()->canvasResourceProvider();
+    KisAction *erase = view->viewManager()->actionManager()->actionByName(QStringLiteral("erase_action"));
+    if (!erase) { report(false, "setup", QStringLiteral("no erase_action")); return; }
+
+    // Three different presets to pick from.
+    KisPaintOpPresetResourceServer *server = KisResourceServerProvider::instance()->paintOpPresetServer();
+    KisResourceModel model(ResourceType::PaintOpPresets);
+    QList<KisPaintOpPresetSP> presets;
+    for (int row = 0; row < model.rowCount() && presets.size() < 3; row++) {
+        const QString n = model.data(model.index(row, 0), Qt::UserRole + KisAbstractResourceModel::Name).toString();
+        KisPaintOpPresetSP p = server->resource(QString(), QString(), n);
+        if (p && p->valid()) presets << p;
+    }
+    if (presets.size() < 3) { report(false, "setup", QStringLiteral("fewer than 3 presets")); return; }
+    KisPaintopBox *box = view->viewManager()->paintOpBox();
+    auto pick = [&](int i) { box->resourceSelected(presets[i]); pump(10); };
+    auto current = [&]() { return provider->currentPreset() ? provider->currentPreset()->name() : QString(); };
+    auto toggle = [&](bool on) { if (erase->isChecked() != on) erase->trigger(); pump(10); };
+
+    // 1. default: E keeps the selected brush
+    report(!KisConfig(true).readEntry<bool>("gigaSeparateEraser", false), "eraser-default-selected-brush", QString());
+    pick(0);
+    toggle(true);
+    report(provider->eraserMode() && current() == presets[0]->name(), "eraser-keeps-brush",
+           QStringLiteral("eraser %1, brush %2").arg(provider->eraserMode()).arg(current()));
+    pick(1);   // pick another brush while erasing
+    toggle(false);
+    report(!provider->eraserMode() && current() == presets[1]->name(), "eraser-off-keeps-picked-brush",
+           QStringLiteral("eraser %1, brush %2 (picked %3)").arg(provider->eraserMode()).arg(current(), presets[1]->name()));
+
+    // 2. separate eraser brush: E saves the painting brush and swaps
+    //    (KisPaintopBox::gigaSwapEraserBrush). Krita keeps the eraser on/off
+    //    state in each preset, and preset 0 is still erasing from part 1.
+    pick(0);
+    toggle(false);
+    KisConfig(false).writeEntry("gigaSeparateEraser", true);
+    toggle(true);
+    const QString savedPaint = KisConfig(true).readEntry("gigaBrushPaintPreset", QString());
+    toggle(false);
+    const QString savedEraser = KisConfig(true).readEntry("gigaBrushEraserPreset", QString());
+    report(savedPaint == presets[0]->name() && savedEraser == presets[0]->name() && current() == presets[0]->name(),
+           "eraser-separate-brush-swaps",
+           QStringLiteral("saved paint %1, saved eraser %2, now %3 (want %4)").arg(savedPaint, savedEraser, current(), presets[0]->name()));
+    KisConfig(false).writeEntry("gigaSeparateEraser", false);
+
+}
+
 /// Selection edge (feature/selection-edge-feather): dragging the marching ants
 /// with a selection tool feathers the selection on release (one undo step),
 /// dragging again starts from the hard edge (pull back to 0 = hard again),
@@ -5184,63 +5236,6 @@ void testLassoStabilizer(KisMainWindow *w)
     pump(10);
 }
 
-// Eraser toggle (E): by default the selected brush just erases (Krita's
-// behavior); with "Switch to a separate eraser brush" the eraser has its own.
-void testEraserToggle(KisMainWindow *w)
-{
-    KisDocument *doc = openTestDocument(w);
-    KisView *view = w->activeView();
-    if (!doc || !view) { report(false, "setup", QStringLiteral("no document/view")); return; }
-    w->setActiveView(view);
-    view->viewManager()->setCurrentView(view);
-    pump(10);
-    KoToolManager::instance()->switchToolRequested(QStringLiteral("KritaShape/KisToolBrush"));
-    pump(20);
-    KisCanvasResourceProvider *provider = view->viewManager()->canvasResourceProvider();
-    KisAction *erase = view->viewManager()->actionManager()->actionByName(QStringLiteral("erase_action"));
-    if (!erase) { report(false, "setup", QStringLiteral("no erase_action")); return; }
-
-    // Three different presets to pick from.
-    KisPaintOpPresetResourceServer *server = KisResourceServerProvider::instance()->paintOpPresetServer();
-    KisResourceModel model(ResourceType::PaintOpPresets);
-    QList<KisPaintOpPresetSP> presets;
-    for (int row = 0; row < model.rowCount() && presets.size() < 3; row++) {
-        const QString n = model.data(model.index(row, 0), Qt::UserRole + KisAbstractResourceModel::Name).toString();
-        KisPaintOpPresetSP p = server->resource(QString(), QString(), n);
-        if (p && p->valid()) presets << p;
-    }
-    if (presets.size() < 3) { report(false, "setup", QStringLiteral("fewer than 3 presets")); return; }
-    KisPaintopBox *box = view->viewManager()->paintOpBox();
-    auto pick = [&](int i) { box->resourceSelected(presets[i]); pump(10); };
-    auto current = [&]() { return provider->currentPreset() ? provider->currentPreset()->name() : QString(); };
-    auto toggle = [&](bool on) { if (erase->isChecked() != on) erase->trigger(); pump(10); };
-
-    // 1. default: E keeps the selected brush
-    report(!KisConfig(true).readEntry<bool>("gigaSeparateEraser", false), "eraser-default-selected-brush", QString());
-    pick(0);
-    toggle(true);
-    report(provider->eraserMode() && current() == presets[0]->name(), "eraser-keeps-brush",
-           QStringLiteral("eraser %1, brush %2").arg(provider->eraserMode()).arg(current()));
-    pick(1);   // pick another brush while erasing
-    toggle(false);
-    report(!provider->eraserMode() && current() == presets[1]->name(), "eraser-off-keeps-picked-brush",
-           QStringLiteral("eraser %1, brush %2 (picked %3)").arg(provider->eraserMode()).arg(current(), presets[1]->name()));
-
-    // 2. separate eraser brush: E saves the painting brush and swaps
-    //    (KisPaintopBox::gigaSwapEraserBrush). Krita keeps the eraser on/off
-    //    state in each preset, and preset 0 is still erasing from part 1.
-    pick(0);
-    toggle(false);
-    KisConfig(false).writeEntry("gigaSeparateEraser", true);
-    toggle(true);
-    const QString savedPaint = KisConfig(true).readEntry("gigaBrushPaintPreset", QString());
-    toggle(false);
-    const QString savedEraser = KisConfig(true).readEntry("gigaBrushEraserPreset", QString());
-    report(savedPaint == presets[0]->name() && savedEraser == presets[0]->name() && current() == presets[0]->name(),
-           "eraser-separate-brush-swaps",
-           QStringLiteral("saved paint %1, saved eraser %2, now %3 (want %4)").arg(savedPaint, savedEraser, current(), presets[0]->name()));
-    KisConfig(false).writeEntry("gigaSeparateEraser", false);
-}
 
 // Giga Sketch: quick bar on the right of the top bar (recent brushes, recent
 // colors, palette swatches).
@@ -5428,758 +5423,6 @@ void testQuickBar(KisMainWindow *w)
 }
 
 
-
-// Giga Sketch: the brush editor as a panel (GigaBrushEditorDock).
-void testBrushEditorPanel(KisMainWindow *w)
-{
-    KisDocument *doc = openTestDocument(w);
-    KisView *view = w->activeView();
-    if (!doc || !view) { report(false, "setup", QStringLiteral("no document")); return; }
-    KisViewManager *vm = view->viewManager();
-    w->setActiveView(view);
-    vm->setCurrentView(view);
-    pump(10);
-    auto wait = [](int ms) { QElapsedTimer t; t.start(); while (t.elapsed() < ms) { pump(1); QThread::msleep(5); } };
-
-    GigaBrushEditorDock *dock = w->findChild<GigaBrushEditorDock *>();
-    QWidget *editor = nullptr;
-    for (QWidget *wd : QApplication::allWidgets()) {
-        if (wd->objectName() == QLatin1String("KisPaintOpPresetsEditor")) editor = wd;
-    }
-    report(dock && editor, "brusheditorpanel-exists", QString());
-    if (!dock || !editor) return;
-    report(dock->isHidden() && !dock->hostsEditor(), "brusheditorpanel-hidden-by-default", QString());
-    KisPaintopBox *box = vm->paintOpBox();
-
-    // open the panel: the editor moves in
-    dock->show();
-    wait(100);
-    report(dock->hostsEditor() && editor->window() == w && editor->isVisible(), "brusheditorpanel-hosts-editor",
-           QStringLiteral("window %1").arg(editor->window()->metaObject()->className()));
-
-    // the toolbar button / shortcut brings the panel forward, no empty popup
-    QMetaObject::invokeMethod(box, "togglePresetEditor", Qt::DirectConnection);
-    wait(50);
-    bool emptyPopup = false;
-    for (QWidget *tl : QApplication::topLevelWidgets()) {
-        if (tl->isVisible() && tl->inherits("KisPopupButtonFrame")) emptyPopup = true;
-    }
-    report(!emptyPopup && dock->isVisible() && editor->isVisible(), "brusheditorpanel-button-raises-panel", QString());
-
-    // floating keeps it inside
-    dock->setFloating(true);
-    wait(100);
-    report(dock->hostsEditor() && editor->isVisible(), "brusheditorpanel-floating", QString());
-    dock->setFloating(false);
-    wait(50);
-
-    // close the panel: back to the popup
-    dock->close();
-    wait(100);
-    report(!dock->hostsEditor() && editor->window() != w, "brusheditorpanel-closed-back-to-popup",
-           QStringLiteral("window %1").arg(editor->window()->metaObject()->className()));
-    QMetaObject::invokeMethod(box, "togglePresetEditor", Qt::DirectConnection);
-    wait(100);
-    report(editor->isVisible(), "brusheditorpanel-popup-works-again", QString());
-    QMetaObject::invokeMethod(box, "togglePresetEditor", Qt::DirectConnection);
-    wait(50);
-}
-
-
-// Giga Sketch: finding things in the brush editor: option search, page descriptions, sample
-// strokes in the brush list (GigaPresetStrokeThumbnails), size range per brush.
-void testBrushFind(KisMainWindow *w)
-{
-    KisDocument *doc = openTestDocument(w);
-    KisView *view = w->activeView();
-    if (!doc || !view) { report(false, "setup", QStringLiteral("no document")); return; }
-    KisViewManager *vm = view->viewManager();
-    w->setActiveView(view);
-    vm->setCurrentView(view);
-    pump(10);
-    auto wait = [](int ms) { QElapsedTimer t; t.start(); while (t.elapsed() < ms) { pump(1); QThread::msleep(5); } };
-
-    QWidget *editor = nullptr;
-    for (QWidget *wd : QApplication::allWidgets()) {
-        if (wd->objectName() == QLatin1String("KisPaintOpPresetsEditor")) editor = wd;
-    }
-    if (!editor) { report(false, "setup", QStringLiteral("no editor")); return; }
-    QWidget *editorWindow = editor->window();
-    editorWindow->show();
-    KisPaintOpPresetSP preset = KisResourceServerProvider::instance()->paintOpPresetServer()
-                                    ->resource(QString(), QString(), QStringLiteral("b) Basic-5 Size Opacity"));
-    if (!preset) { report(false, "setup", QStringLiteral("no preset")); return; }
-    vm->paintOpBox()->resourceSelected(preset);
-    pump(20);
-
-    // 1. search
-    QLineEdit *search = nullptr;
-    for (QLineEdit *e : editor->findChildren<QLineEdit *>(QStringLiteral("GigaBrushOptionSearch"))) if (e->isVisibleTo(editor)) search = e;
-    KisCategorizedListView *list = nullptr;
-    for (KisCategorizedListView *l : editor->findChildren<KisCategorizedListView *>()) if (l->isVisibleTo(editor)) list = l;
-    report(search && list, "brushfind-search-box", QString());
-    if (search && list) {
-        auto visibleOptions = [&]() {
-            QStringList v;
-            for (int r = 0; r < list->model()->rowCount(); r++) {
-                const QModelIndex i = list->model()->index(r, 0);
-                if (!list->isRowHidden(r) && !i.data(__CategorizedListModelBase::IsHeaderRole).toBool()) v << i.data().toString();
-            }
-            return v;
-        };
-        const int all = visibleOptions().size();
-        search->setText(QStringLiteral("grain"));
-        pump(5);
-        const QStringList grain = visibleOptions();
-        report(grain.contains(i18n("Pattern")) && grain.size() < all, "brushfind-keyword", grain.join(QStringLiteral(", ")));
-        search->setText(QStringLiteral("dual"));
-        pump(5);
-        const QStringList dual = visibleOptions();
-        report(!dual.isEmpty() && dual.size() < all, "brushfind-dual-finds-masked-brush", dual.join(QStringLiteral(", ")));
-        search->clear();
-        pump(5);
-        report(visibleOptions().size() == all, "brushfind-clear-shows-all", QString::number(visibleOptions().size()));
-
-        // 2. description above the page
-        QLabel *desc = editor->findChild<QLabel *>(QStringLiteral("GigaBrushOptionDescription"));
-        for (QLabel *l : editor->findChildren<QLabel *>(QStringLiteral("GigaBrushOptionDescription"))) if (l->isVisibleTo(editor) || l->parentWidget()->isVisibleTo(editor)) desc = l;
-        for (int r = 0; r < list->model()->rowCount(); r++) {
-            const QModelIndex i = list->model()->index(r, 0);
-            if (i.data().toString() == i18n("Size")) { list->setCurrentIndex(i); Q_EMIT list->clicked(i); break; }
-        }
-        pump(5);
-        report(desc && !desc->text().isEmpty() && desc->isVisibleTo(editor), "brushfind-description", desc ? desc->text() : QString());
-    }
-
-    // 3. a sample stroke for the brush list
-    KisResourceModel model(ResourceType::PaintOpPresets);
-    const QModelIndex idx = model.indexForResourceId(preset->resourceId());
-    const QString md5 = idx.data(Qt::UserRole + KisAbstractResourceModel::MD5).toString();
-    QImage stroke = GigaPresetStrokeThumbnails::instance()->thumbnail(preset->resourceId(), md5);
-    QElapsedTimer t;
-    t.start();
-    while (stroke.isNull() && t.elapsed() < 10000) { wait(50); stroke = GigaPresetStrokeThumbnails::instance()->thumbnail(preset->resourceId(), md5); }
-    int painted = 0;
-    for (int y = 0; y < stroke.height(); y += 2) for (int x = 0; x < stroke.width(); x += 2) if (qAlpha(stroke.pixel(x, y)) > 64) painted++;
-    report(!stroke.isNull() && painted > 50, "brushfind-stroke-thumbnail",
-           QStringLiteral("%1x%2, %3 painted samples, %4 ms").arg(stroke.width()).arg(stroke.height()).arg(painted).arg(t.elapsed()));
-    report(!QDir(GigaPresetStrokeThumbnails::instance()->cacheDir()).entryList(QStringList() << QStringLiteral("*.png")).isEmpty(),
-           "brushfind-stroke-cached-on-disk", GigaPresetStrokeThumbnails::instance()->cacheDir());
-
-    // 4. size range per brush: the options bar slider follows
-    KisPaintOpPresetSP cur = view->canvasBase()->resourceManager()->resource(KoCanvasResource::CurrentPaintOpPreset).value<KisPaintOpPresetSP>();
-    cur->settings()->setProperty("GigaSizeRange/Min", 2.0);
-    cur->settings()->setProperty("GigaSizeRange/Max", 40.0);
-    wait(300);
-    KisDoubleSliderSpinBox *sizeSlider = nullptr;
-    for (QWidget *wd : QApplication::allWidgets()) {
-        // the options bar's size sliders (the brush popup's is made on first use)
-        if (QLatin1String(wd->metaObject()->className()) == QLatin1String("GigaBrushSizeSpinBox")
-                && !wd->window()->inherits("GigaBrushPopup")) sizeSlider = static_cast<KisDoubleSliderSpinBox *>(wd);
-    }
-    report(sizeSlider && qAbs(sizeSlider->maximum() - 40.0) < 0.01 && qAbs(sizeSlider->minimum() - 2.0) < 0.01,
-           "brushfind-size-range", sizeSlider ? QStringLiteral("%1..%2").arg(sizeSlider->minimum()).arg(sizeSlider->maximum()) : QStringLiteral("no slider"));
-    cur->settings()->setProperty("GigaSizeRange/Min", 0.0);
-    cur->settings()->setProperty("GigaSizeRange/Max", 0.0);
-    wait(300);
-    report(sizeSlider && sizeSlider->maximum() > 100, "brushfind-size-range-off", sizeSlider ? QString::number(sizeSlider->maximum()) : QString());
-    editorWindow->hide();
-}
-
-
-// Giga Sketch: the scratchpad repeats the last test stroke after a brush change (GigaScratchReplay).
-void testScratchReplay(KisMainWindow *w)
-{
-    KisDocument *doc = openTestDocument(w);
-    KisView *view = w->activeView();
-    if (!doc || !view) { report(false, "setup", QStringLiteral("no document")); return; }
-    KisViewManager *vm = view->viewManager();
-    w->setActiveView(view);
-    vm->setCurrentView(view);
-    pump(10);
-    auto wait = [](int ms) { QElapsedTimer t; t.start(); while (t.elapsed() < ms) { pump(1); QThread::msleep(4); } };
-
-    QWidget *editor = nullptr;
-    for (QWidget *wd : QApplication::allWidgets()) {
-        if (wd->objectName() == QLatin1String("KisPaintOpPresetsEditor")) editor = wd;
-    }
-    KisScratchPad *pad = editor ? editor->findChild<KisScratchPad *>() : nullptr;
-    GigaScratchReplay *replay = pad ? pad->findChild<GigaScratchReplay *>() : nullptr;
-    if (!pad || !replay) { report(false, "setup", QStringLiteral("no scratchpad / replay")); return; }
-    QWidget *editorWindow = editor->window();
-    editorWindow->show();
-    pump(10);
-    report(replay->toggleButton() && replay->toggleButton()->isVisibleTo(pad), "testpad-toggle", QString());
-    replay->setEnabled(true);
-
-    KisPaintOpPresetSP preset = KisResourceServerProvider::instance()->paintOpPresetServer()
-                                    ->resource(QString(), QString(), QStringLiteral("b) Basic-5 Size Opacity"));
-    if (!preset) { report(false, "setup", QStringLiteral("no preset")); return; }
-    vm->paintOpBox()->resourceSelected(preset);
-    pump(20);
-    KisPaintOpPresetSP cur = view->canvasBase()->resourceManager()->resource(KoCanvasResource::CurrentPaintOpPreset).value<KisPaintOpPresetSP>();
-    cur->settings()->setPaintOpSize(24);
-    wait(400);
-    pad->fillDefault();
-    pump(5);
-
-    // draw a horizontal line across the pad (widget coordinates -> pad events)
-    const int y = pad->height() / 2;
-    const int x0 = pad->width() / 5, x1 = pad->width() * 4 / 5;
-    auto ev = [&](QEvent::Type type, const QPoint &p, Qt::MouseButtons buttons) {
-        QMouseEvent me(type, p, pad->mapToGlobal(p), Qt::LeftButton, buttons, Qt::NoModifier);
-        KoPointerEvent kev(&me, pad->gigaWidgetToDocumentForTests().map(QPointF(p)));
-        if (type == QEvent::MouseButtonPress) pad->pointerPress(&kev);
-        else if (type == QEvent::MouseButtonRelease) pad->pointerRelease(&kev);
-        else pad->pointerMove(&kev);
-    };
-    ev(QEvent::MouseButtonPress, QPoint(x0, y), Qt::LeftButton);
-    for (int i = 1; i <= 30; i++) { ev(QEvent::MouseMove, QPoint(x0 + (x1 - x0) * i / 30, y), Qt::LeftButton); wait(8); }
-    ev(QEvent::MouseButtonRelease, QPoint(x1, y), Qt::NoButton);
-    wait(400);
-    report(replay->recordedEvents() > 10, "testpad-recorded", QString::number(replay->recordedEvents()));
-
-    auto thickness = [&]() {
-        // count painted rows at the middle of the line, in the pad's image
-        KisPaintDeviceSP d = pad->gigaPaintDeviceForTests();
-        const QPointF mid = pad->gigaWidgetToDocumentForTests().map(QPointF((x0 + x1) / 2, y));
-        const QPoint m = mid.toPoint();
-        int n = 0;
-        const QColor bg(Qt::white);
-        for (int dy = -60; dy <= 60; dy++) {
-            QColor q;
-            d->pixel(m.x(), m.y() + dy, &q);
-            if (qAbs(q.red() - bg.red()) + qAbs(q.green() - bg.green()) + qAbs(q.blue() - bg.blue()) > 120) n++;
-        }
-        return n;
-    };
-    const int thick = thickness();
-
-    // a smaller brush: the pad goes back to before the stroke and paints it again, thinner
-    // (only possible if the thick one was taken away first)
-    cur->settings()->setPaintOpSize(6);
-    wait(150 + 700);
-    while (replay->isReplaying()) wait(20);
-    wait(300);
-    const int thin = thickness();
-    report(thick >= 10 && thin >= 2 && thin * 2 <= thick, "testpad-replays-with-new-size",
-           QStringLiteral("before %1, after %2").arg(thick).arg(thin));
-
-    // regression (user report 2026-11-28: "Waiting for the action to complete" hung): brush
-    // changes while a replay runs, and clearing the pad mid-replay, never block or hang
-    {
-        QElapsedTimer total;
-        total.start();
-        qint64 longest = 0;
-        for (int i = 0; i < 12; i++) {
-            cur->settings()->setPaintOpSize(i % 2 ? 20 : 8);
-            QElapsedTimer one;
-            one.start();
-            wait(i == 6 ? 0 : 160); // lets replays start, then interrupts them
-            if (i == 6) { replay->replayNow(); pad->fillDefault(); }
-            longest = qMax(longest, one.elapsed());
-        }
-        QElapsedTimer settle;
-        settle.start();
-        while ((replay->isReplaying() || !doc) && settle.elapsed() < 5000) wait(20);
-        bool dialog = false;
-        for (QWidget *tl : QApplication::topLevelWidgets()) {
-            if (tl->isVisible() && tl->metaObject()->className() == QByteArray("KisAsyncActionFeedback")) dialog = true;
-        }
-        report(!replay->isReplaying() && longest < 1500 && !dialog, "testpad-no-hang-on-quick-changes",
-               QStringLiteral("longest step %1 ms, settled after %2 ms, total %3 ms").arg(longest).arg(settle.elapsed()).arg(total.elapsed()));
-        wait(600);
-        while (replay->isReplaying()) wait(20);
-    }
-
-    // replay off: a change leaves the pad alone
-    // regression (user report 2026-11-28, 2nd): drawing on the pad while a replay plays
-    {
-        cur->settings()->setPaintOpSize(12);
-        QElapsedTimer t;
-        t.start();
-        while (!replay->isReplaying() && t.elapsed() < 2000) wait(5);
-        const bool wasReplaying = replay->isReplaying();
-        wait(60); // mid-replay
-        QElapsedTimer one;
-        one.start();
-        const int y2 = y + 30;
-        ev(QEvent::MouseButtonPress, QPoint(x0, y2), Qt::LeftButton);
-        for (int i = 1; i <= 15; i++) { ev(QEvent::MouseMove, QPoint(x0 + (x1 - x0) * i / 15, y2), Qt::LeftButton); wait(8); }
-        ev(QEvent::MouseButtonRelease, QPoint(x1, y2), Qt::NoButton);
-        const qint64 took = one.elapsed();
-        wait(400);
-        // the pad must not be stuck: a fill (Krita's waiting lock) finishes quickly
-        QElapsedTimer f;
-        f.start();
-        pad->fillDefault();
-        const qint64 fillTook = f.elapsed();
-        report(wasReplaying && !replay->isReplaying() && replay->recordedEvents() >= 10 && took < 1500 && fillTook < 1500,
-               "testpad-draw-during-replay",
-               QStringLiteral("was replaying %1, recorded %2, stroke %3 ms, fill %4 ms").arg(wasReplaying)
-                   .arg(replay->recordedEvents()).arg(took).arg(fillTook));
-        wait(600);
-        while (replay->isReplaying()) wait(20);
-    }
-
-    const int beforeOff = thickness();
-    replay->setEnabled(false);
-    cur->settings()->setPaintOpSize(beforeOff > 12 ? 6 : 24);
-    wait(900);
-    report(!replay->isReplaying() && thickness() == beforeOff, "testpad-off",
-           QStringLiteral("%1 (was %2)").arg(thickness()).arg(beforeOff));
-    replay->setEnabled(true);
-    editorWindow->hide();
-}
-
-
-// Giga Sketch: live pen pressure on the brush editor's pressure curves (GigaPenPressure,
-// KisCurveWidget::setGigaShowPenInput).
-void testPressureDot(KisMainWindow *w)
-{
-    Q_UNUSED(w);
-    auto wait = [](int ms) { QElapsedTimer t; t.start(); while (t.elapsed() < ms) { pump(1); QThread::msleep(5); } };
-
-    // 1. throttled: many reports, few signals, the last value wins
-    int count = 0;
-    qreal lastMapped = -1;
-    QMetaObject::Connection c = QObject::connect(GigaPenPressure::instance(), &GigaPenPressure::sigPressure,
-                                                 [&](qreal, qreal mapped) { count++; lastMapped = mapped; });
-    QElapsedTimer t;
-    t.start();
-    for (int i = 0; i <= 100; i++) { GigaPenPressure::report(i / 100.0, i / 200.0); if (i % 10 == 0) pump(1); }
-    const qint64 took = t.elapsed();
-    wait(100);
-    QObject::disconnect(c);
-    report(count >= 1 && count <= 2 + int(took / 30), "pressuredot-throttled", QStringLiteral("%1 signals in %2 ms").arg(count).arg(took));
-    report(qAbs(lastMapped - 0.5) < 1e-9, "pressuredot-last-value", QString::number(lastMapped));
-
-    // 2. the dot is drawn on the curve at the pen's (mapped) pressure
-    KisCurveWidget curve;
-    curve.resize(200, 200);
-    curve.show();
-    curve.setGigaShowPenInput(true);
-    pump(5);
-    GigaPenPressure::report(0.3, 0.6);
-    wait(80);
-    const QImage img = curve.grab().toImage();
-    const QColor accent = QApplication::palette().color(QPalette::Highlight);
-    const int w1 = curve.width() - 1, h1 = curve.height() - 1;
-    const QPoint dot(qRound(0.6 * w1), qRound(h1 - 0.6 * h1)); // default curve: a straight line
-    const QColor at = img.pixelColor(dot.x() * img.width() / curve.width(), dot.y() * img.height() / curve.height());
-    const bool near = qAbs(at.red() - accent.red()) < 40 && qAbs(at.green() - accent.green()) < 40 && qAbs(at.blue() - accent.blue()) < 40;
-    report(near, "pressuredot-drawn", QStringLiteral("pixel %1, accent %2").arg(at.name()).arg(accent.name()));
-    curve.setGigaShowPenInput(false);
-    report(!curve.gigaShowsPenInput(), "pressuredot-off", QString());
-
-    // 3. the brush editor's Size page (Pressure sensor) shows it
-    bool editorHasDot = false;
-    for (QWidget *wd : QApplication::allWidgets()) {
-        if (KisCurveWidget *cw = qobject_cast<KisCurveWidget *>(wd)) {
-            if (cw->gigaShowsPenInput() && cw != &curve) editorHasDot = true;
-        }
-    }
-    report(editorHasDot, "pressuredot-editor-pressure-curve", QString());
-}
-
-
-// Giga Sketch: clearer saving in the brush editor (GigaSavedPresets, badge, Compare, Reset this
-// section, asking before overwriting a bundled brush).
-void testBrushSave(KisMainWindow *w)
-{
-    KisDocument *doc = openTestDocument(w);
-    KisView *view = w->activeView();
-    if (!doc || !view) { report(false, "setup", QStringLiteral("no document")); return; }
-    KisViewManager *vm = view->viewManager();
-    w->setActiveView(view);
-    vm->setCurrentView(view);
-    pump(10);
-    auto wait = [](int ms) { QElapsedTimer t; t.start(); while (t.elapsed() < ms) { pump(1); QThread::msleep(5); } };
-
-    QWidget *editor = nullptr;
-    for (QWidget *wd : QApplication::allWidgets()) {
-        if (wd->objectName() == QLatin1String("KisPaintOpPresetsEditor")) editor = wd;
-    }
-    if (!editor) { report(false, "setup", QStringLiteral("no brush editor")); return; }
-    QWidget *editorWindow = editor->window();
-    editorWindow->show();
-    pump(10);
-
-    KisPaintOpPresetSP preset = KisResourceServerProvider::instance()->paintOpPresetServer()
-                                    ->resource(QString(), QString(), QStringLiteral("c) Pencil-2"));
-    if (!preset) { report(false, "setup", QStringLiteral("no preset")); return; }
-    vm->paintOpBox()->resourceSelected(preset);
-    pump(20);
-    KisPaintOpPresetSP cur = view->canvasBase()->resourceManager()->resource(KoCanvasResource::CurrentPaintOpPreset).value<KisPaintOpPresetSP>();
-    info(QStringLiteral("storage '%1'").arg(cur->storageLocation()));
-    report(GigaSavedPresets::isBundled(cur), "brushsave-bundled-detected", cur->storageLocation());
-    report(!GigaSavedPresets::saved(cur).isEmpty(), "brushsave-saved-state-known", QString());
-    const qreal original = cur->settings()->paintOpSize();
-
-    // change it: badge in words + Compare
-    cur->settings()->setPaintOpSize(original + 17);
-    wait(300);
-    QMetaObject::invokeMethod(editor, "slotUpdatePresetSettings", Qt::DirectConnection);
-    pump(5);
-    QPushButton *badge = nullptr;
-    for (QPushButton *b : editor->findChildren<QPushButton *>()) if (b->objectName() == QLatin1String("dirtyPresetIndicatorButton")) badge = b;
-    QToolButton *compare = editor->findChild<QToolButton *>(QStringLiteral("GigaBrushEditorCompare"));
-    report(badge && badge->isVisibleTo(editor) && QString(badge->text()).remove(QLatin1Char('&')) == i18nc("brush editor badge", "Unsaved changes"),
-           "brushsave-badge", badge ? badge->text() : QStringLiteral("none"));
-    report(compare && compare->isVisibleTo(editor), "brushsave-compare-shown", QString());
-
-    // holding Compare shows the saved brush, the preset keeps the change
-    QMetaObject::invokeMethod(editor, "gigaShowSaved", Qt::DirectConnection, Q_ARG(bool, true));
-    pump(5);
-    const bool badgeSays = badge && QString(badge->text()).remove(QLatin1Char('&')) != i18nc("brush editor badge", "Unsaved changes");
-    QMetaObject::invokeMethod(editor, "gigaShowSaved", Qt::DirectConnection, Q_ARG(bool, false));
-    wait(400);
-    report(badgeSays && qAbs(cur->settings()->paintOpSize() - (original + 17)) < 0.01 && cur->isDirty(),
-           "brushsave-compare-keeps-changes", QString::number(cur->settings()->paintOpSize()));
-
-    // Reset this section (the brush tip page holds the size)
-    KisCategorizedListView *list = nullptr;
-    for (KisCategorizedListView *l : editor->findChildren<KisCategorizedListView *>()) if (l->isVisibleTo(editor)) list = l;
-    QModelIndex tipIndex;
-    if (list) {
-        for (int r = 0; r < list->model()->rowCount(); r++) {
-            const QModelIndex i = list->model()->index(r, 0);
-            // the first one; Masked Brush has a "Brush Tip" page too
-            if (!tipIndex.isValid() && i.data(Qt::DisplayRole).toString() == i18n("Brush Tip")) tipIndex = i;
-        }
-    }
-    {
-        const GigaSavedPresets::Snapshot sv = GigaSavedPresets::saved(cur);
-        const QMap<QString, QVariant> now = cur->settings()->getProperties();
-        QStringList diff;
-        for (auto it = now.constBegin(); it != now.constEnd(); ++it) if (sv.value(it.key()) != it.value()) diff << it.key();
-        info(QStringLiteral("changed keys: %1; list %2, tip %3").arg(diff.join(QStringLiteral(", "))).arg(list != nullptr).arg(tipIndex.isValid()));
-    }
-    if (tipIndex.isValid()) {
-        Q_EMIT list->gigaResetSectionTriggered(tipIndex);
-        wait(600);
-        report(qAbs(cur->settings()->paintOpSize() - original) < 0.01, "brushsave-reset-section",
-               QStringLiteral("size %1, saved %2").arg(cur->settings()->paintOpSize()).arg(original));
-    } else {
-        report(false, "brushsave-reset-section", QStringLiteral("no Brush Tip page"));
-    }
-
-    // Save on a bundled brush asks; Cancel keeps it unsaved
-    cur->settings()->setPaintOpSize(original + 5);
-    wait(200);
-    GigaSavedPresets::testAnswer() = 0;
-    QMetaObject::invokeMethod(editor, "slotSaveBrushPreset", Qt::DirectConnection);
-    pump(5);
-    GigaSavedPresets::testAnswer() = -1;
-    report(cur->isDirty() && qAbs(cur->settings()->paintOpSize() - (original + 5)) < 0.01, "brushsave-overwrite-cancel", QString());
-    editorWindow->hide();
-}
-
-
-// Giga Sketch: undo/redo in the brush editor (GigaPresetEditorUndo).
-void testEditorUndo(KisMainWindow *w)
-{
-    KisDocument *doc = openTestDocument(w);
-    KisView *view = w->activeView();
-    if (!doc || !view) { report(false, "setup", QStringLiteral("no document")); return; }
-    KisViewManager *vm = view->viewManager();
-    w->setActiveView(view);
-    vm->setCurrentView(view);
-    pump(10);
-    auto wait = [](int ms) { QElapsedTimer t; t.start(); while (t.elapsed() < ms) { pump(1); QThread::msleep(5); } };
-
-    QWidget *editor = nullptr;
-    for (QWidget *wd : QApplication::allWidgets()) {
-        if (wd->objectName() == QLatin1String("KisPaintOpPresetsEditor")) editor = wd;
-    }
-    GigaPresetEditorUndo *undo = editor ? editor->findChild<GigaPresetEditorUndo *>() : nullptr;
-    report(undo && undo->undoButton() && undo->redoButton(), "editorundo-buttons", QString());
-    if (!undo) return;
-
-    KisPaintOpPresetSP preset = KisResourceServerProvider::instance()->paintOpPresetServer()
-                                    ->resource(QString(), QString(), QStringLiteral("c) Pencil-2"));
-    if (!preset) { report(false, "setup", QStringLiteral("no preset")); return; }
-    vm->paintOpBox()->resourceSelected(preset);
-    pump(20);
-    KisPaintOpPresetSP cur = view->canvasBase()->resourceManager()->resource(KoCanvasResource::CurrentPaintOpPreset).value<KisPaintOpPresetSP>();
-    const qreal original = cur->settings()->paintOpSize();
-    const bool wasDirty = cur->isDirty();
-    report(!undo->canUndo(), "editorundo-empty-at-start", QString());
-
-    cur->settings()->setPaintOpSize(33);
-    wait(600);
-    report(undo->undoCount() == 1, "editorundo-one-step", QString::number(undo->undoCount()));
-    // a quick burst (slider drag) is one step
-    cur->settings()->setPaintOpSize(44);
-    wait(100);
-    cur->settings()->setPaintOpSize(55);
-    wait(600);
-    report(undo->undoCount() == 2, "editorundo-burst-is-one-step", QString::number(undo->undoCount()));
-
-    undo->undo();
-    pump(10);
-    report(qRound(cur->settings()->paintOpSize()) == 33, "editorundo-undo", QString::number(cur->settings()->paintOpSize()));
-    undo->undo();
-    pump(10);
-    report(qAbs(cur->settings()->paintOpSize() - original) < 0.01 && cur->isDirty() == wasDirty, "editorundo-undo-to-start-clean",
-           QStringLiteral("size %1 (was %2), dirty %3 (was %4)").arg(cur->settings()->paintOpSize()).arg(original)
-               .arg(cur->isDirty()).arg(wasDirty));
-    report(!undo->canUndo() && undo->canRedo(), "editorundo-stacks", QString());
-    undo->redo();
-    pump(10);
-    report(qRound(cur->settings()->paintOpSize()) == 33 && cur->isDirty(), "editorundo-redo",
-           QString::number(cur->settings()->paintOpSize()));
-
-    // Ctrl+Z while the editor has the keyboard: the brush, not the canvas
-    const bool shown = editor->isVisible();
-    QWidget *editorWindow = editor->window();
-    if (!shown) { editorWindow->show(); editor->show(); }
-    pump(5);
-    info(QStringLiteral("editor visible %1, window %2").arg(editor->isVisible()).arg(editorWindow->metaObject()->className()));
-    const int canvasUndoIndex = doc->undoStack()->index();
-    QKeyEvent ov(QEvent::ShortcutOverride, Qt::Key_Z, Qt::ControlModifier);
-    QApplication::sendEvent(editor, &ov);
-    QKeyEvent press(QEvent::KeyPress, Qt::Key_Z, Qt::ControlModifier);
-    QApplication::sendEvent(editor, &press);
-    pump(10);
-    report(ov.isAccepted() && qAbs(cur->settings()->paintOpSize() - original) < 0.01 && doc->undoStack()->index() == canvasUndoIndex,
-           "editorundo-ctrl-z", QString::number(cur->settings()->paintOpSize()));
-    if (!shown) editorWindow->hide();
-
-    // another brush: a fresh history
-    KisPaintOpPresetSP other = KisResourceServerProvider::instance()->paintOpPresetServer()
-                                   ->resource(QString(), QString(), QStringLiteral("b) Basic-5 Size Opacity"));
-    if (other) {
-        vm->paintOpBox()->resourceSelected(other);
-        pump(20);
-        report(!undo->canUndo() && !undo->canRedo(), "editorundo-new-brush-new-history", QString());
-    }
-}
-
-
-// Giga Sketch: moving grain (KisTextureOptionData::gigaGrainMode). Fixed to the canvas, two dabs
-// at different places show different parts of the pattern; moving with the stroke, they get the
-// same part (identical pixels).
-void testMovingGrain(KisMainWindow *w)
-{
-    KisDocument *doc = openTestDocument(w);
-    KisView *view = w->activeView();
-    KisCanvas2 *canvas = view ? view->canvasBase() : nullptr;
-    if (!doc || !canvas) { report(false, "setup", QStringLiteral("no document/canvas")); return; }
-    KisImageSP image = doc->image();
-    KisViewManager *vm = view->viewManager();
-    w->setActiveView(view);
-    vm->setCurrentView(view);
-    pump(10);
-    auto pass = [&](int ms, bool waitIdle = true) {
-        QElapsedTimer t;
-        t.start();
-        while (t.elapsed() < ms) { pump(1); QThread::msleep(5); }
-        t.restart();
-        while (waitIdle && !image->isIdle() && t.elapsed() < 5000) { pump(1); QThread::msleep(5); }
-        pump(5);
-    };
-    KisNodeSP layer = image->root()->firstChild();
-    layer->paintDevice()->setDefaultPixel(KoColor::createTransparent(layer->paintDevice()->colorSpace()));
-    layer->paintDevice()->clear();
-    layer->setDirty();
-    vm->nodeManager()->slotNonUiActivatedNode(layer);
-    pump(5);
-    if (vm->activeNode() != layer) {
-        view->setCurrentNode(layer);
-        canvas->resourceManager()->setResource(KoCanvasResource::CurrentKritaNode, QVariant::fromValue(KisNodeWSP(layer)));
-    }
-    pass(100);
-
-    // a bundled pixel brush with a pattern
-    KisPaintOpPresetSP textured;
-    KisResourceModel model(ResourceType::PaintOpPresets);
-    for (int r = 0; r < model.rowCount() && !textured; r++) {
-        KisPaintOpPresetSP p = model.resourceForIndex(model.index(r, 0)).dynamicCast<KisPaintOpPreset>();
-        if (p && p->paintOp().id() == QLatin1String("paintbrush") && p->settings()->getBool("Texture/Pattern/Enabled")) textured = p;
-    }
-    if (!textured) { report(false, "setup", QStringLiteral("no textured preset")); return; }
-    // a plain round brush with that preset's pattern (the bundled textured brushes have
-    // fades and wet edges that hide what this test looks at)
-    KisPaintOpPresetSP plain = KisResourceServerProvider::instance()->paintOpPresetServer()
-                                   ->resource(QString(), QString(), QStringLiteral("b) Basic-5 Size Opacity"));
-    if (plain) {
-        Q_FOREACH (const QString &key, textured->settings()->getPropertiesKeys()) {
-            if (key.startsWith(QLatin1String("Texture/"))) plain->settings()->setProperty(key, textured->settings()->getProperty(key));
-        }
-        textured = plain;
-    }
-    vm->paintOpBox()->resourceSelected(textured);
-    pump(20);
-    KoToolManager::instance()->switchToolRequested(QStringLiteral("KritaShape/KisToolBrush"));
-    pump(20);
-    KisTool *brush = dynamic_cast<KisTool *>(KoToolManager::instance()->toolById(canvas, QStringLiteral("KritaShape/KisToolBrush")));
-    if (!brush) { report(false, "setup", QStringLiteral("no brush tool")); return; }
-    KoCanvasResourceProvider *res = canvas->resourceManager();
-    KisPaintOpPresetSP preset = res->resource(KoCanvasResource::CurrentPaintOpPreset).value<KisPaintOpPresetSP>();
-    preset->settings()->setPaintOpSize(40.0);
-    res->setResource(KoCanvasResource::Opacity, 1.0);
-    pass(50);
-    info(QStringLiteral("preset %1, texture mode %2").arg(preset->name())
-             .arg(preset->settings()->getInt("Texture/Pattern/TexturingMode")));
-
-    QWidget *cw = canvas->canvasWidget();
-    const QPointF centerImg = canvas->coordinatesConverter()->widgetToImage(QPointF(cw->rect().center()));
-    auto toWidget = [&](const QPointF &imagePt) { return canvas->coordinatesConverter()->imageToWidget(imagePt).toPoint(); };
-    auto setGrain = [&](int mode, qreal movement) {
-        preset->settings()->setProperty("Texture/Pattern/GigaGrainMode", mode);
-        preset->settings()->setProperty("Texture/Pattern/GigaGrainMovement", movement);
-        pump(5);
-    };
-
-    // Two taps at different places: moving grain gives both dabs the same part of the
-    // pattern (identical pixels), fixed grain shows different parts of it.
-    auto tapPair = [&](int idx) {
-        const QPointF p1(centerImg.x() - 200 + 0.5, centerImg.y() - 170 - 60 * idx + 0.5);
-        const QPointF p2 = p1 + QPointF(137, 0);
-        auto tap = [&](const QPointF &img) {
-            const QPoint wp = toWidget(img);
-            const QPointF doc = canvas->coordinatesConverter()->imageToDocument(img);
-            for (int phase = 0; phase < 2; phase++) {
-                QMouseEvent e(phase == 0 ? QEvent::MouseButtonPress : QEvent::MouseButtonRelease, wp, cw->mapToGlobal(wp),
-                              Qt::LeftButton, phase == 1 ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
-                QSpontaneKeyEvent::setSpontaneous(&e);
-                KoPointerEvent ev(&e, doc);
-                if (phase == 0) brush->beginPrimaryAction(&ev); else brush->endPrimaryAction(&ev);
-            }
-            pass(300);
-        };
-        tap(p1);
-        tap(p2);
-        int diff = 0, painted = 0;
-        for (int dy = -15; dy <= 15; dy++) for (int dx = -15; dx <= 15; dx++) {
-            QColor a, b;
-            layer->paintDevice()->pixel(int(p1.x()) + dx, int(p1.y()) + dy, &a);
-            layer->paintDevice()->pixel(int(p2.x()) + dx, int(p2.y()) + dy, &b);
-            diff += qAbs(a.alpha() - b.alpha());
-            if (a.alpha() > 0) painted++;
-        }
-        return QPair<int, int>(diff, painted);
-    };
-    setGrain(0, 0.5);
-    const QPair<int, int> fixedTaps = tapPair(0);
-    setGrain(1, 0.0);
-    const QPair<int, int> movingTaps = tapPair(1);
-    const QString tapDetail = QStringLiteral("fixed diff %1 (%2 px), moving diff %3 (%4 px)")
-                                  .arg(fixedTaps.first).arg(fixedTaps.second).arg(movingTaps.first).arg(movingTaps.second);
-    report(fixedTaps.second > 50 && fixedTaps.first > 200, "grain-fixed-taps-differ", tapDetail);
-    report(movingTaps.second > 50 && movingTaps.first < fixedTaps.first / 4, "grain-moving-taps-same", tapDetail);
-
-    setGrain(0, 0.5);
-}
-
-// Giga Sketch: stabilizer saved with the brush (KisSmoothingOptions::gigaSetCurrentPreset).
-void testBrushStabilizer(KisMainWindow *w)
-{
-    KisDocument *doc = openTestDocument(w);
-    KisView *view = w->activeView();
-    KisCanvas2 *canvas = view ? view->canvasBase() : nullptr;
-    if (!doc || !canvas) { report(false, "setup", QStringLiteral("no document/canvas")); return; }
-    KisViewManager *vm = view->viewManager();
-    w->setActiveView(view);
-    vm->setCurrentView(view);
-    pump(10);
-    KoToolManager::instance()->switchToolRequested(QStringLiteral("KritaShape/KisToolBrush"));
-    pump(20);
-    KisTool *brush = dynamic_cast<KisTool *>(KoToolManager::instance()->toolById(canvas, QStringLiteral("KritaShape/KisToolBrush")));
-    if (!brush) { report(false, "setup", QStringLiteral("no brush tool")); return; }
-    brush->optionWidgets();
-    pump(5);
-    QObject *optObj = nullptr;
-    QMetaObject::invokeMethod(brush, "gigaSmoothingOptions", Qt::DirectConnection, Q_RETURN_ARG(QObject *, optObj));
-    KisSmoothingOptions *o = qobject_cast<KisSmoothingOptions *>(optObj);
-    if (!o) { report(false, "setup", QStringLiteral("no smoothing options")); return; }
-    KoCanvasResourceProvider *res = canvas->resourceManager();
-    auto wait = [](int ms) { QElapsedTimer t; t.start(); while (t.elapsed() < ms) { pump(1); QThread::msleep(5); } };
-
-    KisPaintOpPresetResourceServer *server = KisResourceServerProvider::instance()->paintOpPresetServer();
-    KisPaintOpPresetSP a = server->resource(QString(), QString(), QStringLiteral("b) Basic-5 Size Opacity"));
-    KisPaintOpPresetSP b = server->resource(QString(), QString(), QStringLiteral("c) Pencil-2"));
-    if (!a || !b) { report(false, "setup", QStringLiteral("presets missing")); return; }
-    auto current = [&]() { return res->resource(KoCanvasResource::CurrentPaintOpPreset).value<KisPaintOpPresetSP>(); };
-    auto pick = [&](KisPaintOpPresetSP p) { vm->paintOpBox()->resourceSelected(p); pump(20); };
-
-    // the tool's own setting: Basic
-    pick(a);
-    o->setSmoothingType(KisSmoothingOptions::SIMPLE_SMOOTHING);
-    wait(700); // the config write is delayed 500 ms
-    report(!o->gigaIsSavedWithPreset(), "brushstab-default-not-saved", QString());
-
-    // 1. popup checkbox: brush A keeps its own stabilizer
-    GigaBrushPopup::setRightClickMode(GigaBrushPopup::BrushPopup);
-    GigaBrushPopup *popup = dynamic_cast<GigaBrushPopup *>(brush->popupWidget());
-    if (!popup) { report(false, "setup", QStringLiteral("no brush popup")); return; }
-    popup->setTool(brush);
-    popup->popup(canvas->canvasWidget()->rect().center());
-    pump(10);
-    report(popup->smoothingSavedCheck() && popup->smoothingSavedCheck()->isVisible()
-           && !popup->smoothingSavedCheck()->isChecked(), "brushstab-popup-checkbox", QString());
-    popup->smoothingSavedCheck()->setChecked(true);
-    pump(5);
-    popup->smoothingModeCombo()->setCurrentIndex(KisSmoothingOptions::STABILIZER);
-    pump(5);
-    popup->dismiss();
-    wait(700);
-    KisPaintOpPresetSP cur = current();
-    report(cur && cur->settings()->getBool("GigaStabilizer/Saved")
-           && cur->settings()->getInt("GigaStabilizer/Type") == KisSmoothingOptions::STABILIZER,
-           "brushstab-written-to-brush", cur ? QString::number(cur->settings()->getInt("GigaStabilizer/Type", -1)) : QString());
-    report(KisConfig(true).lineSmoothingType() == KisSmoothingOptions::SIMPLE_SMOOTHING, "brushstab-tool-config-untouched",
-           QString::number(KisConfig(true).lineSmoothingType()));
-
-    // 2. brush B (no saved stabilizer): the tool's own comes back
-    pick(b);
-    report(o->smoothingType() == KisSmoothingOptions::SIMPLE_SMOOTHING && !o->gigaIsSavedWithPreset(),
-           "brushstab-other-brush-tool-setting", QString::number(o->smoothingType()));
-
-    // 3. back to A: its stabilizer again, Tool Options shows it
-    pick(a);
-    report(o->smoothingType() == KisSmoothingOptions::STABILIZER && o->gigaIsSavedWithPreset(),
-           "brushstab-back-to-brush", QString::number(o->smoothingType()));
-    QComboBox *toolCombo = nullptr;
-    for (QWidget *ow : brush->optionWidgets()) {
-        for (QComboBox *cb : ow->findChildren<QComboBox *>()) {
-            if (cb->count() == 6 && cb->itemText(5).contains(QStringLiteral("Curve"))) toolCombo = cb;
-        }
-    }
-    report(!toolCombo || toolCombo->currentIndex() == KisSmoothingOptions::STABILIZER, "brushstab-tooloptions",
-           toolCombo ? QString::number(toolCombo->currentIndex()) : QStringLiteral("no combo found"));
-
-    // 4. edits while A is current go to A, not to the tool
-    o->setCurveAmount(0.9);
-    wait(700);
-    report(qAbs(current()->settings()->getDouble("GigaStabilizer/CurveAmount") - 0.9) < 1e-6
-           && qAbs(KisConfig(true).readEntry<qreal>("GigaCurveSmoothingAmount", 0.5) - 0.9) > 1e-6,
-           "brushstab-edits-go-to-brush", QStringLiteral("brush %1, config %2, bound %3")
-               .arg(current()->settings()->getDouble("GigaStabilizer/CurveAmount", -1))
-               .arg(KisConfig(true).readEntry<qreal>("GigaCurveSmoothingAmount", -1)).arg(o->gigaIsSavedWithPreset()));
-
-    // 4b. a change in the brush editor rewrites the preset from its pages: the saved stabilizer stays
-    QMetaObject::invokeMethod(vm->paintOpBox(), "slotGuiChangedCurrentPreset", Qt::DirectConnection);
-    pump(5);
-    report(current()->settings()->getBool("GigaStabilizer/Saved", false)
-           && current()->settings()->getInt("GigaStabilizer/Type", -1) == KisSmoothingOptions::STABILIZER,
-           "brushstab-survives-editor-change", QString());
-
-    // 5. unchecking: A forgets it, the tool's own comes back
-    popup->popup(canvas->canvasWidget()->rect().center());
-    pump(10);
-    report(popup->smoothingSavedCheck()->isChecked(), "brushstab-popup-shows-saved", QString());
-    popup->smoothingSavedCheck()->setChecked(false);
-    pump(5);
-    popup->dismiss();
-    pump(5);
-    report(!current()->settings()->getBool("GigaStabilizer/Saved", false)
-           && o->smoothingType() == KisSmoothingOptions::SIMPLE_SMOOTHING, "brushstab-unsave",
-           QString::number(o->smoothingType()));
-}
-
-
 // Giga Sketch: brush taper (brushengine/GigaTaper.h). Paints straight strokes with the mouse and
 // measures the line's thickness near the start, in the middle and near the end.
 void testBrushTaper(KisMainWindow *w)
@@ -6360,6 +5603,758 @@ void testBrushTaper(KisMainWindow *w)
 
     setTaper(0, 0);
     setMode(KisSmoothingOptions::CURVE_SMOOTHING);
+}
+
+
+// Giga Sketch: stabilizer saved with the brush (KisSmoothingOptions::gigaSetCurrentPreset).
+void testBrushStabilizer(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    KisCanvas2 *canvas = view ? view->canvasBase() : nullptr;
+    if (!doc || !canvas) { report(false, "setup", QStringLiteral("no document/canvas")); return; }
+    KisViewManager *vm = view->viewManager();
+    w->setActiveView(view);
+    vm->setCurrentView(view);
+    pump(10);
+    KoToolManager::instance()->switchToolRequested(QStringLiteral("KritaShape/KisToolBrush"));
+    pump(20);
+    KisTool *brush = dynamic_cast<KisTool *>(KoToolManager::instance()->toolById(canvas, QStringLiteral("KritaShape/KisToolBrush")));
+    if (!brush) { report(false, "setup", QStringLiteral("no brush tool")); return; }
+    brush->optionWidgets();
+    pump(5);
+    QObject *optObj = nullptr;
+    QMetaObject::invokeMethod(brush, "gigaSmoothingOptions", Qt::DirectConnection, Q_RETURN_ARG(QObject *, optObj));
+    KisSmoothingOptions *o = qobject_cast<KisSmoothingOptions *>(optObj);
+    if (!o) { report(false, "setup", QStringLiteral("no smoothing options")); return; }
+    KoCanvasResourceProvider *res = canvas->resourceManager();
+    auto wait = [](int ms) { QElapsedTimer t; t.start(); while (t.elapsed() < ms) { pump(1); QThread::msleep(5); } };
+
+    KisPaintOpPresetResourceServer *server = KisResourceServerProvider::instance()->paintOpPresetServer();
+    KisPaintOpPresetSP a = server->resource(QString(), QString(), QStringLiteral("b) Basic-5 Size Opacity"));
+    KisPaintOpPresetSP b = server->resource(QString(), QString(), QStringLiteral("c) Pencil-2"));
+    if (!a || !b) { report(false, "setup", QStringLiteral("presets missing")); return; }
+    auto current = [&]() { return res->resource(KoCanvasResource::CurrentPaintOpPreset).value<KisPaintOpPresetSP>(); };
+    auto pick = [&](KisPaintOpPresetSP p) { vm->paintOpBox()->resourceSelected(p); pump(20); };
+
+    // the tool's own setting: Basic
+    pick(a);
+    o->setSmoothingType(KisSmoothingOptions::SIMPLE_SMOOTHING);
+    wait(700); // the config write is delayed 500 ms
+    report(!o->gigaIsSavedWithPreset(), "brushstab-default-not-saved", QString());
+
+    // 1. popup checkbox: brush A keeps its own stabilizer
+    GigaBrushPopup::setRightClickMode(GigaBrushPopup::BrushPopup);
+    GigaBrushPopup *popup = dynamic_cast<GigaBrushPopup *>(brush->popupWidget());
+    if (!popup) { report(false, "setup", QStringLiteral("no brush popup")); return; }
+    popup->setTool(brush);
+    popup->popup(canvas->canvasWidget()->rect().center());
+    pump(10);
+    report(popup->smoothingSavedCheck() && popup->smoothingSavedCheck()->isVisible()
+           && !popup->smoothingSavedCheck()->isChecked(), "brushstab-popup-checkbox", QString());
+    popup->smoothingSavedCheck()->setChecked(true);
+    pump(5);
+    popup->smoothingModeCombo()->setCurrentIndex(KisSmoothingOptions::STABILIZER);
+    pump(5);
+    popup->dismiss();
+    wait(700);
+    KisPaintOpPresetSP cur = current();
+    report(cur && cur->settings()->getBool("GigaStabilizer/Saved")
+           && cur->settings()->getInt("GigaStabilizer/Type") == KisSmoothingOptions::STABILIZER,
+           "brushstab-written-to-brush", cur ? QString::number(cur->settings()->getInt("GigaStabilizer/Type", -1)) : QString());
+    report(KisConfig(true).lineSmoothingType() == KisSmoothingOptions::SIMPLE_SMOOTHING, "brushstab-tool-config-untouched",
+           QString::number(KisConfig(true).lineSmoothingType()));
+
+    // 2. brush B (no saved stabilizer): the tool's own comes back
+    pick(b);
+    report(o->smoothingType() == KisSmoothingOptions::SIMPLE_SMOOTHING && !o->gigaIsSavedWithPreset(),
+           "brushstab-other-brush-tool-setting", QString::number(o->smoothingType()));
+
+    // 3. back to A: its stabilizer again, Tool Options shows it
+    pick(a);
+    report(o->smoothingType() == KisSmoothingOptions::STABILIZER && o->gigaIsSavedWithPreset(),
+           "brushstab-back-to-brush", QString::number(o->smoothingType()));
+    QComboBox *toolCombo = nullptr;
+    for (QWidget *ow : brush->optionWidgets()) {
+        for (QComboBox *cb : ow->findChildren<QComboBox *>()) {
+            if (cb->count() == 6 && cb->itemText(5).contains(QStringLiteral("Curve"))) toolCombo = cb;
+        }
+    }
+    report(!toolCombo || toolCombo->currentIndex() == KisSmoothingOptions::STABILIZER, "brushstab-tooloptions",
+           toolCombo ? QString::number(toolCombo->currentIndex()) : QStringLiteral("no combo found"));
+
+    // 4. edits while A is current go to A, not to the tool
+    o->setCurveAmount(0.9);
+    wait(700);
+    report(qAbs(current()->settings()->getDouble("GigaStabilizer/CurveAmount") - 0.9) < 1e-6
+           && qAbs(KisConfig(true).readEntry<qreal>("GigaCurveSmoothingAmount", 0.5) - 0.9) > 1e-6,
+           "brushstab-edits-go-to-brush", QStringLiteral("brush %1, config %2, bound %3")
+               .arg(current()->settings()->getDouble("GigaStabilizer/CurveAmount", -1))
+               .arg(KisConfig(true).readEntry<qreal>("GigaCurveSmoothingAmount", -1)).arg(o->gigaIsSavedWithPreset()));
+
+    // 4b. a change in the brush editor rewrites the preset from its pages: the saved stabilizer stays
+    QMetaObject::invokeMethod(vm->paintOpBox(), "slotGuiChangedCurrentPreset", Qt::DirectConnection);
+    pump(5);
+    report(current()->settings()->getBool("GigaStabilizer/Saved", false)
+           && current()->settings()->getInt("GigaStabilizer/Type", -1) == KisSmoothingOptions::STABILIZER,
+           "brushstab-survives-editor-change", QString());
+
+    // 5. unchecking: A forgets it, the tool's own comes back
+    popup->popup(canvas->canvasWidget()->rect().center());
+    pump(10);
+    report(popup->smoothingSavedCheck()->isChecked(), "brushstab-popup-shows-saved", QString());
+    popup->smoothingSavedCheck()->setChecked(false);
+    pump(5);
+    popup->dismiss();
+    pump(5);
+    report(!current()->settings()->getBool("GigaStabilizer/Saved", false)
+           && o->smoothingType() == KisSmoothingOptions::SIMPLE_SMOOTHING, "brushstab-unsave",
+           QString::number(o->smoothingType()));
+}
+
+
+// Giga Sketch: moving grain (KisTextureOptionData::gigaGrainMode). Fixed to the canvas, two dabs
+// at different places show different parts of the pattern; moving with the stroke, they get the
+// same part (identical pixels).
+void testMovingGrain(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    KisCanvas2 *canvas = view ? view->canvasBase() : nullptr;
+    if (!doc || !canvas) { report(false, "setup", QStringLiteral("no document/canvas")); return; }
+    KisImageSP image = doc->image();
+    KisViewManager *vm = view->viewManager();
+    w->setActiveView(view);
+    vm->setCurrentView(view);
+    pump(10);
+    auto pass = [&](int ms, bool waitIdle = true) {
+        QElapsedTimer t;
+        t.start();
+        while (t.elapsed() < ms) { pump(1); QThread::msleep(5); }
+        t.restart();
+        while (waitIdle && !image->isIdle() && t.elapsed() < 5000) { pump(1); QThread::msleep(5); }
+        pump(5);
+    };
+    KisNodeSP layer = image->root()->firstChild();
+    layer->paintDevice()->setDefaultPixel(KoColor::createTransparent(layer->paintDevice()->colorSpace()));
+    layer->paintDevice()->clear();
+    layer->setDirty();
+    vm->nodeManager()->slotNonUiActivatedNode(layer);
+    pump(5);
+    if (vm->activeNode() != layer) {
+        view->setCurrentNode(layer);
+        canvas->resourceManager()->setResource(KoCanvasResource::CurrentKritaNode, QVariant::fromValue(KisNodeWSP(layer)));
+    }
+    pass(100);
+
+    // a bundled pixel brush with a pattern
+    KisPaintOpPresetSP textured;
+    KisResourceModel model(ResourceType::PaintOpPresets);
+    for (int r = 0; r < model.rowCount() && !textured; r++) {
+        KisPaintOpPresetSP p = model.resourceForIndex(model.index(r, 0)).dynamicCast<KisPaintOpPreset>();
+        if (p && p->paintOp().id() == QLatin1String("paintbrush") && p->settings()->getBool("Texture/Pattern/Enabled")) textured = p;
+    }
+    if (!textured) { report(false, "setup", QStringLiteral("no textured preset")); return; }
+    // a plain round brush with that preset's pattern (the bundled textured brushes have
+    // fades and wet edges that hide what this test looks at)
+    KisPaintOpPresetSP plain = KisResourceServerProvider::instance()->paintOpPresetServer()
+                                   ->resource(QString(), QString(), QStringLiteral("b) Basic-5 Size Opacity"));
+    if (plain) {
+        Q_FOREACH (const QString &key, textured->settings()->getPropertiesKeys()) {
+            if (key.startsWith(QLatin1String("Texture/"))) plain->settings()->setProperty(key, textured->settings()->getProperty(key));
+        }
+        textured = plain;
+    }
+    vm->paintOpBox()->resourceSelected(textured);
+    pump(20);
+    KoToolManager::instance()->switchToolRequested(QStringLiteral("KritaShape/KisToolBrush"));
+    pump(20);
+    KisTool *brush = dynamic_cast<KisTool *>(KoToolManager::instance()->toolById(canvas, QStringLiteral("KritaShape/KisToolBrush")));
+    if (!brush) { report(false, "setup", QStringLiteral("no brush tool")); return; }
+    KoCanvasResourceProvider *res = canvas->resourceManager();
+    KisPaintOpPresetSP preset = res->resource(KoCanvasResource::CurrentPaintOpPreset).value<KisPaintOpPresetSP>();
+    preset->settings()->setPaintOpSize(40.0);
+    res->setResource(KoCanvasResource::Opacity, 1.0);
+    pass(50);
+    info(QStringLiteral("preset %1, texture mode %2").arg(preset->name())
+             .arg(preset->settings()->getInt("Texture/Pattern/TexturingMode")));
+
+    QWidget *cw = canvas->canvasWidget();
+    const QPointF centerImg = canvas->coordinatesConverter()->widgetToImage(QPointF(cw->rect().center()));
+    auto toWidget = [&](const QPointF &imagePt) { return canvas->coordinatesConverter()->imageToWidget(imagePt).toPoint(); };
+    auto setGrain = [&](int mode, qreal movement) {
+        preset->settings()->setProperty("Texture/Pattern/GigaGrainMode", mode);
+        preset->settings()->setProperty("Texture/Pattern/GigaGrainMovement", movement);
+        pump(5);
+    };
+
+    // Two taps at different places: moving grain gives both dabs the same part of the
+    // pattern (identical pixels), fixed grain shows different parts of it.
+    auto tapPair = [&](int idx) {
+        const QPointF p1(centerImg.x() - 200 + 0.5, centerImg.y() - 170 - 60 * idx + 0.5);
+        const QPointF p2 = p1 + QPointF(137, 0);
+        auto tap = [&](const QPointF &img) {
+            const QPoint wp = toWidget(img);
+            const QPointF doc = canvas->coordinatesConverter()->imageToDocument(img);
+            for (int phase = 0; phase < 2; phase++) {
+                QMouseEvent e(phase == 0 ? QEvent::MouseButtonPress : QEvent::MouseButtonRelease, wp, cw->mapToGlobal(wp),
+                              Qt::LeftButton, phase == 1 ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+                QSpontaneKeyEvent::setSpontaneous(&e);
+                KoPointerEvent ev(&e, doc);
+                if (phase == 0) brush->beginPrimaryAction(&ev); else brush->endPrimaryAction(&ev);
+            }
+            pass(300);
+        };
+        tap(p1);
+        tap(p2);
+        int diff = 0, painted = 0;
+        for (int dy = -15; dy <= 15; dy++) for (int dx = -15; dx <= 15; dx++) {
+            QColor a, b;
+            layer->paintDevice()->pixel(int(p1.x()) + dx, int(p1.y()) + dy, &a);
+            layer->paintDevice()->pixel(int(p2.x()) + dx, int(p2.y()) + dy, &b);
+            diff += qAbs(a.alpha() - b.alpha());
+            if (a.alpha() > 0) painted++;
+        }
+        return QPair<int, int>(diff, painted);
+    };
+    setGrain(0, 0.5);
+    const QPair<int, int> fixedTaps = tapPair(0);
+    setGrain(1, 0.0);
+    const QPair<int, int> movingTaps = tapPair(1);
+    const QString tapDetail = QStringLiteral("fixed diff %1 (%2 px), moving diff %3 (%4 px)")
+                                  .arg(fixedTaps.first).arg(fixedTaps.second).arg(movingTaps.first).arg(movingTaps.second);
+    report(fixedTaps.second > 50 && fixedTaps.first > 200, "grain-fixed-taps-differ", tapDetail);
+    report(movingTaps.second > 50 && movingTaps.first < fixedTaps.first / 4, "grain-moving-taps-same", tapDetail);
+
+    setGrain(0, 0.5);
+}
+
+
+// Giga Sketch: undo/redo in the brush editor (GigaPresetEditorUndo).
+void testEditorUndo(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    if (!doc || !view) { report(false, "setup", QStringLiteral("no document")); return; }
+    KisViewManager *vm = view->viewManager();
+    w->setActiveView(view);
+    vm->setCurrentView(view);
+    pump(10);
+    auto wait = [](int ms) { QElapsedTimer t; t.start(); while (t.elapsed() < ms) { pump(1); QThread::msleep(5); } };
+
+    QWidget *editor = nullptr;
+    for (QWidget *wd : QApplication::allWidgets()) {
+        if (wd->objectName() == QLatin1String("KisPaintOpPresetsEditor")) editor = wd;
+    }
+    GigaPresetEditorUndo *undo = editor ? editor->findChild<GigaPresetEditorUndo *>() : nullptr;
+    report(undo && undo->undoButton() && undo->redoButton(), "editorundo-buttons", QString());
+    if (!undo) return;
+
+    KisPaintOpPresetSP preset = KisResourceServerProvider::instance()->paintOpPresetServer()
+                                    ->resource(QString(), QString(), QStringLiteral("c) Pencil-2"));
+    if (!preset) { report(false, "setup", QStringLiteral("no preset")); return; }
+    vm->paintOpBox()->resourceSelected(preset);
+    pump(20);
+    KisPaintOpPresetSP cur = view->canvasBase()->resourceManager()->resource(KoCanvasResource::CurrentPaintOpPreset).value<KisPaintOpPresetSP>();
+    const qreal original = cur->settings()->paintOpSize();
+    const bool wasDirty = cur->isDirty();
+    report(!undo->canUndo(), "editorundo-empty-at-start", QString());
+
+    cur->settings()->setPaintOpSize(33);
+    wait(600);
+    report(undo->undoCount() == 1, "editorundo-one-step", QString::number(undo->undoCount()));
+    // a quick burst (slider drag) is one step
+    cur->settings()->setPaintOpSize(44);
+    wait(100);
+    cur->settings()->setPaintOpSize(55);
+    wait(600);
+    report(undo->undoCount() == 2, "editorundo-burst-is-one-step", QString::number(undo->undoCount()));
+
+    undo->undo();
+    pump(10);
+    report(qRound(cur->settings()->paintOpSize()) == 33, "editorundo-undo", QString::number(cur->settings()->paintOpSize()));
+    undo->undo();
+    pump(10);
+    report(qAbs(cur->settings()->paintOpSize() - original) < 0.01 && cur->isDirty() == wasDirty, "editorundo-undo-to-start-clean",
+           QStringLiteral("size %1 (was %2), dirty %3 (was %4)").arg(cur->settings()->paintOpSize()).arg(original)
+               .arg(cur->isDirty()).arg(wasDirty));
+    report(!undo->canUndo() && undo->canRedo(), "editorundo-stacks", QString());
+    undo->redo();
+    pump(10);
+    report(qRound(cur->settings()->paintOpSize()) == 33 && cur->isDirty(), "editorundo-redo",
+           QString::number(cur->settings()->paintOpSize()));
+
+    // Ctrl+Z while the editor has the keyboard: the brush, not the canvas
+    const bool shown = editor->isVisible();
+    QWidget *editorWindow = editor->window();
+    if (!shown) { editorWindow->show(); editor->show(); }
+    pump(5);
+    info(QStringLiteral("editor visible %1, window %2").arg(editor->isVisible()).arg(editorWindow->metaObject()->className()));
+    const int canvasUndoIndex = doc->undoStack()->index();
+    QKeyEvent ov(QEvent::ShortcutOverride, Qt::Key_Z, Qt::ControlModifier);
+    QApplication::sendEvent(editor, &ov);
+    QKeyEvent press(QEvent::KeyPress, Qt::Key_Z, Qt::ControlModifier);
+    QApplication::sendEvent(editor, &press);
+    pump(10);
+    report(ov.isAccepted() && qAbs(cur->settings()->paintOpSize() - original) < 0.01 && doc->undoStack()->index() == canvasUndoIndex,
+           "editorundo-ctrl-z", QString::number(cur->settings()->paintOpSize()));
+    if (!shown) editorWindow->hide();
+
+    // another brush: a fresh history
+    KisPaintOpPresetSP other = KisResourceServerProvider::instance()->paintOpPresetServer()
+                                   ->resource(QString(), QString(), QStringLiteral("b) Basic-5 Size Opacity"));
+    if (other) {
+        vm->paintOpBox()->resourceSelected(other);
+        pump(20);
+        report(!undo->canUndo() && !undo->canRedo(), "editorundo-new-brush-new-history", QString());
+    }
+}
+
+
+// Giga Sketch: clearer saving in the brush editor (GigaSavedPresets, badge, Compare, Reset this
+// section, asking before overwriting a bundled brush).
+void testBrushSave(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    if (!doc || !view) { report(false, "setup", QStringLiteral("no document")); return; }
+    KisViewManager *vm = view->viewManager();
+    w->setActiveView(view);
+    vm->setCurrentView(view);
+    pump(10);
+    auto wait = [](int ms) { QElapsedTimer t; t.start(); while (t.elapsed() < ms) { pump(1); QThread::msleep(5); } };
+
+    QWidget *editor = nullptr;
+    for (QWidget *wd : QApplication::allWidgets()) {
+        if (wd->objectName() == QLatin1String("KisPaintOpPresetsEditor")) editor = wd;
+    }
+    if (!editor) { report(false, "setup", QStringLiteral("no brush editor")); return; }
+    QWidget *editorWindow = editor->window();
+    editorWindow->show();
+    pump(10);
+
+    KisPaintOpPresetSP preset = KisResourceServerProvider::instance()->paintOpPresetServer()
+                                    ->resource(QString(), QString(), QStringLiteral("c) Pencil-2"));
+    if (!preset) { report(false, "setup", QStringLiteral("no preset")); return; }
+    vm->paintOpBox()->resourceSelected(preset);
+    pump(20);
+    KisPaintOpPresetSP cur = view->canvasBase()->resourceManager()->resource(KoCanvasResource::CurrentPaintOpPreset).value<KisPaintOpPresetSP>();
+    info(QStringLiteral("storage '%1'").arg(cur->storageLocation()));
+    report(GigaSavedPresets::isBundled(cur), "brushsave-bundled-detected", cur->storageLocation());
+    report(!GigaSavedPresets::saved(cur).isEmpty(), "brushsave-saved-state-known", QString());
+    const qreal original = cur->settings()->paintOpSize();
+
+    // change it: badge in words + Compare
+    cur->settings()->setPaintOpSize(original + 17);
+    wait(300);
+    QMetaObject::invokeMethod(editor, "slotUpdatePresetSettings", Qt::DirectConnection);
+    pump(5);
+    QPushButton *badge = nullptr;
+    for (QPushButton *b : editor->findChildren<QPushButton *>()) if (b->objectName() == QLatin1String("dirtyPresetIndicatorButton")) badge = b;
+    QToolButton *compare = editor->findChild<QToolButton *>(QStringLiteral("GigaBrushEditorCompare"));
+    report(badge && badge->isVisibleTo(editor) && QString(badge->text()).remove(QLatin1Char('&')) == i18nc("brush editor badge", "Unsaved changes"),
+           "brushsave-badge", badge ? badge->text() : QStringLiteral("none"));
+    report(compare && compare->isVisibleTo(editor), "brushsave-compare-shown", QString());
+
+    // holding Compare shows the saved brush, the preset keeps the change
+    QMetaObject::invokeMethod(editor, "gigaShowSaved", Qt::DirectConnection, Q_ARG(bool, true));
+    pump(5);
+    const bool badgeSays = badge && QString(badge->text()).remove(QLatin1Char('&')) != i18nc("brush editor badge", "Unsaved changes");
+    QMetaObject::invokeMethod(editor, "gigaShowSaved", Qt::DirectConnection, Q_ARG(bool, false));
+    wait(400);
+    report(badgeSays && qAbs(cur->settings()->paintOpSize() - (original + 17)) < 0.01 && cur->isDirty(),
+           "brushsave-compare-keeps-changes", QString::number(cur->settings()->paintOpSize()));
+
+    // Reset this section (the brush tip page holds the size)
+    KisCategorizedListView *list = nullptr;
+    for (KisCategorizedListView *l : editor->findChildren<KisCategorizedListView *>()) if (l->isVisibleTo(editor)) list = l;
+    QModelIndex tipIndex;
+    if (list) {
+        for (int r = 0; r < list->model()->rowCount(); r++) {
+            const QModelIndex i = list->model()->index(r, 0);
+            // the first one; Masked Brush has a "Brush Tip" page too
+            if (!tipIndex.isValid() && i.data(Qt::DisplayRole).toString() == i18n("Brush Tip")) tipIndex = i;
+        }
+    }
+    {
+        const GigaSavedPresets::Snapshot sv = GigaSavedPresets::saved(cur);
+        const QMap<QString, QVariant> now = cur->settings()->getProperties();
+        QStringList diff;
+        for (auto it = now.constBegin(); it != now.constEnd(); ++it) if (sv.value(it.key()) != it.value()) diff << it.key();
+        info(QStringLiteral("changed keys: %1; list %2, tip %3").arg(diff.join(QStringLiteral(", "))).arg(list != nullptr).arg(tipIndex.isValid()));
+    }
+    if (tipIndex.isValid()) {
+        Q_EMIT list->gigaResetSectionTriggered(tipIndex);
+        wait(600);
+        report(qAbs(cur->settings()->paintOpSize() - original) < 0.01, "brushsave-reset-section",
+               QStringLiteral("size %1, saved %2").arg(cur->settings()->paintOpSize()).arg(original));
+    } else {
+        report(false, "brushsave-reset-section", QStringLiteral("no Brush Tip page"));
+    }
+
+    // Save on a bundled brush asks; Cancel keeps it unsaved
+    cur->settings()->setPaintOpSize(original + 5);
+    wait(200);
+    GigaSavedPresets::testAnswer() = 0;
+    QMetaObject::invokeMethod(editor, "slotSaveBrushPreset", Qt::DirectConnection);
+    pump(5);
+    GigaSavedPresets::testAnswer() = -1;
+    report(cur->isDirty() && qAbs(cur->settings()->paintOpSize() - (original + 5)) < 0.01, "brushsave-overwrite-cancel", QString());
+    editorWindow->hide();
+}
+
+
+// Giga Sketch: live pen pressure on the brush editor's pressure curves (GigaPenPressure,
+// KisCurveWidget::setGigaShowPenInput).
+void testPressureDot(KisMainWindow *w)
+{
+    Q_UNUSED(w);
+    auto wait = [](int ms) { QElapsedTimer t; t.start(); while (t.elapsed() < ms) { pump(1); QThread::msleep(5); } };
+
+    // 1. throttled: many reports, few signals, the last value wins
+    int count = 0;
+    qreal lastMapped = -1;
+    QMetaObject::Connection c = QObject::connect(GigaPenPressure::instance(), &GigaPenPressure::sigPressure,
+                                                 [&](qreal, qreal mapped) { count++; lastMapped = mapped; });
+    QElapsedTimer t;
+    t.start();
+    for (int i = 0; i <= 100; i++) { GigaPenPressure::report(i / 100.0, i / 200.0); if (i % 10 == 0) pump(1); }
+    const qint64 took = t.elapsed();
+    wait(100);
+    QObject::disconnect(c);
+    report(count >= 1 && count <= 2 + int(took / 30), "pressuredot-throttled", QStringLiteral("%1 signals in %2 ms").arg(count).arg(took));
+    report(qAbs(lastMapped - 0.5) < 1e-9, "pressuredot-last-value", QString::number(lastMapped));
+
+    // 2. the dot is drawn on the curve at the pen's (mapped) pressure
+    KisCurveWidget curve;
+    curve.resize(200, 200);
+    curve.show();
+    curve.setGigaShowPenInput(true);
+    pump(5);
+    GigaPenPressure::report(0.3, 0.6);
+    wait(80);
+    const QImage img = curve.grab().toImage();
+    const QColor accent = QApplication::palette().color(QPalette::Highlight);
+    const int w1 = curve.width() - 1, h1 = curve.height() - 1;
+    const QPoint dot(qRound(0.6 * w1), qRound(h1 - 0.6 * h1)); // default curve: a straight line
+    const QColor at = img.pixelColor(dot.x() * img.width() / curve.width(), dot.y() * img.height() / curve.height());
+    const bool near = qAbs(at.red() - accent.red()) < 40 && qAbs(at.green() - accent.green()) < 40 && qAbs(at.blue() - accent.blue()) < 40;
+    report(near, "pressuredot-drawn", QStringLiteral("pixel %1, accent %2").arg(at.name()).arg(accent.name()));
+    curve.setGigaShowPenInput(false);
+    report(!curve.gigaShowsPenInput(), "pressuredot-off", QString());
+
+    // 3. the brush editor's Size page (Pressure sensor) shows it
+    bool editorHasDot = false;
+    for (QWidget *wd : QApplication::allWidgets()) {
+        if (KisCurveWidget *cw = qobject_cast<KisCurveWidget *>(wd)) {
+            if (cw->gigaShowsPenInput() && cw != &curve) editorHasDot = true;
+        }
+    }
+    report(editorHasDot, "pressuredot-editor-pressure-curve", QString());
+}
+
+
+// Giga Sketch: the scratchpad repeats the last test stroke after a brush change (GigaScratchReplay).
+void testScratchReplay(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    if (!doc || !view) { report(false, "setup", QStringLiteral("no document")); return; }
+    KisViewManager *vm = view->viewManager();
+    w->setActiveView(view);
+    vm->setCurrentView(view);
+    pump(10);
+    auto wait = [](int ms) { QElapsedTimer t; t.start(); while (t.elapsed() < ms) { pump(1); QThread::msleep(4); } };
+
+    QWidget *editor = nullptr;
+    for (QWidget *wd : QApplication::allWidgets()) {
+        if (wd->objectName() == QLatin1String("KisPaintOpPresetsEditor")) editor = wd;
+    }
+    KisScratchPad *pad = editor ? editor->findChild<KisScratchPad *>() : nullptr;
+    GigaScratchReplay *replay = pad ? pad->findChild<GigaScratchReplay *>() : nullptr;
+    if (!pad || !replay) { report(false, "setup", QStringLiteral("no scratchpad / replay")); return; }
+    QWidget *editorWindow = editor->window();
+    editorWindow->show();
+    pump(10);
+    report(replay->toggleButton() && replay->toggleButton()->isVisibleTo(pad), "testpad-toggle", QString());
+    replay->setEnabled(true);
+
+    KisPaintOpPresetSP preset = KisResourceServerProvider::instance()->paintOpPresetServer()
+                                    ->resource(QString(), QString(), QStringLiteral("b) Basic-5 Size Opacity"));
+    if (!preset) { report(false, "setup", QStringLiteral("no preset")); return; }
+    vm->paintOpBox()->resourceSelected(preset);
+    pump(20);
+    KisPaintOpPresetSP cur = view->canvasBase()->resourceManager()->resource(KoCanvasResource::CurrentPaintOpPreset).value<KisPaintOpPresetSP>();
+    cur->settings()->setPaintOpSize(24);
+    wait(400);
+    pad->fillDefault();
+    pump(5);
+
+    // draw a horizontal line across the pad (widget coordinates -> pad events)
+    const int y = pad->height() / 2;
+    const int x0 = pad->width() / 5, x1 = pad->width() * 4 / 5;
+    auto ev = [&](QEvent::Type type, const QPoint &p, Qt::MouseButtons buttons) {
+        QMouseEvent me(type, p, pad->mapToGlobal(p), Qt::LeftButton, buttons, Qt::NoModifier);
+        KoPointerEvent kev(&me, pad->gigaWidgetToDocumentForTests().map(QPointF(p)));
+        if (type == QEvent::MouseButtonPress) pad->pointerPress(&kev);
+        else if (type == QEvent::MouseButtonRelease) pad->pointerRelease(&kev);
+        else pad->pointerMove(&kev);
+    };
+    ev(QEvent::MouseButtonPress, QPoint(x0, y), Qt::LeftButton);
+    for (int i = 1; i <= 30; i++) { ev(QEvent::MouseMove, QPoint(x0 + (x1 - x0) * i / 30, y), Qt::LeftButton); wait(8); }
+    ev(QEvent::MouseButtonRelease, QPoint(x1, y), Qt::NoButton);
+    wait(400);
+    report(replay->recordedEvents() > 10, "testpad-recorded", QString::number(replay->recordedEvents()));
+
+    auto thickness = [&]() {
+        // count painted rows at the middle of the line, in the pad's image
+        KisPaintDeviceSP d = pad->gigaPaintDeviceForTests();
+        const QPointF mid = pad->gigaWidgetToDocumentForTests().map(QPointF((x0 + x1) / 2, y));
+        const QPoint m = mid.toPoint();
+        int n = 0;
+        const QColor bg(Qt::white);
+        for (int dy = -60; dy <= 60; dy++) {
+            QColor q;
+            d->pixel(m.x(), m.y() + dy, &q);
+            if (qAbs(q.red() - bg.red()) + qAbs(q.green() - bg.green()) + qAbs(q.blue() - bg.blue()) > 120) n++;
+        }
+        return n;
+    };
+    const int thick = thickness();
+
+    // a smaller brush: the pad goes back to before the stroke and paints it again, thinner
+    // (only possible if the thick one was taken away first)
+    cur->settings()->setPaintOpSize(6);
+    wait(150 + 700);
+    while (replay->isReplaying()) wait(20);
+    wait(300);
+    const int thin = thickness();
+    report(thick >= 10 && thin >= 2 && thin * 2 <= thick, "testpad-replays-with-new-size",
+           QStringLiteral("before %1, after %2").arg(thick).arg(thin));
+
+    // regression (user report 2026-11-28: "Waiting for the action to complete" hung): brush
+    // changes while a replay runs, and clearing the pad mid-replay, never block or hang
+    {
+        QElapsedTimer total;
+        total.start();
+        qint64 longest = 0;
+        for (int i = 0; i < 12; i++) {
+            cur->settings()->setPaintOpSize(i % 2 ? 20 : 8);
+            QElapsedTimer one;
+            one.start();
+            wait(i == 6 ? 0 : 160); // lets replays start, then interrupts them
+            if (i == 6) { replay->replayNow(); pad->fillDefault(); }
+            longest = qMax(longest, one.elapsed());
+        }
+        QElapsedTimer settle;
+        settle.start();
+        while ((replay->isReplaying() || !doc) && settle.elapsed() < 5000) wait(20);
+        bool dialog = false;
+        for (QWidget *tl : QApplication::topLevelWidgets()) {
+            if (tl->isVisible() && tl->metaObject()->className() == QByteArray("KisAsyncActionFeedback")) dialog = true;
+        }
+        report(!replay->isReplaying() && longest < 1500 && !dialog, "testpad-no-hang-on-quick-changes",
+               QStringLiteral("longest step %1 ms, settled after %2 ms, total %3 ms").arg(longest).arg(settle.elapsed()).arg(total.elapsed()));
+        wait(600);
+        while (replay->isReplaying()) wait(20);
+    }
+
+    // replay off: a change leaves the pad alone
+    // regression (user report 2026-11-28, 2nd): drawing on the pad while a replay plays
+    {
+        cur->settings()->setPaintOpSize(12);
+        QElapsedTimer t;
+        t.start();
+        while (!replay->isReplaying() && t.elapsed() < 2000) wait(5);
+        const bool wasReplaying = replay->isReplaying();
+        wait(60); // mid-replay
+        QElapsedTimer one;
+        one.start();
+        const int y2 = y + 30;
+        ev(QEvent::MouseButtonPress, QPoint(x0, y2), Qt::LeftButton);
+        for (int i = 1; i <= 15; i++) { ev(QEvent::MouseMove, QPoint(x0 + (x1 - x0) * i / 15, y2), Qt::LeftButton); wait(8); }
+        ev(QEvent::MouseButtonRelease, QPoint(x1, y2), Qt::NoButton);
+        const qint64 took = one.elapsed();
+        wait(400);
+        // the pad must not be stuck: a fill (Krita's waiting lock) finishes quickly
+        QElapsedTimer f;
+        f.start();
+        pad->fillDefault();
+        const qint64 fillTook = f.elapsed();
+        report(wasReplaying && !replay->isReplaying() && replay->recordedEvents() >= 10 && took < 1500 && fillTook < 1500,
+               "testpad-draw-during-replay",
+               QStringLiteral("was replaying %1, recorded %2, stroke %3 ms, fill %4 ms").arg(wasReplaying)
+                   .arg(replay->recordedEvents()).arg(took).arg(fillTook));
+        wait(600);
+        while (replay->isReplaying()) wait(20);
+    }
+
+    const int beforeOff = thickness();
+    replay->setEnabled(false);
+    cur->settings()->setPaintOpSize(beforeOff > 12 ? 6 : 24);
+    wait(900);
+    report(!replay->isReplaying() && thickness() == beforeOff, "testpad-off",
+           QStringLiteral("%1 (was %2)").arg(thickness()).arg(beforeOff));
+    replay->setEnabled(true);
+    editorWindow->hide();
+}
+
+
+// Giga Sketch: finding things in the brush editor: option search, page descriptions, sample
+// strokes in the brush list (GigaPresetStrokeThumbnails), size range per brush.
+void testBrushFind(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    if (!doc || !view) { report(false, "setup", QStringLiteral("no document")); return; }
+    KisViewManager *vm = view->viewManager();
+    w->setActiveView(view);
+    vm->setCurrentView(view);
+    pump(10);
+    auto wait = [](int ms) { QElapsedTimer t; t.start(); while (t.elapsed() < ms) { pump(1); QThread::msleep(5); } };
+
+    QWidget *editor = nullptr;
+    for (QWidget *wd : QApplication::allWidgets()) {
+        if (wd->objectName() == QLatin1String("KisPaintOpPresetsEditor")) editor = wd;
+    }
+    if (!editor) { report(false, "setup", QStringLiteral("no editor")); return; }
+    QWidget *editorWindow = editor->window();
+    editorWindow->show();
+    KisPaintOpPresetSP preset = KisResourceServerProvider::instance()->paintOpPresetServer()
+                                    ->resource(QString(), QString(), QStringLiteral("b) Basic-5 Size Opacity"));
+    if (!preset) { report(false, "setup", QStringLiteral("no preset")); return; }
+    vm->paintOpBox()->resourceSelected(preset);
+    pump(20);
+
+    // 1. search
+    QLineEdit *search = nullptr;
+    for (QLineEdit *e : editor->findChildren<QLineEdit *>(QStringLiteral("GigaBrushOptionSearch"))) if (e->isVisibleTo(editor)) search = e;
+    KisCategorizedListView *list = nullptr;
+    for (KisCategorizedListView *l : editor->findChildren<KisCategorizedListView *>()) if (l->isVisibleTo(editor)) list = l;
+    report(search && list, "brushfind-search-box", QString());
+    if (search && list) {
+        auto visibleOptions = [&]() {
+            QStringList v;
+            for (int r = 0; r < list->model()->rowCount(); r++) {
+                const QModelIndex i = list->model()->index(r, 0);
+                if (!list->isRowHidden(r) && !i.data(__CategorizedListModelBase::IsHeaderRole).toBool()) v << i.data().toString();
+            }
+            return v;
+        };
+        const int all = visibleOptions().size();
+        search->setText(QStringLiteral("grain"));
+        pump(5);
+        const QStringList grain = visibleOptions();
+        report(grain.contains(i18n("Pattern")) && grain.size() < all, "brushfind-keyword", grain.join(QStringLiteral(", ")));
+        search->setText(QStringLiteral("dual"));
+        pump(5);
+        const QStringList dual = visibleOptions();
+        report(!dual.isEmpty() && dual.size() < all, "brushfind-dual-finds-masked-brush", dual.join(QStringLiteral(", ")));
+        search->clear();
+        pump(5);
+        report(visibleOptions().size() == all, "brushfind-clear-shows-all", QString::number(visibleOptions().size()));
+
+        // 2. description above the page
+        QLabel *desc = editor->findChild<QLabel *>(QStringLiteral("GigaBrushOptionDescription"));
+        for (QLabel *l : editor->findChildren<QLabel *>(QStringLiteral("GigaBrushOptionDescription"))) if (l->isVisibleTo(editor) || l->parentWidget()->isVisibleTo(editor)) desc = l;
+        for (int r = 0; r < list->model()->rowCount(); r++) {
+            const QModelIndex i = list->model()->index(r, 0);
+            if (i.data().toString() == i18n("Size")) { list->setCurrentIndex(i); Q_EMIT list->clicked(i); break; }
+        }
+        pump(5);
+        report(desc && !desc->text().isEmpty() && desc->isVisibleTo(editor), "brushfind-description", desc ? desc->text() : QString());
+    }
+
+    // 3. a sample stroke for the brush list
+    KisResourceModel model(ResourceType::PaintOpPresets);
+    const QModelIndex idx = model.indexForResourceId(preset->resourceId());
+    const QString md5 = idx.data(Qt::UserRole + KisAbstractResourceModel::MD5).toString();
+    QImage stroke = GigaPresetStrokeThumbnails::instance()->thumbnail(preset->resourceId(), md5);
+    QElapsedTimer t;
+    t.start();
+    while (stroke.isNull() && t.elapsed() < 10000) { wait(50); stroke = GigaPresetStrokeThumbnails::instance()->thumbnail(preset->resourceId(), md5); }
+    int painted = 0;
+    for (int y = 0; y < stroke.height(); y += 2) for (int x = 0; x < stroke.width(); x += 2) if (qAlpha(stroke.pixel(x, y)) > 64) painted++;
+    report(!stroke.isNull() && painted > 50, "brushfind-stroke-thumbnail",
+           QStringLiteral("%1x%2, %3 painted samples, %4 ms").arg(stroke.width()).arg(stroke.height()).arg(painted).arg(t.elapsed()));
+    report(!QDir(GigaPresetStrokeThumbnails::instance()->cacheDir()).entryList(QStringList() << QStringLiteral("*.png")).isEmpty(),
+           "brushfind-stroke-cached-on-disk", GigaPresetStrokeThumbnails::instance()->cacheDir());
+
+    // 4. size range per brush: the options bar slider follows
+    KisPaintOpPresetSP cur = view->canvasBase()->resourceManager()->resource(KoCanvasResource::CurrentPaintOpPreset).value<KisPaintOpPresetSP>();
+    cur->settings()->setProperty("GigaSizeRange/Min", 2.0);
+    cur->settings()->setProperty("GigaSizeRange/Max", 40.0);
+    wait(300);
+    KisDoubleSliderSpinBox *sizeSlider = nullptr;
+    for (QWidget *wd : QApplication::allWidgets()) {
+        // the options bar's size sliders (the brush popup's is made on first use)
+        if (QLatin1String(wd->metaObject()->className()) == QLatin1String("GigaBrushSizeSpinBox")
+                && !wd->window()->inherits("GigaBrushPopup")) sizeSlider = static_cast<KisDoubleSliderSpinBox *>(wd);
+    }
+    report(sizeSlider && qAbs(sizeSlider->maximum() - 40.0) < 0.01 && qAbs(sizeSlider->minimum() - 2.0) < 0.01,
+           "brushfind-size-range", sizeSlider ? QStringLiteral("%1..%2").arg(sizeSlider->minimum()).arg(sizeSlider->maximum()) : QStringLiteral("no slider"));
+    cur->settings()->setProperty("GigaSizeRange/Min", 0.0);
+    cur->settings()->setProperty("GigaSizeRange/Max", 0.0);
+    wait(300);
+    report(sizeSlider && sizeSlider->maximum() > 100, "brushfind-size-range-off", sizeSlider ? QString::number(sizeSlider->maximum()) : QString());
+    editorWindow->hide();
+}
+
+
+// Giga Sketch: the brush editor as a panel (GigaBrushEditorDock).
+void testBrushEditorPanel(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    if (!doc || !view) { report(false, "setup", QStringLiteral("no document")); return; }
+    KisViewManager *vm = view->viewManager();
+    w->setActiveView(view);
+    vm->setCurrentView(view);
+    pump(10);
+    auto wait = [](int ms) { QElapsedTimer t; t.start(); while (t.elapsed() < ms) { pump(1); QThread::msleep(5); } };
+
+    GigaBrushEditorDock *dock = w->findChild<GigaBrushEditorDock *>();
+    QWidget *editor = nullptr;
+    for (QWidget *wd : QApplication::allWidgets()) {
+        if (wd->objectName() == QLatin1String("KisPaintOpPresetsEditor")) editor = wd;
+    }
+    report(dock && editor, "brusheditorpanel-exists", QString());
+    if (!dock || !editor) return;
+    report(dock->isHidden() && !dock->hostsEditor(), "brusheditorpanel-hidden-by-default", QString());
+    KisPaintopBox *box = vm->paintOpBox();
+
+    // open the panel: the editor moves in
+    dock->show();
+    wait(100);
+    report(dock->hostsEditor() && editor->window() == w && editor->isVisible(), "brusheditorpanel-hosts-editor",
+           QStringLiteral("window %1").arg(editor->window()->metaObject()->className()));
+
+    // the toolbar button / shortcut brings the panel forward, no empty popup
+    QMetaObject::invokeMethod(box, "togglePresetEditor", Qt::DirectConnection);
+    wait(50);
+    bool emptyPopup = false;
+    for (QWidget *tl : QApplication::topLevelWidgets()) {
+        if (tl->isVisible() && tl->inherits("KisPopupButtonFrame")) emptyPopup = true;
+    }
+    report(!emptyPopup && dock->isVisible() && editor->isVisible(), "brusheditorpanel-button-raises-panel", QString());
+
+    // floating keeps it inside
+    dock->setFloating(true);
+    wait(100);
+    report(dock->hostsEditor() && editor->isVisible(), "brusheditorpanel-floating", QString());
+    dock->setFloating(false);
+    wait(50);
+
+    // close the panel: back to the popup
+    dock->close();
+    wait(100);
+    report(!dock->hostsEditor() && editor->window() != w, "brusheditorpanel-closed-back-to-popup",
+           QStringLiteral("window %1").arg(editor->window()->metaObject()->className()));
+    QMetaObject::invokeMethod(box, "togglePresetEditor", Qt::DirectConnection);
+    wait(100);
+    report(editor->isVisible(), "brusheditorpanel-popup-works-again", QString());
+    QMetaObject::invokeMethod(box, "togglePresetEditor", Qt::DirectConnection);
+    wait(50);
 }
 
 // Sketch layers (feature/sketch-layers): Layer > Sketch Layer flags the active
@@ -7125,20 +7120,20 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("layerbuttons"), testLayerButtons},
         {QStringLiteral("sketchlayer"), testSketchLayer},
         {QStringLiteral("checkview"), testCheckView},
-        {QStringLiteral("recorder"), testRecorder},
         {QStringLiteral("timelapse"), testTimelapse},
+        {QStringLiteral("recorder"), testRecorder},
         {QStringLiteral("lassofill"), testLassoFill},
         {QStringLiteral("menuletter"), testMenuLetter},
         {QStringLiteral("cursorlook"), testCursorLook},
-        {QStringLiteral("brusheditorpanel"), testBrushEditorPanel},
-        {QStringLiteral("brushfind"), testBrushFind},
-        {QStringLiteral("testpad"), testScratchReplay},
-        {QStringLiteral("pressuredot"), testPressureDot},
-        {QStringLiteral("brushsave"), testBrushSave},
-        {QStringLiteral("editorundo"), testEditorUndo},
-        {QStringLiteral("movinggrain"), testMovingGrain},
-        {QStringLiteral("brushstab"), testBrushStabilizer},
         {QStringLiteral("brushtaper"), testBrushTaper},
+        {QStringLiteral("brushstab"), testBrushStabilizer},
+        {QStringLiteral("movinggrain"), testMovingGrain},
+        {QStringLiteral("editorundo"), testEditorUndo},
+        {QStringLiteral("brushsave"), testBrushSave},
+        {QStringLiteral("pressuredot"), testPressureDot},
+        {QStringLiteral("testpad"), testScratchReplay},
+        {QStringLiteral("brushfind"), testBrushFind},
+        {QStringLiteral("brusheditorpanel"), testBrushEditorPanel},
         {QStringLiteral("laststroke"), testLastStroke},
         {QStringLiteral("blendertransform"), testBlenderTransform},
         {QStringLiteral("strokepoints"), testStrokePoints},
@@ -7152,9 +7147,9 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("rightclick"), testRightClickMenus},
         {QStringLiteral("memtrim"), testMemoryTrim},
         {QStringLiteral("harmony"), testHarmonyWheel},
+        {QStringLiteral("eraser"), testEraserToggle},
         {QStringLiteral("selectfeather"), testSelectionEdge},
         {QStringLiteral("lassostab"), testLassoStabilizer},
-        {QStringLiteral("eraser"), testEraserToggle},
         {QStringLiteral("quickbar"), testQuickBar},
     };
     bool found = false;

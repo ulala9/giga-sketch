@@ -11,11 +11,11 @@
 #include "GigaBackgroundMemoryTrimmer.h"
 #include "GigaBrushPopup.h"
 #include "GigaBrushSize.h"
-#include "tool/GigaSelectionEdge.h"
 #include "GigaNoteInteraction.h"
 #include "GigaSketchLayerActions.h"
 #include <GigaSketchLayer.h>
 #include <kis_color_button.h>
+#include "tool/GigaSelectionEdge.h"
 #include <GigaBranding.h>
 #include "GigaAccent.h"
 #include <QColorDialog>
@@ -558,6 +558,39 @@ GeneralTab::GeneralTab(QWidget *_parent, const char *_name)
         toolsForm->insertRow(row + 1, i18n("Brush size:"), m_chkGigaRoundBrushSize);
     }
 
+
+    // Giga Sketch: how fast Shift+drag changes the brush size (1x = Krita's speed).
+    m_sldGigaResizeSpeed = new KisDoubleSliderSpinBox(this);
+    m_sldGigaResizeSpeed->setObjectName(QStringLiteral("GigaResizeSpeed"));
+    m_sldGigaResizeSpeed->setRange(GigaBrushSize::minResizeSpeed, GigaBrushSize::maxResizeSpeed, 2);
+    m_sldGigaResizeSpeed->setSingleStep(0.05);
+    m_sldGigaResizeSpeed->setSuffix(QStringLiteral("\u00d7")); // "x" multiplication sign
+    m_sldGigaResizeSpeed->setValue(GigaBrushSize::resizeSpeed());
+    m_sldGigaResizeSpeed->setToolTip(i18n("How fast dragging with Shift (the brush resize shortcut) changes the brush size. "
+                                          "1\u00d7 is the original speed; 3\u00d7 changes the size three times as much for the same drag."));
+    if (QFormLayout *toolsForm = qobject_cast<QFormLayout*>(m_chkGigaRoundBrushSize->parentWidget()->layout())) {
+        int row = -1;
+        QFormLayout::ItemRole role;
+        toolsForm->getWidgetPosition(m_chkGigaRoundBrushSize, &row, &role);
+        toolsForm->insertRow(row + 1, i18n("Brush resize speed:"), m_sldGigaResizeSpeed);
+    }
+
+    // Giga Sketch: what E (eraser mode) does. "Selected brush" = Krita's
+    // behavior: the brush you have stays and just erases. "Separate eraser
+    // brush" swaps to a brush of its own (KisPaintopBox::gigaSwapEraserBrush).
+    m_cmbGigaEraserMode = new QComboBox(this);
+    m_cmbGigaEraserMode->setObjectName(QStringLiteral("GigaEraserMode"));
+    m_cmbGigaEraserMode->addItem(i18n("Erase with the selected brush"), false);
+    m_cmbGigaEraserMode->addItem(i18n("Switch to a separate eraser brush"), true);
+    m_cmbGigaEraserMode->setToolTip(i18n("What the eraser toggle (E) does. With a separate eraser brush, the brush you pick "
+                                         "while erasing becomes the eraser, and turning erasing off goes back to the painting brush."));
+    m_cmbGigaEraserMode->setCurrentIndex(cfg.readEntry<bool>("gigaSeparateEraser", false) ? 1 : 0);
+    if (QFormLayout *toolsForm = qobject_cast<QFormLayout*>(m_chkGigaRoundBrushSize->parentWidget()->layout())) {
+        int row = -1;
+        QFormLayout::ItemRole role;
+        toolsForm->getWidgetPosition(m_chkGigaRoundBrushSize, &row, &role);
+        toolsForm->insertRow(row + 1, i18n("Eraser (E):"), m_cmbGigaEraserMode);
+    }
     // Giga Sketch: how dragging a selection's edge feathers it (GigaSelectionEdge).
     // Right under Krita's "Switch Control/Alt selection modifiers".
     m_cmbGigaSelectionFeather = new QComboBox(this);
@@ -577,40 +610,6 @@ GeneralTab::GeneralTab(QWidget *_parent, const char *_name)
         toolsForm->insertRow(row + 1, i18n("Feather a selection:"), m_cmbGigaSelectionFeather);
     }
 
-
-    // Giga Sketch: how fast Shift+drag changes the brush size (1x = Krita's speed).
-    m_sldGigaResizeSpeed = new KisDoubleSliderSpinBox(this);
-    m_sldGigaResizeSpeed->setObjectName(QStringLiteral("GigaResizeSpeed"));
-    m_sldGigaResizeSpeed->setRange(GigaBrushSize::minResizeSpeed, GigaBrushSize::maxResizeSpeed, 2);
-    m_sldGigaResizeSpeed->setSingleStep(0.05);
-    m_sldGigaResizeSpeed->setSuffix(QStringLiteral("\u00d7")); // "x" multiplication sign
-    m_sldGigaResizeSpeed->setValue(GigaBrushSize::resizeSpeed());
-    m_sldGigaResizeSpeed->setToolTip(i18n("How fast dragging with Shift (the brush resize shortcut) changes the brush size. "
-                                          "1\u00d7 is the original speed; 3\u00d7 changes the size three times as much for the same drag."));
-    if (QFormLayout *toolsForm = qobject_cast<QFormLayout*>(m_chkGigaRoundBrushSize->parentWidget()->layout())) {
-        int row = -1;
-        QFormLayout::ItemRole role;
-        toolsForm->getWidgetPosition(m_chkGigaRoundBrushSize, &row, &role);
-        toolsForm->insertRow(row + 1, i18n("Brush resize speed:"), m_sldGigaResizeSpeed);
-    }
-
-
-    // Giga Sketch: what E (eraser mode) does. "Selected brush" = Krita's
-    // behavior: the brush you have stays and just erases. "Separate eraser
-    // brush" swaps to a brush of its own (KisPaintopBox::gigaSwapEraserBrush).
-    m_cmbGigaEraserMode = new QComboBox(this);
-    m_cmbGigaEraserMode->setObjectName(QStringLiteral("GigaEraserMode"));
-    m_cmbGigaEraserMode->addItem(i18n("Erase with the selected brush"), false);
-    m_cmbGigaEraserMode->addItem(i18n("Switch to a separate eraser brush"), true);
-    m_cmbGigaEraserMode->setToolTip(i18n("What the eraser toggle (E) does. With a separate eraser brush, the brush you pick "
-                                         "while erasing becomes the eraser, and turning erasing off goes back to the painting brush."));
-    m_cmbGigaEraserMode->setCurrentIndex(cfg.readEntry<bool>("gigaSeparateEraser", false) ? 1 : 0);
-    if (QFormLayout *toolsForm = qobject_cast<QFormLayout*>(m_chkGigaRoundBrushSize->parentWidget()->layout())) {
-        int row = -1;
-        QFormLayout::ItemRole role;
-        toolsForm->getWidgetPosition(m_chkGigaRoundBrushSize, &row, &role);
-        toolsForm->insertRow(row + 1, i18n("Eraser (E):"), m_cmbGigaEraserMode);
-    }
     // Giga Sketch: sticky notes (GigaNoteInteraction), right under "Switch Control/Alt selection modifiers".
     m_cmbGigaNotesAnyTool = new QComboBox(this);
     m_cmbGigaNotesAnyTool->setObjectName(QStringLiteral("GigaNotesAnyTool"));
@@ -1150,9 +1149,9 @@ void GeneralTab::setDefault()
     }
     if (m_cmbGigaRightClick) m_cmbGigaRightClick->setCurrentIndex(0); // Giga Sketch: brush popup
     if (m_chkGigaRoundBrushSize) m_chkGigaRoundBrushSize->setChecked(true); // Giga Sketch: round sizes
-    if (m_cmbGigaEraserMode) m_cmbGigaEraserMode->setCurrentIndex(0); // Giga Sketch: erase with the selected brush
     if (m_sldGigaResizeSpeed) m_sldGigaResizeSpeed->setValue(1.0); // Giga Sketch: Krita's resize speed
     if (m_cmbGigaSelectionFeather) m_cmbGigaSelectionFeather->setCurrentIndex(0); // Giga Sketch: handle only
+    if (m_cmbGigaEraserMode) m_cmbGigaEraserMode->setCurrentIndex(0); // Giga Sketch: erase with the selected brush
     cmbTouchPainting->setCurrentIndex(int(cfg.touchPainting(true)));
     chkTouchPressureSensitivity->setChecked(true);
     chkEnableTransformToolAfterPaste->setChecked(cfg.activateTransformToolAfterPaste(true));
@@ -3355,11 +3354,11 @@ bool KisDlgPreferences::editPreferences(std::optional<PageDesc>page)
         if (m_general->m_chkGigaRoundBrushSize) {
             GigaBrushSize::setRoundingEnabled(m_general->m_chkGigaRoundBrushSize->isChecked());
         }
-        if (m_general->m_cmbGigaSelectionFeather) {
-            GigaSelectionEdge::setEdgeMode(GigaSelectionEdge::EdgeMode(m_general->m_cmbGigaSelectionFeather->currentData().toInt()));
-        }
         if (m_general->m_sldGigaResizeSpeed) {
             GigaBrushSize::setResizeSpeed(m_general->m_sldGigaResizeSpeed->value());
+        }
+        if (m_general->m_cmbGigaSelectionFeather) {
+            GigaSelectionEdge::setEdgeMode(GigaSelectionEdge::EdgeMode(m_general->m_cmbGigaSelectionFeather->currentData().toInt()));
         }
         if (m_general->m_cmbGigaEraserMode) {
             cfg.writeEntry("gigaSeparateEraser", m_general->m_cmbGigaEraserMode->currentData().toBool());

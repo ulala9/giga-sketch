@@ -12,8 +12,8 @@
  */
 
 #include "kis_paintop_box.h"
-#include <QDockWidget>
 #include "GigaSizeRangeOption.h"
+#include <QDockWidget>
 #include "GigaBrushPopup.h"
 #include "GigaQuickBar.h"
 
@@ -1696,6 +1696,24 @@ void KisPaintopBox::updatePresetConfig()
 }
 
 
+void KisPaintopBox::gigaApplySizeRange()
+{
+    // Giga Sketch: a brush's "Size Range" narrows the size sliders. Signals are
+    // blocked so changing the range never changes the brush; the slider then
+    // shows the brush's size (clamped only on screen).
+    KisPaintOpPresetSP preset = m_resourceProvider ? m_resourceProvider->currentPreset() : KisPaintOpPresetSP();
+    qreal lo = 0.01, hi = KisImageConfig(true).maxBrushSize();
+    if (preset) GigaSizeRangeOption::range(preset->settings().data(), &lo, &hi);
+    for (int i = 0; i < 5; ++i) {
+        if (!m_sliderChooser[i]) continue;
+        KisDoubleSliderSpinBox *size = m_sliderChooser[i]->getWidget<KisDoubleSliderSpinBox>("size");
+        if (!size || (qFuzzyCompare(size->minimum(), lo) && qFuzzyCompare(size->maximum(), hi))) continue;
+        KisSignalsBlocker b(size);
+        size->setRange(lo, hi, 2);
+        if (preset) size->setValue(preset->settings()->paintOpSize());
+    }
+}
+
 void KisPaintopBox::gigaSetEditorHost(QWidget *host)
 {
     // Giga Sketch: move the brush editor between its popup and the Brush
@@ -1731,22 +1749,4 @@ bool KisPaintopBox::eventFilter(QObject *watched, QEvent *event)
         }
     }
     return QWidget::eventFilter(watched, event);
-}
-
-void KisPaintopBox::gigaApplySizeRange()
-{
-    // Giga Sketch: a brush's "Size Range" narrows the size sliders. Signals are
-    // blocked so changing the range never changes the brush; the slider then
-    // shows the brush's size (clamped only on screen).
-    KisPaintOpPresetSP preset = m_resourceProvider ? m_resourceProvider->currentPreset() : KisPaintOpPresetSP();
-    qreal lo = 0.01, hi = KisImageConfig(true).maxBrushSize();
-    if (preset) GigaSizeRangeOption::range(preset->settings().data(), &lo, &hi);
-    for (int i = 0; i < 5; ++i) {
-        if (!m_sliderChooser[i]) continue;
-        KisDoubleSliderSpinBox *size = m_sliderChooser[i]->getWidget<KisDoubleSliderSpinBox>("size");
-        if (!size || (qFuzzyCompare(size->minimum(), lo) && qFuzzyCompare(size->maximum(), hi))) continue;
-        KisSignalsBlocker b(size);
-        size->setRange(lo, hi, 2);
-        if (preset) size->setValue(preset->settings()->paintOpSize());
-    }
 }

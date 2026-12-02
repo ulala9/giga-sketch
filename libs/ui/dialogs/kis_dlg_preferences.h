@@ -38,8 +38,8 @@ class KisProofingConfigModel;
 class KisFrameRateLimitModel;
 class QCheckBox;
 class QSpinBox;
-class KisDoubleSliderSpinBox;
 class KisColorButton;
+class KisDoubleSliderSpinBox;
 
 /**
  *  "General"-tab for preferences dialog
@@ -129,16 +129,6 @@ public:
     // Giga Sketch: round brush sizes to whole pixels (GigaBrushSize), added in code
     QCheckBox *m_chkGigaRoundBrushSize {nullptr};
 
-    // Giga Sketch: feather with the handle only / also by dragging the edge (GigaSelectionEdge), added in code
-    QComboBox *m_cmbGigaSelectionFeather {nullptr};
-
-    // Giga Sketch: Shift+drag brush resize speed multiplier (GigaBrushSize::resizeSpeed), added in code
-    KisDoubleSliderSpinBox *m_sldGigaResizeSpeed {nullptr};
-
-    // Giga Sketch: what the eraser toggle (E) does: erase with the selected
-    // brush, or swap to a separate eraser brush (config gigaSeparateEraser), added in code
-    QComboBox *m_cmbGigaEraserMode {nullptr};
-
     // Giga Sketch: sticky notes from every tool / fade while painting (GigaNoteInteraction), added in code
     QComboBox *m_cmbGigaNotesAnyTool {nullptr};
     QCheckBox *m_chkGigaNotesFade {nullptr};
@@ -147,6 +137,16 @@ public:
     KisColorButton *m_gigaSketchTint {nullptr};
     QSpinBox *m_gigaSketchOpacity {nullptr};
     QCheckBox *m_chkGigaSketchLeaveOut {nullptr};
+
+    // Giga Sketch: Shift+drag brush resize speed multiplier (GigaBrushSize::resizeSpeed), added in code
+    KisDoubleSliderSpinBox *m_sldGigaResizeSpeed {nullptr};
+
+    // Giga Sketch: feather with the handle only / also by dragging the edge (GigaSelectionEdge), added in code
+    QComboBox *m_cmbGigaSelectionFeather {nullptr};
+
+    // Giga Sketch: what the eraser toggle (E) does: erase with the selected
+    // brush, or swap to a separate eraser brush (config gigaSeparateEraser), added in code
+    QComboBox *m_cmbGigaEraserMode {nullptr};
 
     static void setColorSamplerPreviewStyleItems(QComboBox *cmb);
     static void setColorSamplerPreviewStyleIndexByValue(QComboBox *cmb, KisConfig::ColorSamplerPreviewStyle style);
