@@ -75,6 +75,7 @@
 #include "GigaSketchLayerActions.h"
 #include "GigaBackgroundLayerActions.h"
 #include "GigaGrayscaleView.h"
+#include "GigaDocumentTabs.h"
 #include "GigaTimelapse.h"
 #include "GigaTimelapseButton.h"
 #include <QWidgetAction>
@@ -357,6 +358,7 @@ public:
     QPointer<QMenu> gigaModesMenu;
     QHash<QWidget *, QMargins> gigaOriginalMargins; ///< panel margins before compact mode
     QByteArray dockerStateBeforeHiding;
+    QPointer<GigaDocumentTabs> gigaDocumentTabs; ///< Giga Sketch: document tab look
     KoToolDocker *toolOptionsDocker {nullptr};
 
     QCloseEvent *deferredClosingEvent {nullptr};
@@ -574,6 +576,8 @@ KisMainWindow::KisMainWindow(QUuid uuid)
     d->mdiArea->setTabPosition(QTabWidget::North);
     d->mdiArea->setTabsClosable(true);
     d->mdiArea->setAcceptDrops(true);
+    // Giga Sketch: unsaved dot, close button on hover, picture on hover (GigaDocumentTabs).
+    d->gigaDocumentTabs = new GigaDocumentTabs(d->mdiArea, this);
 
     themeChanged(); // updates icon styles
 
@@ -3513,6 +3517,16 @@ void KisMainWindow::toggleDockersVisibility(bool visible, bool onWelcomePage)
     }
 }
 
+void KisMainWindow::gigaSyncDocumentTabs()
+{
+    if (d->gigaDocumentTabs) d->gigaDocumentTabs->sync();
+}
+
+GigaDocumentTabs *KisMainWindow::gigaDocumentTabs() const
+{
+    return d->gigaDocumentTabs;
+}
+
 void KisMainWindow::subWindowActivated()
 {
     // Giga Sketch: (re)attach the tab tear-off watcher. The MDI area can
@@ -3554,6 +3568,8 @@ void KisMainWindow::subWindowActivated()
     }
 
     d->actionManager()->updateGUI();
+    // Giga Sketch: tabs may have been added or the tab bar replaced.
+    if (d->gigaDocumentTabs) QTimer::singleShot(0, d->gigaDocumentTabs, &GigaDocumentTabs::sync);
 }
 
 void KisMainWindow::windowFocused()

@@ -19,6 +19,8 @@
 #include "GigaClipping.h"
 #include "tool/GigaSmartGuides.h"
 #include "GigaSelectionBar.h"
+#include "GigaDocumentTabs.h"
+#include "KisView.h"
 #include <GigaBranding.h>
 #include "GigaAccent.h"
 #include <QColorDialog>
@@ -501,6 +503,20 @@ GeneralTab::GeneralTab(QWidget *_parent, const char *_name)
             form->getWidgetPosition(m_chkGigaInWindowPanels, &row, &role);
             form->insertRow(row + 1, i18n("Accent color:"), m_cmbGigaAccent);
         }
+    }
+
+    // Giga Sketch: document tab look (GigaDocumentTabs), right under "Float panels inside the main window".
+    m_chkGigaDocumentTabs = new QCheckBox(i18n("Document tabs: dot for unsaved changes, picture on hover"), this);
+    m_chkGigaDocumentTabs->setObjectName(QStringLiteral("GigaDocumentTabs"));
+    m_chkGigaDocumentTabs->setToolTip(i18n("With several pictures open as tabs: a dot marks unsaved changes (hover it to close), "
+                                           "the close button shows on the current and the hovered tab, and resting the pointer "
+                                           "on a tab shows a small picture of that document."));
+    m_chkGigaDocumentTabs->setChecked(GigaDocumentTabs::enabled());
+    if (QFormLayout *form = qobject_cast<QFormLayout*>(m_chkCanvasMessages->parentWidget()->layout())) {
+        int row = -1;
+        QFormLayout::ItemRole role;
+        form->getWidgetPosition(m_chkGigaInWindowPanels, &row, &role);
+        form->insertRow(row + 1, QString(), m_chkGigaDocumentTabs);
     }
 
     const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
@@ -1148,6 +1164,7 @@ void GeneralTab::setDefault()
     m_chkCanvasMessages->setChecked(cfg.showCanvasMessages(true));
     m_chkGigaBrushSwitchMessage->setChecked(cfg.gigaShowBrushSwitchMessage(true));
     m_chkGigaInWindowPanels->setChecked(true);
+    if (m_chkGigaDocumentTabs) m_chkGigaDocumentTabs->setChecked(true); // Giga Sketch: document tab look
     m_chkCompressKra->setChecked(cfg.compressKra(true));
     m_chkTrimKra->setChecked(cfg.trimKra(true));
     m_chkTrimFramesImport->setChecked(cfg.trimFramesImport(true));
@@ -3330,6 +3347,17 @@ bool KisDlgPreferences::editPreferences(std::optional<PageDesc>page)
         GigaMotion::setEnabled(m_general->m_chkGigaUiAnimations->isChecked());
         cfg.setGigaShowBrushSwitchMessage(m_general->gigaShowBrushSwitchMessage());
         cfg.writeEntry<bool>("gigaInWindowPanels", m_general->gigaInWindowPanels());
+        if (m_general->m_chkGigaDocumentTabs
+            && m_general->m_chkGigaDocumentTabs->isChecked() != GigaDocumentTabs::enabled()) {
+            GigaDocumentTabs::setEnabled(m_general->m_chkGigaDocumentTabs->isChecked());
+            // Re-title the views ("*" or not) and swap the tab buttons now.
+            Q_FOREACH (QPointer<KisView> view, KisPart::instance()->views()) {
+                if (view) view->slotUpdateDocumentTitle();
+            }
+            Q_FOREACH (QPointer<KisMainWindow> window, KisPart::instance()->mainWindows()) {
+                if (window) window->gigaSyncDocumentTabs();
+            }
+        }
         cfg.writeEntry<QString>(GigaAccent::configKey(), m_general->gigaAccentColor());
         cfg.setCompressKra(m_general->compressKra());
         cfg.setTrimKra(m_general->trimKra());

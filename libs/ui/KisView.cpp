@@ -56,6 +56,7 @@
 #include "GigaNoteInteraction.h"
 #include "KisReferenceImagesDecoration.h"
 #include "KisRemoteFileFetcher.h"
+#include "GigaDocumentTabs.h"
 #include "KisSynchronizedConnection.h"
 #include "KisViewManager.h"
 #include "input/kis_input_manager.h"
@@ -1274,7 +1275,11 @@ void KisView::slotUpdateDocumentTitle()
         title += QString(" (").append( KFormat().formatByteSize(qreal(fileSizeStats.imageSize))).append( ") ");
     }
 
-    title += "[*]";
+    // Giga Sketch: with Giga document tabs a dot on the tab marks unsaved
+    // changes, so the tab text doesn't get Qt's "*" as well.
+    if (!GigaDocumentTabs::enabled()) {
+        title += "[*]";
+    }
 
     this->setWindowTitle(title);
 }

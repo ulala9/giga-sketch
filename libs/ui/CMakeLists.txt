@@ -95,6 +95,7 @@ set(kritaui_LIB_SRCS
     GigaClipping.cpp
     GigaSelectionBar.cpp
     GigaGrayscaleView.cpp
+    GigaDocumentTabs.cpp
     GigaLastStrokeTransform.cpp
     GigaBlenderBridge.cpp
     GigaBackgroundMemoryTrimmer.cpp
