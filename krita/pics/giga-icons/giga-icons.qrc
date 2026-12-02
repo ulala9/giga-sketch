@@ -8,6 +8,10 @@
         <file>dark_gigaSketchOn.svg</file>
         <file>light_gigaSketchOff.svg</file>
         <file>dark_gigaSketchOff.svg</file>
+        <file>light_gigaBackgroundOn.svg</file>
+        <file>dark_gigaBackgroundOn.svg</file>
+        <file>light_gigaBackgroundOff.svg</file>
+        <file>dark_gigaBackgroundOff.svg</file>
         <file>light_calligraphy.svg</file>
         <file>dark_calligraphy.svg</file>
         <file>light_giga_tool_lasso_fill.svg</file>

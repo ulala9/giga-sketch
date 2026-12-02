@@ -7,6 +7,7 @@
  */
 
 #include "kis_layer.h"
+#include "GigaBackgroundLayer.h"
 #include "GigaSketchLayer.h"
 
 
@@ -287,6 +288,9 @@ KisBaseNode::PropertyList KisLayer::sectionModelProperties() const
 
     l << KisLayerPropertiesIcons::getProperty(KisLayerPropertiesIcons::inheritAlpha, alphaChannelDisabled());
 
+    // Giga Sketch: background layer toggle (shown in the row while it is on)
+    l << GigaBackgroundLayer::property(GigaBackgroundLayer::isBackground(this));
+
     if (colorOverlayMask()) {
         // Use an immutable property (with a string value), to hide it in the layer properties dialog.
         l << KisBaseNode::Property(KisLayerPropertiesIcons::colorOverlay, "true");
@@ -302,6 +306,11 @@ void KisLayer::setSectionModelProperties(const KisBaseNode::PropertyList &proper
     Q_FOREACH (const KisBaseNode::Property &property, properties) {
         if (property.id == KisLayerPropertiesIcons::inheritAlpha.id()) {
             disableAlphaChannel(property.state.toBool());
+        }
+        // Giga Sketch: background layer flag
+        if (property.id == GigaBackgroundLayer::propertyId().id()
+            && property.state.toBool() != GigaBackgroundLayer::isBackground(this)) {
+            setNodeProperty(GigaBackgroundLayer::propertyId().id(), property.state.toBool());
         }
 
         if (property.id == KisLayerPropertiesIcons::layerStyle.id()) {

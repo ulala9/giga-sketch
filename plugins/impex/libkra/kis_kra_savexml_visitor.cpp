@@ -7,6 +7,7 @@
 
 #include "kis_kra_savexml_visitor.h"
 #include "GigaSketchLayer.h"
+#include "GigaBackgroundLayer.h"
 #include "kis_kra_tags.h"
 #include "kis_kra_utils.h"
 #include "kis_layer_properties_icons.h"
@@ -402,6 +403,10 @@ void KisSaveXmlVisitor::saveLayer(QDomElement & el, const QString & layerType, c
     // Giga Sketch: sketch layer flag (stock Krita ignores the attribute)
     if (GigaSketchLayer::isSketch(layer)) {
         el.setAttribute("giga-sketch", "1");
+    }
+    // Giga Sketch: background layer flag (stays visible when soloing)
+    if (GigaBackgroundLayer::isBackground(layer)) {
+        el.setAttribute("giga-background", "1");
     }
 
     if(layerType == SHAPE_LAYER) {

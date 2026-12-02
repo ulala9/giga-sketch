@@ -6,6 +6,7 @@
 
 #include "kis_kra_loader.h"
 #include "GigaSketchLayer.h"
+#include "GigaBackgroundLayer.h"
 
 #include <QApplication>
 #include <QStringList>
@@ -1007,6 +1008,10 @@ KisNodeSP KisKraLoader::loadNode(const QDomElement& element, KisImageSP image)
     // Giga Sketch: sketch layer flag
     if (element.attribute("giga-sketch") == QLatin1String("1") && GigaSketchLayer::canBeSketch(node)) {
         node->setNodeProperty(GigaSketchLayer::propertyId().id(), true);
+    }
+    // Giga Sketch: background layer flag
+    if (element.attribute("giga-background") == QLatin1String("1") && GigaBackgroundLayer::canBeBackground(node)) {
+        node->setNodeProperty(GigaBackgroundLayer::propertyId().id(), true);
     }
     node->setX(x);
     node->setY(y);

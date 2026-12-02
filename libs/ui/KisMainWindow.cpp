@@ -73,6 +73,7 @@
 #include "GigaLastStrokeTransform.h"
 #include "GigaBlenderBridge.h"
 #include "GigaSketchLayerActions.h"
+#include "GigaBackgroundLayerActions.h"
 #include "GigaGrayscaleView.h"
 #include "GigaTimelapse.h"
 #include "GigaTimelapseButton.h"
@@ -1023,6 +1024,17 @@ void KisMainWindow::gigaAddEditMenuItems()
         // The Layers panel icon can change the state too: refresh on open
         connect(layerMenu, &QMenu::aboutToShow, sketchLayer, [this, sketchLayer]() {
             GigaSketchLayerActions::syncAction(sketchLayer, viewManager());
+        });
+    }
+
+    // Layer > Background Layer, right after Sketch Layer.
+    QAction *backgroundLayer = actionCollection()->action(QStringLiteral("giga_toggle_background_layer"));
+    if (layerMenu && backgroundLayer && !layerMenu->actions().contains(backgroundLayer)) {
+        QMenu *convert = qobject_cast<QMenu *>(guiFactory()->container(QStringLiteral("LayerConvert"), this));
+        QAction *before = (convert && layerMenu->actions().contains(convert->menuAction())) ? convert->menuAction() : nullptr;
+        layerMenu->insertAction(before, backgroundLayer);
+        connect(layerMenu, &QMenu::aboutToShow, backgroundLayer, [this, backgroundLayer]() {
+            GigaBackgroundLayerActions::syncAction(backgroundLayer, viewManager());
         });
     }
 }
@@ -4028,6 +4040,19 @@ void KisMainWindow::createActions()
         if (viewManager() && viewManager()->nodeManager()) {
             connect(viewManager()->nodeManager(), &KisNodeManager::sigNodeActivated, sketchLayer, [this, sketchLayer]() {
                 GigaSketchLayerActions::syncAction(sketchLayer, viewManager());
+            });
+        }
+    }
+
+    // Giga Sketch: Layer > Background Layer (gigasketch.action, checkable, no default shortcut).
+    if (KisAction *backgroundLayer = actionManager->createAction("giga_toggle_background_layer")) {
+        connect(backgroundLayer, &QAction::triggered, this, [this, backgroundLayer]() {
+            GigaBackgroundLayerActions::toggle(viewManager());
+            GigaBackgroundLayerActions::syncAction(backgroundLayer, viewManager());
+        });
+        if (viewManager() && viewManager()->nodeManager()) {
+            connect(viewManager()->nodeManager(), &KisNodeManager::sigNodeActivated, backgroundLayer, [this, backgroundLayer]() {
+                GigaBackgroundLayerActions::syncAction(backgroundLayer, viewManager());
             });
         }
     }
