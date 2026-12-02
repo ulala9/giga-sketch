@@ -26,6 +26,7 @@
 #include <kis_selection_manager.h>
 #include <QThread>
 #include <kis_paint_layer.h>
+#include "GigaColorDrop.h"
 #include "kis_tool_utils.h"
 #include "GigaBrushPopup.h"
 #include "GigaQuickBar.h"
@@ -2100,6 +2101,104 @@ void testHarmonyWheel(KisMainWindow *w)
     wait(50);
     report(count() == 5, "harmony-monochrome", QStringLiteral("%1 swatches").arg(count()));
     wheel->setProperty("mode", oldMode);
+}
+
+// Giga Sketch: drag a color onto the canvas to fill (GigaColorDrop).
+void testColorDrop(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    KisCanvas2 *canvas = view ? view->canvasBase() : nullptr;
+    KisImageSP image = doc ? doc->image() : nullptr;
+    if (!doc || !canvas || !image) { report(false, "colordrop-setup", QStringLiteral("no document")); return; }
+    w->setActiveView(view);
+    view->viewManager()->setCurrentView(view);
+    pump(20);
+    KisNodeSP layer = image->root()->lastChild();
+    if (!layer || !layer->paintDevice()) { report(false, "colordrop-setup", QStringLiteral("no paint layer")); return; }
+    view->viewManager()->nodeManager()->slotNonUiActivatedNode(layer);
+    pump(5);
+    if (!view->currentNode()) { // headless: set the node where the tools read it
+        view->setCurrentNode(layer);
+        canvas->resourceManager()->setResource(KoCanvasResource::CurrentKritaNode, QVariant::fromValue(KisNodeWSP(layer)));
+        pump(5);
+    }
+    const KoColorSpace *cs = layer->paintDevice()->colorSpace();
+    // Left half gray, right half white.
+    layer->paintDevice()->fill(QRect(0, 0, 1000, 1500), KoColor(QColor(128, 128, 128), cs));
+    layer->setDirty();
+    image->waitForDone();
+    canvas->coordinatesConverter(); // keep the view current
+    KUndo2Stack *stack = doc->undoStack();
+    GigaColorDrop *drop = GigaColorDrop::instance();
+    auto wait = [&](int ms) { QElapsedTimer t; t.start(); while (t.elapsed() < ms) pump(2); };
+    auto settle = [&]() {
+        QElapsedTimer t; t.start();
+        while (t.elapsed() < 5000 && (drop->sessionActive() || !image->isIdle())) pump(2);
+        image->waitForDone();
+        pump(5);
+    };
+    auto pixel = [&](int x, int y) { return layer->paintDevice()->pixel(QPoint(x, y)).toQColor(); };
+    auto globalOf = [&](const QPointF &imagePoint) {
+        const QPointF widget = canvas->coordinatesConverter()->imageToWidget(imagePoint);
+        return canvas->canvasWidget()->mapToGlobal(widget.toPoint());
+    };
+    const QColor red(255, 0, 0), blue(0, 0, 255), gray(128, 128, 128);
+
+    // 1. A plain drop fills the white half only and makes red the foreground color.
+    int before = stack->index();
+    drop->testBegin(KoColor(red, cs));
+    drop->testMove(globalOf(QPointF(1200, 750)));
+    report(drop->isDragging(), "colordrop-dragging", QString());
+    drop->testRelease(globalOf(QPointF(1200, 750)));
+    settle();
+    report(pixel(1200, 750) == red && pixel(1900, 100) == red, "colordrop-fills", pixel(1200, 750).name());
+    report(pixel(800, 750) == gray, "colordrop-keeps-other-area", pixel(800, 750).name());
+    report(stack->index() == before + 1 && stack->undoText() == kundo2_i18n("Color Drop").toString(), "colordrop-one-undo",
+           stack->undoText());
+    report(canvas->resourceManager()->foregroundColor().toQColor() == red, "colordrop-sets-foreground",
+           canvas->resourceManager()->foregroundColor().toQColor().name());
+    stack->undo();
+    settle();
+    report(pixel(1200, 750) == QColor(Qt::white), "colordrop-undo", pixel(1200, 750).name());
+
+    // 2. Hold, then move sideways: live threshold, still one undo step.
+    before = stack->index();
+    drop->testBegin(KoColor(blue, cs));
+    const QPoint start = globalOf(QPointF(1200, 750));
+    drop->testMove(start);
+    drop->testHoldNow();
+    report(drop->inThresholdMode(), "colordrop-threshold-mode", QString());
+    settle();
+    wait(100);
+    settle();
+    report(pixel(1200, 750) == blue && pixel(800, 750) == gray, "colordrop-threshold-first-fill", pixel(800, 750).name());
+    drop->testMove(start + QPoint(400, 0));
+    report(drop->threshold() == 100, "colordrop-threshold-follows-pointer", QString::number(drop->threshold()));
+    drop->testRelease(start + QPoint(400, 0));
+    settle();
+    report(pixel(800, 750) == blue, "colordrop-threshold-refills", pixel(800, 750).name());
+    report(stack->index() == before + 1, "colordrop-threshold-one-undo", QStringLiteral("%1 -> %2").arg(before).arg(stack->index()));
+    stack->undo();
+    settle();
+
+    // 3. Esc (cancel) during threshold mode takes the fill back.
+    before = stack->index();
+    drop->testBegin(KoColor(blue, cs));
+    drop->testMove(start);
+    drop->testHoldNow();
+    settle();
+    wait(100);
+    drop->testCancel();
+    settle();
+    report(stack->index() == before && pixel(1200, 750) == QColor(Qt::white), "colordrop-cancel",
+           QStringLiteral("%1 -> %2, %3").arg(before).arg(stack->index()).arg(pixel(1200, 750).name()));
+
+    // 4. Off in Preferences: watched swatches don't start drags (beginDrag is
+    //    only reached from a press when enabled; check the flag round-trips).
+    GigaColorDrop::setEnabled(false);
+    report(!GigaColorDrop::enabled(), "colordrop-pref-off", QString());
+    GigaColorDrop::setEnabled(true);
 }
 
 /// Lasso Fill tool: one lasso stroke fills the whole loop; with eraser mode
@@ -7804,6 +7903,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("checkview"), testCheckView},
         {QStringLiteral("timelapse"), testTimelapse},
         {QStringLiteral("recorder"), testRecorder},
+        {QStringLiteral("colordrop"), testColorDrop},
         {QStringLiteral("lassofill"), testLassoFill},
         {QStringLiteral("menuletter"), testMenuLetter},
         {QStringLiteral("cursorlook"), testCursorLook},

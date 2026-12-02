@@ -10,6 +10,9 @@
 #include "WGSelectorWidgetBase.h"
 
 #include <kis_types.h>
+#include <KoColor.h>
+
+#include <optional>
 
 class KisUniqueColorSet;
 class KoColorDisplayRendererInterface;
@@ -40,6 +43,8 @@ public:
      * they will be resized to the patchsize */
     void setAdditionalButtons(QList<QToolButton*> buttonList);
     void setColorHistory(KisUniqueColorSet *history);
+    /// Giga Sketch: the color of the patch at a point (for GigaColorDrop).
+    std::optional<KoColor> gigaColorAt(const QPoint &widgetPos) const;
 public Q_SLOTS:
     void updateIcons();
 protected:

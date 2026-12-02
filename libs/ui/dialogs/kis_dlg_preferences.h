@@ -131,6 +131,8 @@ public:
 
     // Giga Sketch: sticky notes from every tool / fade while painting (GigaNoteInteraction), added in code
     QComboBox *m_cmbGigaNotesAnyTool {nullptr};
+    // Giga Sketch: color drop on/off (GigaColorDrop), added in code
+    QCheckBox *m_chkGigaColorDrop {nullptr};
     QCheckBox *m_chkGigaNotesFade {nullptr};
 
     // Giga Sketch: sketch layer look + export (GigaSketchLayer), added in code
