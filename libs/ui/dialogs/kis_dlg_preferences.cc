@@ -11,6 +11,7 @@
 #include "GigaBackgroundMemoryTrimmer.h"
 #include "GigaBrushPopup.h"
 #include "GigaBrushSize.h"
+#include "GigaUndoToast.h"
 #include "GigaNoteInteraction.h"
 #include "GigaSketchLayerActions.h"
 #include <GigaSketchLayer.h>
@@ -440,6 +441,19 @@ GeneralTab::GeneralTab(QWidget *_parent, const char *_name)
         messagesForm->insertRow(row + 1, QString(), m_chkGigaBrushSwitchMessage);
     }
     m_chkGigaBrushSwitchMessage->setEnabled(m_chkCanvasMessages->isChecked());
+
+    // Giga Sketch: "Undo: Brush Stroke" pill on the canvas (GigaUndoToast), under the brush-switch message.
+    m_chkGigaUndoToast = new QCheckBox(i18n("Show what Undo and Redo did"), this);
+    m_chkGigaUndoToast->setObjectName(QStringLiteral("GigaUndoToast"));
+    m_chkGigaUndoToast->setToolTip(i18n("A short message at the top of the canvas after Undo or Redo, e.g. \"Undo: Brush Stroke\" "
+                                        "or \"Nothing to undo\"."));
+    m_chkGigaUndoToast->setChecked(GigaUndoToast::enabled());
+    if (QFormLayout *messagesForm = qobject_cast<QFormLayout*>(m_chkCanvasMessages->parentWidget()->layout())) {
+        int row = -1;
+        QFormLayout::ItemRole role;
+        messagesForm->getWidgetPosition(m_chkGigaBrushSwitchMessage, &row, &role);
+        messagesForm->insertRow(row + 1, QString(), m_chkGigaUndoToast);
+    }
     connect(m_chkCanvasMessages, &QCheckBox::toggled, m_chkGigaBrushSwitchMessage, &QWidget::setEnabled);
 
     // Giga Sketch: floating panels stay inside the window (Wayland can't
@@ -1147,6 +1161,7 @@ void GeneralTab::setDefault()
     m_backgroundimage->setText(cfg.getMDIBackgroundImage(true));
     m_chkCanvasMessages->setChecked(cfg.showCanvasMessages(true));
     m_chkGigaBrushSwitchMessage->setChecked(cfg.gigaShowBrushSwitchMessage(true));
+    if (m_chkGigaUndoToast) m_chkGigaUndoToast->setChecked(true); // Giga Sketch: undo/redo message on
     m_chkGigaInWindowPanels->setChecked(true);
     m_chkCompressKra->setChecked(cfg.compressKra(true));
     m_chkTrimKra->setChecked(cfg.trimKra(true));
@@ -3329,6 +3344,7 @@ bool KisDlgPreferences::editPreferences(std::optional<PageDesc>page)
         cfg.setShowCanvasMessages(m_general->showCanvasMessages());
         GigaMotion::setEnabled(m_general->m_chkGigaUiAnimations->isChecked());
         cfg.setGigaShowBrushSwitchMessage(m_general->gigaShowBrushSwitchMessage());
+        if (m_general->m_chkGigaUndoToast) GigaUndoToast::setEnabled(m_general->m_chkGigaUndoToast->isChecked());
         cfg.writeEntry<bool>("gigaInWindowPanels", m_general->gigaInWindowPanels());
         cfg.writeEntry<QString>(GigaAccent::configKey(), m_general->gigaAccentColor());
         cfg.setCompressKra(m_general->compressKra());

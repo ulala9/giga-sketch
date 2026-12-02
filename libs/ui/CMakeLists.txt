@@ -93,6 +93,7 @@ set(kritaui_LIB_SRCS
     GigaSketchLayerActions.cpp
     GigaBackgroundLayerActions.cpp
     GigaClipping.cpp
+    GigaUndoToast.cpp
     GigaSelectionBar.cpp
     GigaGrayscaleView.cpp
     GigaLastStrokeTransform.cpp

@@ -75,6 +75,7 @@
 #include "GigaSketchLayerActions.h"
 #include "GigaBackgroundLayerActions.h"
 #include "GigaGrayscaleView.h"
+#include "GigaUndoToast.h"
 #include "GigaTimelapse.h"
 #include "GigaTimelapseButton.h"
 #include <QWidgetAction>
@@ -2410,6 +2411,7 @@ bool KisMainWindow::saveDocument(KisDocument *document, bool saveas, bool isExpo
 void KisMainWindow::undo()
 {
     if (activeView()) {
+        GigaUndoToast::request(activeView(), false); // Giga Sketch: "Undo: ..." message
         activeView()->document()->undoStack()->undo();
     }
 }
@@ -2417,6 +2419,7 @@ void KisMainWindow::undo()
 void KisMainWindow::redo()
 {
     if (activeView()) {
+        GigaUndoToast::request(activeView(), true); // Giga Sketch: "Redo: ..." message
         activeView()->document()->undoStack()->redo();
     }
 }
