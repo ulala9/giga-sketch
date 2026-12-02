@@ -122,6 +122,8 @@ public:
 
     // Giga Sketch: interface animations on/off (GigaMotion), added in code
     QCheckBox *m_chkGigaUiAnimations {nullptr};
+    // Giga Sketch: zoom/rotation steps glide (GigaViewAnimator), added in code
+    QCheckBox *m_chkGigaSmoothView {nullptr};
 
     // Giga Sketch: what right-click opens for paint tools (brush popup / popup palette), added in code
     QComboBox *m_cmbGigaRightClick {nullptr};

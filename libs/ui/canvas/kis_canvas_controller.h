@@ -54,6 +54,10 @@ public:
 
     void rotateCanvas(qreal angle, const std::optional<KoViewTransformStillPoint> &stillPoint, bool isNativeGesture = false);
 
+    /// Giga Sketch: sets zoom, rotation and position in one go, keeping
+    /// stillPoint's picture point at its widget point (used by GigaViewAnimator).
+    void gigaSetViewState(KoZoomMode::Mode mode, qreal zoom, qreal rotationDegrees, const KoViewTransformStillPoint &stillPoint);
+
 public:
     bool wrapAroundMode() const;
     WrapAroundAxis wrapAroundModeAxis() const;

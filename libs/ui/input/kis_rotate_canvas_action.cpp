@@ -5,6 +5,7 @@
  */
 
 #include "kis_rotate_canvas_action.h"
+#include "canvas/GigaViewAnimator.h"
 
 #include <QApplication>
 #include <QNativeGestureEvent>
@@ -103,14 +104,15 @@ void KisRotateCanvasAction::begin(int shortcut, QEvent *event)
             d->actionStillPoint = inputManager()->canvas()->coordinatesConverter()->makeWidgetStillPoint(eventPosF(event));
             break;
         }
+        // Giga Sketch: rotation steps glide (GigaViewAnimator).
         case RotateLeftShortcut:
-            canvasController->rotateCanvasLeft15();
+            GigaViewAnimator::animate(canvasController, [canvasController]() { canvasController->rotateCanvasLeft15(); });
             break;
         case RotateRightShortcut:
-            canvasController->rotateCanvasRight15();
+            GigaViewAnimator::animate(canvasController, [canvasController]() { canvasController->rotateCanvasRight15(); });
             break;
         case RotateResetShortcut:
-            canvasController->resetCanvasRotation();
+            GigaViewAnimator::animate(canvasController, [canvasController]() { canvasController->resetCanvasRotation(); });
             break;
     }
 }

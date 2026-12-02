@@ -427,6 +427,15 @@ GeneralTab::GeneralTab(QWidget *_parent, const char *_name)
         QFormLayout::ItemRole role;
         motionForm->getWidgetPosition(m_chkCanvasMessages, &row, &role);
         motionForm->insertRow(row, QString(), m_chkGigaUiAnimations);
+        // Giga Sketch: zoom/rotation steps glide (GigaViewAnimator), right under it.
+        m_chkGigaSmoothView = new QCheckBox(i18n("Smooth zoom and rotation steps"), this);
+        m_chkGigaSmoothView->setObjectName(QStringLiteral("GigaSmoothView"));
+        m_chkGigaSmoothView->setToolTip(i18n("Fit to View, 100%, Zoom In/Out and Rotate/Reset Rotation glide to the new view "
+                                             "instead of jumping. Wheel, pinch and drag zooming stay immediate."));
+        m_chkGigaSmoothView->setChecked(KisConfig(true).readEntry<bool>("gigaSmoothView", true));
+        m_chkGigaSmoothView->setEnabled(m_chkGigaUiAnimations->isChecked());
+        connect(m_chkGigaUiAnimations, &QCheckBox::toggled, m_chkGigaSmoothView, &QWidget::setEnabled);
+        motionForm->insertRow(row + 1, QString(), m_chkGigaSmoothView);
     }
 
     // Giga Sketch: "brush selected" popup when switching brushes by shortcut.
@@ -1135,6 +1144,7 @@ void GeneralTab::setDefault()
 
     chkUseCustomFont->setChecked(false);
     if (m_chkGigaUiAnimations) m_chkGigaUiAnimations->setChecked(true);
+    if (m_chkGigaSmoothView) m_chkGigaSmoothView->setChecked(true); // Giga Sketch: smooth view steps
     cmbCustomFont->setCurrentFont(qApp->font());
     intFontSize->setValue(qApp->font().pointSize());
 
@@ -3328,6 +3338,9 @@ bool KisDlgPreferences::editPreferences(std::optional<PageDesc>page)
 
         cfg.setShowCanvasMessages(m_general->showCanvasMessages());
         GigaMotion::setEnabled(m_general->m_chkGigaUiAnimations->isChecked());
+        if (m_general->m_chkGigaSmoothView) {
+            cfg.writeEntry<bool>("gigaSmoothView", m_general->m_chkGigaSmoothView->isChecked());
+        }
         cfg.setGigaShowBrushSwitchMessage(m_general->gigaShowBrushSwitchMessage());
         cfg.writeEntry<bool>("gigaInWindowPanels", m_general->gigaInWindowPanels());
         cfg.writeEntry<QString>(GigaAccent::configKey(), m_general->gigaAccentColor());

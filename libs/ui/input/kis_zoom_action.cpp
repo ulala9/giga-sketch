@@ -5,6 +5,8 @@
  */
 
 #include "kis_zoom_action.h"
+#include "canvas/GigaViewAnimator.h"
+#include "canvas/kis_canvas_controller.h"
 
 #include <QApplication>
 #include <QNativeGestureEvent>
@@ -148,6 +150,8 @@ void KisZoomAction::begin(int shortcut, QEvent *event)
                 }
             }
 
+            // Giga Sketch: key presses glide (GigaViewAnimator); the wheel stays immediate.
+            auto step = [&]() {
             if (shortcut == ZoomInToCursorShortcut || shortcut == ZoomInShortcut) {
                 if (pt.isNull()) {
                     controller->zoomIn();
@@ -160,6 +164,14 @@ void KisZoomAction::begin(int shortcut, QEvent *event)
                 } else {
                     controller->zoomOut(inputManager()->canvas()->coordinatesConverter()->makeWidgetStillPoint(pt));
                 }
+            }
+            };
+            KisCanvasController *kritaController = dynamic_cast<KisCanvasController *>(controller);
+            if (event && (event->type() == QEvent::KeyPress || event->type() == QEvent::ShortcutOverride)) {
+                GigaViewAnimator::animate(kritaController, step);
+            } else {
+                GigaViewAnimator::finish(kritaController);
+                step();
             }
             break;
         }
