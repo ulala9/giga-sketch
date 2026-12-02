@@ -4,7 +4,7 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-12-02 (line cleanup filter skipped by the user; next: proposing Phase 8 item 5, pose mannequin)
+Last updated: 2026-12-02 (Phase 8 items 4 and 5 skipped by the user; Phase 8 has only the postponed infinite canvas left)
 
 ## Resume here
 - **Next up (user, 2026-11-27), in this order:**
@@ -35,7 +35,8 @@ Last updated: 2026-12-02 (line cleanup filter skipped by the user; next: proposi
   Item 3 **Timelapse** merged 2026-12-01 (`feature/timelapse-button`, user: "It's fine"). `fix/recorder-crashes`
   (Krita's Recorder panel) still in giga-test, not hand-tested (the user uses the new button).
   Item 4 **Line cleanup filter** skipped (user, 2026-12-02: "let's skip that"); plan was proposed, not built.
-  **Next:** item 5 (3D pose mannequin): propose approach + files.
+  Item 5 **Pose mannequin** skipped (user, 2026-12-02: "it's redundant"). Phase 8 is done apart from the postponed
+  item 6. **Next:** ask the user (pending hand tests, backlog, or the not-picked list).
   Also waiting: `fix/notes-stay-solid` (user 2026-12-01: notes' opacity changing while moving around / with
   modifier keys was annoying → note fade off by default; option kept in Preferences; set off in the user's config).
 - Repo state: everything merged and pushed (2026-12-01: timelapse-button, check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
@@ -297,8 +298,8 @@ Propose approach + files before each one; one branch each.
 4. [ ] **Line cleanup filter** — **skipped** (user, 2026-12-02). Proposed plan, if it comes back: own filter
    Filters > Adjust > Line Cleanup (paper removal radius, smoothing, paper/line levels → alpha, remove specks,
    line color Black/Foreground/Keep), new plugin `plugins/filters/gigalinecleanup/`, not threaded (speck removal).
-5. [ ] **3D pose mannequin**: pose a figure in Blender, send it as a faint guide layer through the Blender bridge
-   (mannequin preset in the add-on + guide look). Small to medium.
+5. [ ] **3D pose mannequin** — **skipped** (user, 2026-12-02: "redundant"). Proposed plan was: Add Mannequin + pose
+   presets in the Blender add-on, guide-look send, Blender layer at low opacity/locked/ignored by fills.
 6. [ ] **Infinite / auto-growing canvas** — **postponed** (user, 2026-12-01: "sounds nice, keep it for later").
    Plan proposed 2026-12-01 (not yet OK'd; confirm before building), branch `feature/infinite-canvas`:
    - Reuse Krita: paint devices are unbounded (paint past the edge is kept), the RASTER_LAYER background uses a
