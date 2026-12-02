@@ -17,6 +17,8 @@
 #include <kis_paint_layer.h>
 #include "kis_tool_utils.h"
 #include "GigaBrushPopup.h"
+#include "GigaBlobStroke.h"
+#include "kis_paintop_preset.h"
 #include "GigaQuickBar.h"
 #include "kis_paintop_preset.h"
 #include <KisResourceModel.h>
@@ -3943,6 +3945,164 @@ void testNotesFreeze(KisMainWindow *w)
 /// Giga brush popup (or the popup palette when Preferences says so); Size and
 /// Hardness drive the canvas resources both ways; picking a brush switches the
 /// preset and lands in the recent row; Esc and a click elsewhere close it.
+// Blob Brush (feature/blob-brush): Blob on in the brush popup, two strokes with a
+// gap smaller than the Merge distance join with a neck on pen lift, on a normal
+// paint layer; one undo takes back the second stroke and its neck together; Blob
+// off = no neck; the bundled Blob presets load with Blob on.
+void testBlobBrush(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    KisCanvas2 *canvas = view ? view->canvasBase() : nullptr;
+    if (!doc || !canvas) { report(false, "setup", QStringLiteral("no document/canvas")); return; }
+    KisImageSP image = doc->image();
+    KisViewManager *vm = view->viewManager();
+    w->setActiveView(view);
+    vm->setCurrentView(view);
+    pump(10);
+
+    auto pass = [&](int ms, bool waitIdle = true) {
+        QElapsedTimer t;
+        t.start();
+        while (t.elapsed() < ms) { pump(1); QThread::msleep(5); }
+        t.restart();
+        while (waitIdle && !image->isIdle() && t.elapsed() < 5000) { pump(1); QThread::msleep(5); }
+        pump(5);
+    };
+
+    // a transparent layer to paint on (the test document's only layer is white)
+    KisNodeSP layer = image->root()->firstChild();
+    layer->paintDevice()->setDefaultPixel(KoColor::createTransparent(layer->paintDevice()->colorSpace()));
+    layer->paintDevice()->clear();
+    layer->setDirty();
+    vm->nodeManager()->slotNonUiActivatedNode(layer);
+    pump(5);
+    if (vm->activeNode() != layer) {
+        view->setCurrentNode(layer);
+        canvas->resourceManager()->setResource(KoCanvasResource::CurrentKritaNode, QVariant::fromValue(KisNodeWSP(layer)));
+    }
+    vm->actionManager()->updateGUI();
+    pass(100);
+
+    KoToolManager::instance()->switchToolRequested(QStringLiteral("KritaShape/KisToolBrush"));
+    pump(20);
+    KoToolBase *brush = KoToolManager::instance()->toolById(canvas, QStringLiteral("KritaShape/KisToolBrush"));
+    if (!brush) { report(false, "setup", QStringLiteral("no brush tool")); return; }
+    brush->optionWidgets();
+    pump(5);
+    KoCanvasResourceProvider *res = canvas->resourceManager();
+    res->setResource(KoCanvasResource::Size, 20.0);
+    res->setResource(KoCanvasResource::Opacity, 1.0);
+    pass(50);
+
+    // 1. Blob on through the popup
+    GigaBrushPopup::setRightClickMode(GigaBrushPopup::BrushPopup);
+    GigaBrushPopup *popup = dynamic_cast<GigaBrushPopup *>(brush->popupWidget());
+    if (!popup) { report(false, "setup", QStringLiteral("no brush popup")); return; }
+    popup->setTool(static_cast<KisTool *>(brush));
+    popup->popup(canvas->canvasWidget()->rect().center());
+    pump(10);
+    report(popup->blobSection()->isVisible(), "blobbrush-popup-section", QString());
+    popup->blobCheck()->setChecked(true);
+    popup->blobDistanceSlider()->setValue(40);
+    pump(5);
+    popup->dismiss();
+    pump(5);
+    KisPaintOpPresetSP preset = res->resource(KoCanvasResource::CurrentPaintOpPreset).value<KisPaintOpPresetSP>();
+    const GigaBlobStroke::Options opts = GigaBlobStroke::read(preset ? preset->settings().data() : nullptr);
+    report(opts.enabled && qRound(opts.settings.mergeDistance) == 40, "blobbrush-popup-writes-preset",
+           QStringLiteral("enabled %1, distance %2").arg(opts.enabled).arg(opts.settings.mergeDistance));
+
+    QWidget *cw = canvas->canvasWidget();
+    const QPoint c = cw->rect().center();
+    const int len = qMin(cw->width(), cw->height()) / 3;
+    auto toImage = [&](const QPointF &widgetPt) {
+        return canvas->coordinatesConverter()->widgetToImage(widgetPt).toPoint();
+    };
+    auto toWidget = [&](const QPointF &imagePt) {
+        return canvas->coordinatesConverter()->imageToWidget(imagePt).toPoint();
+    };
+    auto alpha = [&](const QPoint &imagePt) {
+        QColor q;
+        layer->paintDevice()->pixel(imagePt.x(), imagePt.y(), &q);
+        return q.alpha();
+    };
+    auto line = [&](const QPoint &a, const QPoint &b) {
+        auto send = [&](int phase, const QPoint &p) {
+            QMouseEvent e(phase == 0 ? QEvent::MouseButtonPress : phase == 1 ? QEvent::MouseMove : QEvent::MouseButtonRelease,
+                          p, cw->mapToGlobal(p), Qt::LeftButton, phase == 2 ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+            QSpontaneKeyEvent::setSpontaneous(&e);
+            KoPointerEvent ev(&e, canvas->coordinatesConverter()->widgetToDocument(QPointF(p)));
+            KisTool *kt = static_cast<KisTool *>(brush);
+            if (phase == 0) kt->beginPrimaryAction(&ev);
+            else if (phase == 1) kt->continuePrimaryAction(&ev);
+            else kt->endPrimaryAction(&ev);
+        };
+        send(0, a);
+        for (int i = 1; i <= 40; ++i) {
+            send(1, a + (b - a) * i / 40);
+            pass(8, false);
+        }
+        send(2, b);
+        pass(800); // a Smooth Curve tail lands, then the blob pass + merge
+    };
+
+    // 2. first stroke; measure its thickness in image pixels
+    const QPoint top = toImage(QPointF(c.x(), c.y() - len / 4));
+    line(toWidget(QPointF(top.x() - len / 2, top.y())), toWidget(QPointF(top.x() + len / 2, top.y())));
+    int half = 0;
+    while (half < 400 && alpha(top + QPoint(0, half + 1)) > 127) half++;
+    info(QStringLiteral("active node %1 (layer %2), tool %3, undo index %4, layer extent %5,%6 %7x%8, probe %9,%10")
+             .arg(vm->activeNode() ? vm->activeNode()->name() : QStringLiteral("none")).arg(layer->name())
+             .arg(KoToolManager::instance()->activeToolId()).arg(doc->undoStack()->index())
+             .arg(layer->paintDevice()->exactBounds().x()).arg(layer->paintDevice()->exactBounds().y())
+             .arg(layer->paintDevice()->exactBounds().width()).arg(layer->paintDevice()->exactBounds().height())
+             .arg(top.x()).arg(top.y()));
+    report(alpha(top) == 255 && half > 2, "blobbrush-first-stroke",
+           QStringLiteral("alpha %1, half thickness %2").arg(alpha(top)).arg(half));
+
+    // 3. second stroke with a gap of 20 px (< Merge distance 40): a neck joins them
+    const int gap = 20;
+    const int secondY = top.y() + 2 * half + gap;
+    const QPoint mid(top.x(), top.y() + half + gap / 2);
+    const int undoBefore = doc->undoStack()->index();
+    line(toWidget(QPointF(top.x() - len / 2, secondY)), toWidget(QPointF(top.x() + len / 2, secondY)));
+    report(alpha(mid) > 250 && alpha(QPoint(top.x(), secondY)) == 255, "blobbrush-joins",
+           QStringLiteral("gap %1 px, neck alpha %2").arg(gap).arg(alpha(mid)));
+    report(doc->undoStack()->index() == undoBefore + 1, "blobbrush-one-undo-step",
+           QString::number(doc->undoStack()->index() - undoBefore));
+
+    // the canvas shows it too
+    QColor shown;
+    image->projection()->pixel(mid.x(), mid.y(), &shown);
+    report(shown.alpha() > 250, "blobbrush-canvas", QString::number(shown.alpha()));
+
+    // 4. undo: second stroke and its neck go away together, the first stays
+    doc->undoStack()->undo();
+    pass(500);
+    report(alpha(mid) == 0 && alpha(QPoint(top.x(), secondY)) == 0 && alpha(top) == 255, "blobbrush-undo",
+           QStringLiteral("neck %1, second %2, first %3").arg(alpha(mid)).arg(alpha(QPoint(top.x(), secondY))).arg(alpha(top)));
+
+    // 5. Blob off: the same stroke leaves the gap open
+    popup->popup(canvas->canvasWidget()->rect().center());
+    pump(5);
+    popup->blobCheck()->setChecked(false);
+    popup->dismiss();
+    pump(5);
+    line(toWidget(QPointF(top.x() - len / 2, secondY)), toWidget(QPointF(top.x() + len / 2, secondY)));
+    report(alpha(mid) == 0 && alpha(QPoint(top.x(), secondY)) > 200, "blobbrush-off-no-join",
+           QStringLiteral("neck %1, stroke %2").arg(alpha(mid)).arg(alpha(QPoint(top.x(), secondY))));
+
+    // 6. bundled presets
+    KisPaintOpPresetResourceServer *server = KisResourceServerProvider::instance()->paintOpPresetServer();
+    QStringList bad;
+    for (const QString &n : {QStringLiteral("Blob Clean"), QStringLiteral("Blob Gooey"), QStringLiteral("Blob Textured")}) {
+        KisPaintOpPresetSP p = server->resource(QString(), QString(), n);
+        if (!p || !GigaBlobStroke::read(p->settings().data()).enabled) bad << n;
+    }
+    report(bad.isEmpty(), "blobbrush-presets", bad.join(QStringLiteral(", ")));
+}
+
 // Giga Sketch: "Brush resize speed" (GigaBrushSize::resizeSpeed). The same Shift+drag should change
 // the size 3x as much at 3x speed; the preference is saved and kept within 0.25 .. 5.
 void testResizeSpeed(KisMainWindow *w)
@@ -6028,6 +6188,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("notesfreeze"), testNotesFreeze},
         {QStringLiteral("brushpopup"), testBrushPopup},
         {QStringLiteral("resizespeed"), testResizeSpeed},
+        {QStringLiteral("blobbrush"), testBlobBrush},
         {QStringLiteral("rightclick"), testRightClickMenus},
         {QStringLiteral("memtrim"), testMemoryTrim},
         {QStringLiteral("harmony"), testHarmonyWheel},

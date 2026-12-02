@@ -31,7 +31,8 @@ class QLabel;
  * (instead of Krita's round popup palette, which stays available as an option).
  *
  * A small panel at the pointer with Size, Hardness, the Stabilizer section (smoothing
- * mode + that mode's settings, only for tools that smooth), the recently used brushes
+ * mode + that mode's settings, only for tools that smooth), the Blob section (Blob
+ * Brush on/off + its settings, stored in the brush preset), the recently used brushes
  * and Krita's brush preset list (tags + search). Click a brush to pick it and keep the
  * popup open; double-click, Enter, Esc or a click outside closes it.
  *
@@ -79,6 +80,9 @@ public:
     QComboBox *smoothingModeCombo() const { return m_smoothingMode; }
     KisSliderSpinBox *curveAmountSlider() const { return m_curveAmount; }
     KisDoubleSliderSpinBox *distanceSlowSlider() const { return m_distanceSlow; }
+    QWidget *blobSection() const { return m_blobSection; }
+    QCheckBox *blobCheck() const { return m_blobOn; }
+    KisDoubleSliderSpinBox *blobDistanceSlider() const { return m_blobDistance; }
 
 Q_SIGNALS:
     void finished() override;
@@ -110,6 +114,11 @@ private:
     void pushSmoothingToTool();
     void setDistance(bool slow, qreal value);
     void fitHeight();
+
+    // Blob section (GigaBlobStroke options of the current brush preset)
+    void buildBlobSection(QLayout *layout);
+    void syncBlob();
+    void writeBlob();
 
     QPointer<KisCanvas2> m_canvas;
     KisDoubleSliderSpinBox *m_size {nullptr};
@@ -143,6 +152,13 @@ private:
     QCheckBox *m_delayOn {nullptr};
     KisDoubleSliderSpinBox *m_delay {nullptr};
     KisDoubleSliderSpinBox *m_tail {nullptr};
+    QWidget *m_blobSection {nullptr};
+    QWidget *m_blobRows {nullptr};
+    QCheckBox *m_blobOn {nullptr};
+    KisDoubleSliderSpinBox *m_blobDistance {nullptr};
+    KisDoubleSliderSpinBox *m_blobSoftness {nullptr};
+    KisSliderSpinBox *m_blobAmount {nullptr};
+    KisSliderSpinBox *m_blobColor {nullptr};
     bool m_syncing {false};
     bool m_watchingApp {false};
 };
