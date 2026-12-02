@@ -40,6 +40,9 @@
 #include "kis_canvas_resource_provider.h"
 #include <KisResourceModel.h>
 #include "widgets/kis_paintop_presets_chooser_popup.h"
+#include "widgets/kis_preset_chooser.h"
+#include <KisResourceItemChooser.h>
+#include <KisResourceItemListView.h>
 #include "kis_slider_spin_box.h"
 #include "tool/kis_smoothing_options.h"
 #include <QComboBox>
@@ -6593,6 +6596,74 @@ void testScratchReplay(KisMainWindow *w)
 }
 
 
+// Giga Sketch: sample strokes in the right-click brush popup's list (KisPresetDelegate stroke rows).
+void testPopupStrokes(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    KisCanvas2 *canvas = view ? view->canvasBase() : nullptr;
+    if (!doc || !canvas) { report(false, "setup", QStringLiteral("no document/canvas")); return; }
+    w->setActiveView(view);
+    view->viewManager()->setCurrentView(view);
+    pump(10);
+    KoToolManager::instance()->switchToolRequested(QStringLiteral("KritaShape/KisToolBrush"));
+    pump(20);
+    KoToolBase *brush = KoToolManager::instance()->toolById(canvas, QStringLiteral("KritaShape/KisToolBrush"));
+    if (!brush) { report(false, "setup", QStringLiteral("no brush tool")); return; }
+    GigaBrushPopup::setRightClickMode(GigaBrushPopup::BrushPopup);
+    GigaBrushPopup *popup = dynamic_cast<GigaBrushPopup *>(brush->popupWidget());
+    if (!popup) { report(false, "setup", QStringLiteral("no brush popup")); return; }
+    auto wait = [](int ms) { QElapsedTimer t; t.start(); while (t.elapsed() < ms) { pump(1); QThread::msleep(5); } };
+    const int globalModeBefore = KisConfig(true).presetChooserViewMode();
+    view->viewManager()->inputManager()->registerPopupWidget(popup);
+    popup->popup(canvas->canvasWidget()->rect().center());
+    pump(10);
+
+    KisPaintOpPresetsChooserPopup *list = popup->findChild<KisPaintOpPresetsChooserPopup *>();
+    KisPresetChooser *chooser = list ? list->findChild<KisPresetChooser *>() : nullptr;
+    report(list && list->gigaDisplayMode() == 2, "popupstrokes-default-mode", list ? QString::number(list->gigaDisplayMode()) : QString());
+    report(chooser && chooser->gigaStrokeRows(), "popupstrokes-rows-on", QString());
+    if (!chooser) return;
+    QAbstractItemView *itemView = chooser->itemChooser()->itemView();
+    report(itemView && itemView->model() && itemView->model()->rowCount() > 0, "popupstrokes-has-brushes", QString());
+    if (!itemView || !itemView->model() || itemView->model()->rowCount() == 0) return;
+
+    // Wait for the first row's stroke, then look at the row's pixels.
+    const QModelIndex first = itemView->model()->index(0, 0);
+    const int id = first.data(Qt::UserRole + KisAbstractResourceModel::Id).toInt();
+    const QString md5 = first.data(Qt::UserRole + KisAbstractResourceModel::MD5).toString();
+    QElapsedTimer t;
+    t.start();
+    QImage stroke = GigaPresetStrokeThumbnails::instance()->thumbnail(id, md5);
+    while (stroke.isNull() && t.elapsed() < 10000) { wait(50); stroke = GigaPresetStrokeThumbnails::instance()->thumbnail(id, md5); }
+    report(!stroke.isNull(), "popupstrokes-thumbnail-made", QString::number(t.elapsed()));
+    itemView->scrollToTop();
+    itemView->viewport()->update();
+    pump(10);
+    const QRect row = itemView->visualRect(first);
+    const QImage shot = itemView->viewport()->grab(row).toImage();
+    // The stroke sits under the name, right of the icon: count pixels that differ from the row's background.
+    const QColor bg = shot.pixelColor(shot.width() - 3, shot.height() - 3);
+    int ink = 0;
+    for (int y = shot.height() / 2; y < shot.height() - 2; ++y) {
+        for (int x = row.height() + 10; x < shot.width() - 4; ++x) {
+            const QColor c = shot.pixelColor(x, y);
+            if (qAbs(c.red() - bg.red()) + qAbs(c.green() - bg.green()) + qAbs(c.blue() - bg.blue()) > 60) ++ink;
+        }
+    }
+    report(ink > 40, "popupstrokes-stroke-drawn", QStringLiteral("%1 ink pixels in %2x%3").arg(ink).arg(row.width()).arg(row.height()));
+
+    list->gigaSetDisplayMode(0);
+    pump(5);
+    report(!chooser->gigaStrokeRows() && KisConfig(true).readEntry<int>("gigaBrushPopupDisplay", 2) == 0,
+           "popupstrokes-thumbnails", QString());
+    report(KisConfig(true).presetChooserViewMode() == globalModeBefore, "popupstrokes-panel-setting-untouched", QString());
+    list->gigaSetDisplayMode(2);
+    pump(5);
+    popup->dismiss();
+    pump(5);
+}
+
 // Giga Sketch: finding things in the brush editor: option search, page descriptions, sample
 // strokes in the brush list (GigaPresetStrokeThumbnails), size range per brush.
 void testBrushFind(KisMainWindow *w)
@@ -7798,6 +7869,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("blender"), testBlenderBridge},
         {QStringLiteral("canvaslook"), testCanvasLook},
         {QStringLiteral("layerbuttons"), testLayerButtons},
+        {QStringLiteral("popupstrokes"), testPopupStrokes},
         {QStringLiteral("sketchlayer"), testSketchLayer},
         {QStringLiteral("backgroundlayer"), testBackgroundLayer},
         {QStringLiteral("clipping"), testClipping},

@@ -31,6 +31,11 @@ public:
     bool firstShown {true};
     QSlider* iconSizeSlider {nullptr};
     KisPopupButton *viewModeButton {nullptr};
+    // Giga Sketch: own display setting (brush popup)
+    QString gigaConfigKey;
+    QActionGroup *gigaModeGroup {nullptr};
+    QMenu *gigaMenu {nullptr};
+    int gigaMode {-1};
 };
 
 KisPaintOpPresetsChooserPopup::KisPaintOpPresetsChooserPopup(QWidget * parent)
@@ -44,6 +49,8 @@ KisPaintOpPresetsChooserPopup::KisPaintOpPresetsChooserPopup(QWidget * parent)
     menu->addSection(i18nc("@title Which elements to display (e.g., thumbnails or details)", "Display"));
 
     QActionGroup *actionGroup = new QActionGroup(this);
+    m_d->gigaModeGroup = actionGroup;
+    m_d->gigaMenu = menu;
 
     KisPresetChooser::ViewMode mode = (KisPresetChooser::ViewMode)KisConfig(true).presetChooserViewMode();
 
@@ -103,14 +110,55 @@ KisPaintOpPresetsChooserPopup::~KisPaintOpPresetsChooserPopup()
     delete m_d;
 }
 
+void KisPaintOpPresetsChooserPopup::gigaUseOwnDisplay(const QString &configKey)
+{
+    m_d->gigaConfigKey = configKey;
+    QAction *strokes = new QAction(KisIconUtils::loadIcon("view-list-details"), i18n("Sample Strokes"), this);
+    strokes->setObjectName(QStringLiteral("gigaSampleStrokes"));
+    strokes->setCheckable(true);
+    strokes->setActionGroup(m_d->gigaModeGroup);
+    connect(strokes, &QAction::triggered, this, [this]() { gigaSetDisplayMode(2); });
+    // Right after "Details" (the section title + Thumbnails + Details come first).
+    const QList<QAction *> actions = m_d->gigaMenu->actions();
+    QAction *before = actions.size() > 3 ? actions.at(3) : nullptr;
+    m_d->gigaMenu->insertAction(before, strokes);
+    gigaSetDisplayMode(KisConfig(true).readEntry<int>(configKey, 2));
+}
+
+int KisPaintOpPresetsChooserPopup::gigaDisplayMode() const
+{
+    return m_d->gigaMode;
+}
+
+void KisPaintOpPresetsChooserPopup::gigaSetDisplayMode(int mode)
+{
+    mode = qBound(0, mode, 2);
+    m_d->gigaMode = mode;
+    if (!m_d->gigaConfigKey.isEmpty()) KisConfig(false).writeEntry<int>(m_d->gigaConfigKey, mode);
+    KisPresetChooser *chooser = m_d->uiWdgPaintOpPresets.wdgPresetChooser;
+    chooser->gigaSetStrokeRows(mode == 2);
+    chooser->setViewMode(mode == 0 ? KisPresetChooser::THUMBNAIL : KisPresetChooser::DETAIL);
+    const QList<QAction *> group = m_d->gigaModeGroup->actions();
+    // Group order: Thumbnails, Details, Sample Strokes.
+    if (mode < group.size()) group.at(mode)->setChecked(true);
+}
+
 void KisPaintOpPresetsChooserPopup::slotThumbnailMode()
 {
+    if (!m_d->gigaConfigKey.isEmpty()) { // Giga Sketch: own setting
+        gigaSetDisplayMode(0);
+        return;
+    }
     KisConfig(false).setPresetChooserViewMode(KisPresetChooser::THUMBNAIL);
     m_d->uiWdgPaintOpPresets.wdgPresetChooser->setViewMode(KisPresetChooser::THUMBNAIL);
 }
 
 void KisPaintOpPresetsChooserPopup::slotDetailMode()
 {
+    if (!m_d->gigaConfigKey.isEmpty()) { // Giga Sketch: own setting
+        gigaSetDisplayMode(1);
+        return;
+    }
     KisConfig(false).setPresetChooserViewMode(KisPresetChooser::DETAIL);
     m_d->uiWdgPaintOpPresets.wdgPresetChooser->setViewMode(KisPresetChooser::DETAIL);
 }
