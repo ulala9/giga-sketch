@@ -38,6 +38,7 @@ class KisProofingConfigModel;
 class KisFrameRateLimitModel;
 class QCheckBox;
 class QSpinBox;
+class KisDoubleSliderSpinBox;
 class KisColorButton;
 
 /**
@@ -127,6 +128,9 @@ public:
 
     // Giga Sketch: round brush sizes to whole pixels (GigaBrushSize), added in code
     QCheckBox *m_chkGigaRoundBrushSize {nullptr};
+
+    // Giga Sketch: Shift+drag brush resize speed multiplier (GigaBrushSize::resizeSpeed), added in code
+    KisDoubleSliderSpinBox *m_sldGigaResizeSpeed {nullptr};
 
     // Giga Sketch: what the eraser toggle (E) does: erase with the selected
     // brush, or swap to a separate eraser brush (config gigaSeparateEraser), added in code

@@ -557,6 +557,23 @@ GeneralTab::GeneralTab(QWidget *_parent, const char *_name)
         toolsForm->insertRow(row + 1, i18n("Brush size:"), m_chkGigaRoundBrushSize);
     }
 
+    // Giga Sketch: how fast Shift+drag changes the brush size (1x = Krita's speed).
+    m_sldGigaResizeSpeed = new KisDoubleSliderSpinBox(this);
+    m_sldGigaResizeSpeed->setObjectName(QStringLiteral("GigaResizeSpeed"));
+    m_sldGigaResizeSpeed->setRange(GigaBrushSize::minResizeSpeed, GigaBrushSize::maxResizeSpeed, 2);
+    m_sldGigaResizeSpeed->setSingleStep(0.05);
+    m_sldGigaResizeSpeed->setSuffix(QStringLiteral("\u00d7")); // "x" multiplication sign
+    m_sldGigaResizeSpeed->setValue(GigaBrushSize::resizeSpeed());
+    m_sldGigaResizeSpeed->setToolTip(i18n("How fast dragging with Shift (the brush resize shortcut) changes the brush size. "
+                                          "1\u00d7 is the original speed; 3\u00d7 changes the size three times as much for the same drag."));
+    if (QFormLayout *toolsForm = qobject_cast<QFormLayout*>(m_chkGigaRoundBrushSize->parentWidget()->layout())) {
+        int row = -1;
+        QFormLayout::ItemRole role;
+        toolsForm->getWidgetPosition(m_chkGigaRoundBrushSize, &row, &role);
+        toolsForm->insertRow(row + 1, i18n("Brush resize speed:"), m_sldGigaResizeSpeed);
+    }
+
+
     // Giga Sketch: what E (eraser mode) does. "Selected brush" = Krita's
     // behavior: the brush you have stays and just erases. "Separate eraser
     // brush" swaps to a brush of its own (KisPaintopBox::gigaSwapEraserBrush).
@@ -1113,6 +1130,7 @@ void GeneralTab::setDefault()
     if (m_cmbGigaRightClick) m_cmbGigaRightClick->setCurrentIndex(0); // Giga Sketch: brush popup
     if (m_chkGigaRoundBrushSize) m_chkGigaRoundBrushSize->setChecked(true); // Giga Sketch: round sizes
     if (m_cmbGigaEraserMode) m_cmbGigaEraserMode->setCurrentIndex(0); // Giga Sketch: erase with the selected brush
+    if (m_sldGigaResizeSpeed) m_sldGigaResizeSpeed->setValue(1.0); // Giga Sketch: Krita's resize speed
     cmbTouchPainting->setCurrentIndex(int(cfg.touchPainting(true)));
     chkTouchPressureSensitivity->setChecked(true);
     chkEnableTransformToolAfterPaste->setChecked(cfg.activateTransformToolAfterPaste(true));
@@ -3314,6 +3332,9 @@ bool KisDlgPreferences::editPreferences(std::optional<PageDesc>page)
         }
         if (m_general->m_chkGigaRoundBrushSize) {
             GigaBrushSize::setRoundingEnabled(m_general->m_chkGigaRoundBrushSize->isChecked());
+        }
+        if (m_general->m_sldGigaResizeSpeed) {
+            GigaBrushSize::setResizeSpeed(m_general->m_sldGigaResizeSpeed->value());
         }
         if (m_general->m_cmbGigaEraserMode) {
             cfg.writeEntry("gigaSeparateEraser", m_general->m_cmbGigaEraserMode->currentData().toBool());

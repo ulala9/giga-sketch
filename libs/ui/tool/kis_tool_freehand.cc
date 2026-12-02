@@ -485,7 +485,8 @@ void KisToolFreehand::continueAlternateAction(KoPointerEvent *event, AlternateAc
     const qreal effectiveMaxBrushSize = qMin(maxBrushSize, effectiveMaxDragSize / scaleX);
 
     const qreal scaleCoeff = effectiveMaxBrushSize / effectiveMaxDragSize;
-    const qreal sizeDiff = scaleCoeff * offset.x() ;
+    // Giga Sketch: "Brush resize speed" preference (1.0 = Krita's speed).
+    const qreal sizeDiff = scaleCoeff * offset.x() * GigaBrushSize::resizeSpeed();
 
     if (qAbs(sizeDiff) > 0.01) {
         KisPaintOpSettingsSP settings = currentPaintOpPreset()->settings();
