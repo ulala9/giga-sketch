@@ -22,6 +22,17 @@ if [ ! -d "$SRC" ]; then
     tar -C "$DL" -xzf "$DL/gmic-$VER.tar.gz"
 fi
 
+# Giga Sketch fixes to gmic-qt, kept as patch files next to this script.
+# Each one is applied once; a stamp file remembers it.
+for P in "$(dirname "$0")"/gmic-patches/*.patch; do
+    [ -e "$P" ] || continue
+    STAMP="$SRC/.giga-applied-$(basename "$P")"
+    if [ ! -e "$STAMP" ]; then
+        patch -d "$SRC" -p1 --forward < "$P"
+        touch "$STAMP"
+    fi
+done
+
 # gmic-qt's translation scripts call plain "lrelease"; Fedora only has
 # lrelease-qt6 in /usr/bin, the plain name lives in Qt's own bin folder.
 export PATH=/usr/lib64/qt6/bin:$PATH
