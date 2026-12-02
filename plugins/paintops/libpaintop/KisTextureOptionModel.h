@@ -41,6 +41,8 @@ public:
     LAGER_QT_CURSOR(qreal, cutOffRightNormalized);
     LAGER_QT_CURSOR(bool, invert);
     LAGER_QT_CURSOR(bool, autoInvertOnErase);
+    LAGER_QT_CURSOR(int, gigaGrainMode);        // Giga Sketch: moving grain
+    LAGER_QT_CURSOR(qreal, gigaGrainMovement);
 
     KisTextureOptionData bakedOptionData() const;
 

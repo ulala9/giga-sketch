@@ -102,6 +102,8 @@ void KisTextureOption::fillProperties(const KisPropertiesConfiguration *setting,
     m_offsetY = data.offsetY;
     m_isRandomOffsetX = data.isRandomOffsetX;
     m_isRandomOffsetY = data.isRandomOffsetY;
+    m_gigaGrainMode = data.gigaGrainMode;         // Giga Sketch
+    m_gigaGrainMovement = data.gigaGrainMovement;
 
     if (m_texturingMode == KisTextureOptionData::GRADIENT && canvasResourcesInterface) {
         KoAbstractGradientSP gradient = canvasResourcesInterface->resource(KoCanvasResource::CurrentGradient).value<KoAbstractGradientSP>()->cloneAndBakeVariableColors(canvasResourcesInterface);
@@ -110,6 +112,19 @@ void KisTextureOption::fillProperties(const KisPropertiesConfiguration *setting,
             m_cachedGradient.setGradient(gradient, 256);
         }
     }
+}
+
+QPoint KisTextureOption::gigaPatternOrigin(const QPoint &dabOffset, const KisPaintInformation &info) const
+{
+    // Krita: the pattern is fixed to the canvas, so the dab's canvas position
+    // picks the part of the pattern under it.
+    if (m_gigaGrainMode == 0) return dabOffset;
+
+    // Giga Sketch "Moves with stroke": every dab starts from the same corner
+    // of the pattern, shifted by part of the length drawn so far. Called on
+    // the paint threads; only reads the paint info (no shared state).
+    const qreal travelled = info.totalStrokeLength() * m_gigaGrainMovement;
+    return QPoint(qRound(travelled), 0);
 }
 
 int KisTextureOption::effectiveOffsetX(const KisPaintInformation &info) const
@@ -200,8 +215,9 @@ void KisTextureOption::applyLightness(KisFixedPaintDeviceSP dab, const QPoint& o
     KisCachedPaintDevice::Guard g(mask, KoColorSpaceRegistry::instance()->rgb8(), m_cachedPaintDevice);
     KisPaintDeviceSP fillMaskDevice = g.device();
 
-    int x = offset.x() % maskBounds.width() - effectiveOffsetX(info);
-    int y = offset.y() % maskBounds.height() - effectiveOffsetY(info);
+    const QPoint origin = gigaPatternOrigin(offset, info); // Giga Sketch: moving grain
+    int x = origin.x() % maskBounds.width() - effectiveOffsetX(info);
+    int y = origin.y() % maskBounds.height() - effectiveOffsetY(info);
 
     const QRect maskPatchRect = QRect(x, y, rect.width(), rect.height());
 
@@ -234,8 +250,9 @@ void KisTextureOption::applyGradient(KisFixedPaintDeviceSP dab, const QPoint& of
     KisCachedPaintDevice::Guard g(mask, KoColorSpaceRegistry::instance()->rgb8(), m_cachedPaintDevice);
     KisPaintDeviceSP fillDevice = g.device();
 
-    int x = offset.x() % maskBounds.width() - effectiveOffsetX(info);
-    int y = offset.y() % maskBounds.height() - effectiveOffsetY(info);
+    const QPoint origin = gigaPatternOrigin(offset, info); // Giga Sketch: moving grain
+    int x = origin.x() % maskBounds.width() - effectiveOffsetX(info);
+    int y = origin.y() % maskBounds.height() - effectiveOffsetY(info);
 
     const QRect maskPatchRect = QRect(x, y, rect.width(), rect.height());
 
@@ -298,8 +315,9 @@ void KisTextureOption::apply(KisFixedPaintDeviceSP dab, const QPoint &offset, co
     KisCachedPaintDevice::Guard g(mask, KoColorSpaceRegistry::instance()->alpha8(), m_cachedPaintDevice);
     KisPaintDeviceSP maskPatch = g.device();
 
-    int x = offset.x() % maskBounds.width() - effectiveOffsetX(info);
-    int y = offset.y() % maskBounds.height() - effectiveOffsetY(info);
+    const QPoint origin = gigaPatternOrigin(offset, info); // Giga Sketch: moving grain
+    int x = origin.x() % maskBounds.width() - effectiveOffsetX(info);
+    int y = origin.y() % maskBounds.height() - effectiveOffsetY(info);
 
     const QRect maskPatchRect = QRect(x, y, rect.width(), rect.height());
 

@@ -65,6 +65,14 @@ KisTextureOptionWidget::KisTextureOptionWidget(lager::cursor<KisTextureOptionDat
     connectControl(chooserWidget->cmbCutoffPolicy, &m_d->model, "cutOffPolicy");
     connectControl(chooserWidget->chkInvert, &m_d->model, "invert");
     connectControl(chooserWidget->chkAutoInvertOnErase, &m_d->model, "autoInvertOnErase");
+    connectControl(chooserWidget->gigaGrainMode, &m_d->model, "gigaGrainMode");         // Giga Sketch
+    connectControl(chooserWidget->gigaGrainMovement, &m_d->model, "gigaGrainMovement"); // Giga Sketch
+    // Movement only means something for grain that moves
+    auto updateMovementEnabled = [chooserWidget](int mode) {
+        chooserWidget->gigaGrainMovement->setEnabled(mode == 1);
+        chooserWidget->gigaGrainMovementLabel->setEnabled(mode == 1);
+    };
+    m_d->model.LAGER_QT(gigaGrainMode).bind(updateMovementEnabled);
 
     m_d->model.LAGER_QT(maximumOffsetX).bind(std::bind(&KisSliderSpinBox::setMaximum, chooserWidget->offsetSliderX, std::placeholders::_1, true));
     m_d->model.LAGER_QT(maximumOffsetY).bind(std::bind(&KisSliderSpinBox::setMaximum, chooserWidget->offsetSliderY, std::placeholders::_1, true));

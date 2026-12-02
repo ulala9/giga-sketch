@@ -89,6 +89,30 @@ KisTextureChooser::KisTextureChooser(KisBrushTextureFlags flags, QWidget *parent
     chkInvert->setChecked(false);
     chkAutoInvertOnErase->setChecked(false);
 
+    // Giga Sketch: moving grain. Two rows at the bottom of the pattern grid.
+    {
+        const int row = gridLayout_2->rowCount();
+        gigaGrainMode = new QComboBox(this);
+        gigaGrainMode->addItem(i18nc("brush texture placement", "Fixed to canvas"));
+        gigaGrainMode->addItem(i18nc("brush texture placement", "Moves with stroke"));
+        gigaGrainMode->setToolTip(i18n("Fixed to canvas: the pattern stays put and the brush reveals it. "
+                                       "Moves with stroke: the pattern travels with the brush."));
+        QLabel *modeLabel = new QLabel(i18n("Grain:"), this);
+        modeLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        gridLayout_2->addWidget(modeLabel, row, 0);
+        gridLayout_2->addWidget(gigaGrainMode, row, 1);
+
+        gigaGrainMovement = new KisDoubleSliderSpinBox(this);
+        gigaGrainMovement->setRange(0.0, 1.0, 2); // the model stores 0..1
+        gigaGrainMovement->setSingleStep(0.05);
+        gigaGrainMovement->setToolTip(i18n("How much the pattern rolls along while you draw. "
+                                           "0: stamped with every dab (streaky). 1: rolls along the stroke."));
+        gigaGrainMovementLabel = new QLabel(i18n("Movement:"), this);
+        gigaGrainMovementLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        gridLayout_2->addWidget(gigaGrainMovementLabel, row + 1, 0);
+        gridLayout_2->addWidget(gigaGrainMovement, row + 1, 1);
+    }
+
 }
 
 KisTextureChooser::~KisTextureChooser()

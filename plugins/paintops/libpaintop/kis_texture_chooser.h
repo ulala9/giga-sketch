@@ -13,6 +13,12 @@
 
 class KisTextureChooser : public QWidget, public Ui::KisWdgTextureChooser
 {
+public:
+    // Giga Sketch: moving grain controls (made in code, not in the .ui)
+    QComboBox *gigaGrainMode {nullptr};
+    KisDoubleSliderSpinBox *gigaGrainMovement {nullptr};
+    QLabel *gigaGrainMovementLabel {nullptr};
+
     Q_OBJECT
 
 public:

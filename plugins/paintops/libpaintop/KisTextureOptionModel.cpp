@@ -63,6 +63,8 @@ KisTextureOptionModel::KisTextureOptionModel(lager::cursor<KisTextureOptionData>
             .zoom(kislager::lenses::scale_int_to_real(1.0/255.0))}
     , LAGER_QT(invert) {optionData[&KisTextureOptionData::invert]}
     , LAGER_QT(autoInvertOnErase) {optionData[&KisTextureOptionData::autoInvertOnErase]}
+    , LAGER_QT(gigaGrainMode) {optionData[&KisTextureOptionData::gigaGrainMode]}
+    , LAGER_QT(gigaGrainMovement) {optionData[&KisTextureOptionData::gigaGrainMovement]}
 {
     LAGER_QT(textureResource).bind(std::bind(&KisTextureOptionModel::updateOffsetLimits, this, std::placeholders::_1));
 }
