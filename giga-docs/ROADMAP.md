@@ -4,7 +4,7 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-12-01 (timelapse button + recorder fixes built, waiting for hand test)
+Last updated: 2026-12-01 (timelapse button merged; next: proposing Phase 8 item 4, line cleanup filter)
 
 ## Resume here
 - **Next up (user, 2026-11-27), in this order:**
@@ -32,11 +32,12 @@ Last updated: 2026-12-01 (timelapse button + recorder fixes built, waiting for h
   merged 2026-12-01 (user: "works, merge").
   Item 2 **Check views** merged 2026-12-01 (user: "works well").
   Item 6 **Infinite canvas** scoped 2026-12-01 and postponed by the user ("keep it for later"); plan in Phase 8.
-  Item 3 **Timelapse** built 2026-12-01 (`feature/timelapse-button` + `fix/recorder-crashes`, in giga-test),
-  waiting for the hand test. Next after it: propose approach + files for item 4 (line cleanup filter).
+  Item 3 **Timelapse** merged 2026-12-01 (`feature/timelapse-button`, user: "It's fine"). `fix/recorder-crashes`
+  (Krita's Recorder panel) still in giga-test, not hand-tested (the user uses the new button).
+  **Next (user, 2026-12-01: "lets move to next feature"):** item 4 (line cleanup filter): propose approach + files.
   Also waiting: `fix/notes-stay-solid` (user 2026-12-01: notes' opacity changing while moving around / with
   modifier keys was annoying → note fade off by default; option kept in Preferences; set off in the user's config).
-- Repo state: everything merged and pushed (2026-12-01: check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
+- Repo state: everything merged and pushed (2026-12-01: timelapse-button, check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
   refboard-scale, american-spelling; 2026-11-18: brush-size-rounding; 2026-11-17: background-memory-trim, brush-popup, tool-context-menus, layers-delete-right; 2026-11-16: annotations, blender-layer-transform, plus earlier
   transform-last-stroke, stroke-points(-proportional), refboard-image-search, refboard-delete-key; all hand-tested).
   Text tools are "okish"; don't push more text work.
@@ -47,7 +48,7 @@ Last updated: 2026-12-01 (timelapse button + recorder fixes built, waiting for h
   feature branch: `git switch giga-test && git merge --no-ff <branch>` → `ninja install`, so the user always tests
   everything at once. After a feature merges into `giga-main`: merge `giga-main` into `giga-test`. If `giga-test`
   gets messy, recreate it: `git branch -D giga-test`, start from `giga-main`, re-merge the pending branches.
-  Pending in `giga-test` now: `feature/timelapse-button`, `fix/recorder-crashes`, `fix/notes-stay-solid`, `feature/brush-resize-speed`, `feature/lasso-stabilizer`, `feature/blob-brush` (Blob *Brush*, waiting for hand test),
+  Pending in `giga-test` now: `fix/recorder-crashes`, `fix/notes-stay-solid`, `feature/brush-resize-speed`, `feature/lasso-stabilizer`, `feature/blob-brush` (Blob *Brush*, waiting for hand test),
   the 9 Phase 7 branches (`feature/brush-taper`, `feature/brush-stabilizer-per-preset`, `feature/brush-moving-grain`,
   `feature/brush-editor-undo`, `feature/brush-save-clarity`, `feature/brush-pressure-feedback`, `feature/brush-test-pad`,
   `feature/brush-editor-findability`, `feature/brush-editor-panel`) and `feature/giga-tool-icons`
@@ -275,7 +276,7 @@ Propose approach + files before each one; one branch each.
    Self-test `checkview`. Check: Ctrl+Y while painting (lag?), cursor/outline/selection still in color, Color Sampler
    picks real colors, two views of one document, the panel docked/floating in all three modes, gray matches between
    canvas and panel, big documents (panel refresh speed).
-3. [ ] **Timelapse** (built 2026-12-01, **waiting for the hand test**). User asked for "both" (2026-12-01):
+3. [x] **Timelapse** (`feature/timelapse-button` merged 2026-12-01, user: "It's fine"). User asked for "both" (2026-12-01):
    - `feature/timelapse-button`: own recorder (not Krita's Recorder): top-bar record button (Photoshop/Procreate
      layouts, left of the quick bar) + File > Timelapse. One frame per settled change (idle-task thumbnail, no
      paint-thread work), piped into ffmpeg (.mkv parts, writer thread per part) in
@@ -283,7 +284,9 @@ Propose approach + files before each one; one branch each.
      Export full length / 30 s (+3 s hold) as MP4 next to the document (Videos if unsaved), progress on the button.
      Right-click: export, play/show last export, video size (1280–3840, default 1920), record new documents
      automatically, open/delete recording. Self-test `timelapse`.
-   - `fix/recorder-crashes`: Krita's Recorder panel: frame copy taken in the GUI thread (COW, < 1 ms) instead of
+     Playback Speed Slow/Normal/Fast (Normal default) and Detail "Show Lines Being Drawn" (default: snapshots every
+     0.25 s during strokes, like Krita's recorder; user preferred that look) / "Whole Strokes". Always .mp4.
+   - [ ] `fix/recorder-crashes` (still waiting, in giga-test): Krita's Recorder panel: frame copy taken in the GUI thread (COW, < 1 ms) instead of
      writer threads locking the image; no QThread::terminate (busy writers finish in the background); no canvas
      access from worker threads; thread double ownership fixed; stop waits 300 ms max. Self-test `recorder`.
    - Check: record a real sketch (strokes, undo, layer changes, canvas resize, switching documents), the button's
@@ -337,6 +340,9 @@ Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery hom
   whole selection; builds on `feature/refboard-multi-select`).
 
 ## Decisions log
+- 2026-12-01: Timelapse records lines being drawn by default (user: Krita's recording "didn't just slap down the
+  lines"): COW projection copy every 0.25 s while a stroke runs, shrunk off the GUI thread; per-stroke mode kept as
+  "Whole Strokes". Playback speed default Normal (user: "why does it play it so fast").
 - 2026-12-01: Timelapse = own recorder behind a top-bar button (user: "both" = new recorder + fix Krita's Recorder
   panel). Frame per settled change (idle task, like Procreate's per-stroke), encoded live into ffmpeg .mkv parts
   (a crash can't corrupt them), fixed size per part with bars on canvas resize, recording kept per document via an
