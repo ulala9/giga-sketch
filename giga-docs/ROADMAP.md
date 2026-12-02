@@ -4,7 +4,7 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-12-02 (Photoshop UX batch all merged; nothing pending)
+Last updated: 2026-12-02 (aesthetic/UX batch built, 8 branches waiting for the hand test)
 
 ## Resume here
 - **2026-12-02: everything that was waiting in giga-test is merged** (user: "I've tested it all. you can merge it"):
@@ -18,7 +18,13 @@ Last updated: 2026-12-02 (Photoshop UX batch all merged; nothing pending)
   `feature/background-layer`, `feature/brush-hud`, `feature/selection-bar`, `feature/smart-guides`. Nothing pending;
   giga-test = giga-main. Item 9 (sampler ring) already
   exists in Krita (Color Sampler preview "Circle"), nothing built.
-- **Next:** ask the user. Open options: the not-picked list (perspective guide
+- **2026-12-02 evening: aesthetic/UX batch built** (user: "Implement all that" for my 8 suggestions), one branch
+  each, all in giga-test and installed, **waiting for the user's hand test** (Phase 4, "Aesthetic/UX batch 2"):
+  `feature/canvas-tags`, `feature/hide-side-panels`, `feature/undo-toast`, `feature/popup-sample-strokes`,
+  `feature/handle-look`, `feature/document-tabs`, `feature/smooth-view`, `feature/color-drop`.
+  After the OK: merge them `--no-ff` into giga-main (side worktree; conflicts are additive, mostly GigaSelfTest.cpp,
+  libs/ui/CMakeLists.txt, kis_dlg_preferences.*, KisView.cpp, KisMainWindow.cpp), check the merged tree builds, push.
+- **Next (after that):** ask the user. Open options: the not-picked list (perspective guide
   setup, sketchbook gallery home, stroke eraser, touch gestures), the infinite canvas.
 - Repo state: everything merged and pushed (2026-12-02: refboard-focus-key, the 18 branches above; 2026-12-01: timelapse-button, check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
   refboard-scale, american-spelling; 2026-11-18: brush-size-rounding; 2026-11-17: background-memory-trim, brush-popup, tool-context-menus, layers-delete-right; 2026-11-16: annotations, blender-layer-transform, plus earlier
@@ -31,7 +37,7 @@ Last updated: 2026-12-02 (Photoshop UX batch all merged; nothing pending)
   feature branch: `git switch giga-test && git merge --no-ff <branch>` → `ninja install`, so the user always tests
   everything at once. After a feature merges into `giga-main`: merge `giga-main` into `giga-test`. If `giga-test`
   gets messy, recreate it: `git branch -D giga-test`, start from `giga-main`, re-merge the pending branches.
-  Pending in `giga-test` now (2026-12-02): nothing. The old Blob *layer* is kept only as branch `archive/blob-layer`.
+  Pending in `giga-test` now (2026-12-02): the 8 aesthetic/UX batch 2 branches (see above). The old Blob *layer* is kept only as branch `archive/blob-layer`.
   To avoid full rebuilds, merges into `giga-test` can be recorded without touching files (see NOTES.md "giga-test without rebuilds").
 - Edit ROADMAP/NOTES on `giga-main` in a side worktree (`git worktree add <scratch> giga-main`) to avoid branch
   switches in the build checkout (they touch file times → long rebuilds).
@@ -139,6 +145,38 @@ Last updated: 2026-12-02 (Photoshop UX batch all merged; nothing pending)
     `backgroundlayer` (real Layers panel clicks; **merge layers-alt-clicks first**, this branch contains it). 2026-12-02
     user report: Alt+click on a row still hid Background (it was Krita's isolate mode) → fixed. Check: solo another layer
     → Background stays; solo again → everything back; hidden background stays hidden; flagged group; old files.
+- [ ] **Aesthetic/UX batch 2** (built 2026-12-02, user: "Implement all that"; **waiting for the hand test**):
+  - [ ] `feature/canvas-tags`: small tags in the canvas corner for states you can forget (Grayscale, Mirrored,
+    Rotated N°, Soft Proofing); click a tag = turn that state off. Preferences > Display "Canvas state tags"
+    (Grayscale tag shows even when off). Self-test `canvastags`. Check: tags with rotate/mirror/gray/soft proof,
+    click each, two views, all three interface modes.
+  - [ ] `feature/hide-side-panels`: View > Hide Panels (Shift+Tab, Photoshop scheme only): hides every panel but the
+    toolbox, floating panels and the panel strip too; again = back. Tab (Krita's full canvas) unchanged. Self-test
+    `sidepanels`. Check: Shift+Tab in each mode, with floating panels, switching modes/closing while hidden.
+  - [ ] `feature/undo-toast`: "Undo: Brush Stroke" / "Redo: …" / "Nothing to undo" pill at the top of the canvas
+    (0.9 s, fades). Preferences > General "Show what Undo and Redo did". Self-test `undotoast`. Check: rapid Ctrl+Z,
+    undo during a stroke, Undo History panel clicks (no toast there, by design).
+  - [ ] `feature/popup-sample-strokes`: brush popup (right-click) list can show sample strokes (popup's own ≡ menu
+    "Sample Strokes", default), separate from the Brush Presets panel setting. Self-test `popupstrokes`. Check:
+    scrolling speed in a big brush list, first open (strokes render in the background).
+  - [ ] `feature/handle-look`: rounded handles with a dark rim and accent edge, accent frame (Transform, Crop,
+    selection/shape handles via KisHandlePainterHelper). Preferences > Display "Modern handles". Self-test
+    `handlelook`. Check: Transform (free/perspective/warp/cage), Crop, gradient tool, vector shapes, assistants, at
+    several zooms and on light/dark images.
+  - [ ] `feature/document-tabs`: dot on tabs with unsaved changes (becomes × on hover), × only on the current/hovered
+    tab, hover a tab ≈ 0.45 s = small picture + name + size. Preferences > General "Document tabs". Self-test
+    `doctabs`. Check: several documents in tabbed mode, close via dot/×, drag tabs, preview speed on big files.
+  - [ ] `feature/smooth-view`: Fit/100%/Zoom In/Out (menu, keys) and Rotate 15°/Reset Rotation/Reset Display glide
+    (~0.17–0.22 s) around the point that stays put; wheel, pinch, drag zoom/rotate stay immediate. Preferences >
+    General "Smooth zoom and rotation steps" (also off with Interface animations off). Self-test `smoothview`.
+    Check: feel on big documents (LOD switches mid-glide?), repeated + / - presses, zoom to cursor keys, rotation
+    + mirror, painting right after a glide.
+  - [ ] `feature/color-drop`: drag a swatch (quick bar recent/palette, Color panel FG/BG square, history/common
+    patches) onto the canvas: flood-fills there with the Fill tool's settings and makes it the foreground color;
+    keep still 0.45 s, then left/right = threshold live; Esc/right button cancels. Preferences > General > Tools
+    "Color drop". Self-test `colordrop`. Check: on a sketch with line art (gaps, close-gap setting), selections,
+    big canvas refill speed, a floating Color panel (Wayland: may not reach the canvas from a separate window),
+    clicks on swatches still pick colors, the Color panel's drag-to-scrub patches.
 - [x] Canvas look: dark surround, finer checkerboard, blue grid, Grid "Draw on" (`feature/procreate-canvas-look`, merged 2026-11-15)
 - [x] User shortcut on Alt+<letter> beats a menu's Alt+letter (`fix/shortcut-beats-menu-letter`, merged 2026-11-15)
 - [x] Taskbar icon: WM_CLASS `gigasketch` set before the app starts (`fix/taskbar-icon`)
@@ -361,6 +399,12 @@ Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery hom
 ## Backlog / ideas (not scheduled)
 
 ## Decisions log
+- 2026-12-02: Aesthetic/UX batch 2 (user: "Implement all that"). Smooth view = Krita's step runs once, then the
+  view glides from the old to the new state (log-zoom + shortest rotation around the shared fixed point; last frame
+  exact); only discrete steps glide, never wheel/pinch/drag. Color drop = own mouse tracking on the source widgets
+  (not Qt drag-and-drop) and the Fill tool's saved settings; the live threshold refill undoes and refills only while
+  the image is idle (one undo step). Shift+Tab = hide panels only in the Photoshop scheme (Krita's Tab unchanged).
+  Document tabs: tab order = QMdiArea creation order.
 - 2026-12-02: Photoshop UX batch (user: "implement all those" for 1, 2, 3, 5, 9). Clipping = Inherit Alpha plus an
   automatic group when other layers lie below the base (Krita's Inherit Alpha alone clips to the whole group).
   Brush HUD: the drag picks one axis (size or hardness) for its whole length instead of changing both like

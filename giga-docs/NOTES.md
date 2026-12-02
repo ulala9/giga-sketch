@@ -1342,3 +1342,50 @@ bottom half (`libs/ui/tool/KisAsyncColorSamplerHelper.cpp`, Preferences > Cursor
   `KisSynchronizedConnection` events, which `KisApplication::notify` postpones while event recursion > 1 (tests run
   inside a timer). `KisApplication::processPostponedSynchronizationEvents()` delivers them; then real clicks on
   `listLayers` work (header moves the eye column to x = 0: use `visualRect(index(row, 1))`).
+
+## Aesthetic/UX batch 2 (2026-12-02, pending hand test)
+- **Canvas tags** (`feature/canvas-tags`): `libs/ui/GigaCanvasTags.{h,cpp}`, a child QWidget of KisView (like
+  GigaSelectionBar), row of QToolButtons; refresh on `sigCanvasStateChanged`, `sigCanvasEngineChanged`, the soft
+  proof / grayscale actions, `KisConfigNotifier::configChanged`. `GigaGrayscaleView::setOn` calls
+  `GigaCanvasTags::of(view)->refresh()` (falls back to its old corner label). Config `gigaCanvasTags`.
+- **Hide side panels** (`feature/hide-side-panels`): `KisMainWindow::gigaSetSidePanelsHidden` saves the state,
+  hides every dock but "ToolBox" (several passes: hiding can show tabbed siblings), `GigaFloatingPanelManager::
+  setAllHiddenExcept`, hides the panel strip; showing = setAllHidden(false) + restoreState. Restored before mode
+  switches and on close. Action `giga_toggle_side_panels`.
+- **Undo toast** (`feature/undo-toast`): `libs/ui/GigaUndoToast.{h,cpp}`; `KisMainWindow::undo()/redo()` call
+  `request()` before the stack call; the toast waits for `KUndo2QStack::indexChanged` in the expected direction
+  (undo of a running stroke lands later), 4 s expiry. Config `gigaUndoToast`.
+- **Popup sample strokes** (`feature/popup-sample-strokes`): `KisPresetDelegate` flag `m_gigaStrokeRows` (name on a
+  small top line, `GigaPresetStrokeThumbnails` stroke below); `KisPaintOpPresetsChooserPopup::gigaUseOwnDisplay(key)`
+  gives the brush popup its own view mode (config `gigaBrushPopupDisplay`, 2 = strokes).
+- **Handle look** (`feature/handle-look`): `libs/global/GigaHandleLook.{h,cpp}` (atomic flag, accent = palette
+  Highlight unless gray). `KisHandlePainterHelper` draw functions use it when on ("active" = style fill not white,
+  angle from the handle transform); free transform `paint()` and Crop `paintOutlineWithHandles` have their own Giga
+  branches (frame + 8 handles + center). Config `gigaHandleLook`, read in the KisMainWindow ctor.
+- **Document tabs** (`feature/document-tabs`): `libs/ui/GigaDocumentTabs.{h,cpp}`, owned by KisMainWindow; finds
+  the QMdiArea's QTabBar child, replaces each tab's right button with `CloseButton` (keeps Qt's, hidden, to restore).
+  Tab i = `subWindowList(CreationOrder)[i]` (QMdiArea keeps that list in tab order). Preview = `Qt::ToolTip` QFrame
+  with `doc->generatePreview`. KisView title skips "[*]" while on. Config `gigaDocumentTabs`.
+- **Smooth view** (`feature/smooth-view`): `libs/ui/canvas/GigaViewAnimator.{h,cpp}` + additive
+  `KisCanvasController::gigaSetViewState(mode, zoom, rotation, stillPoint)` (rotate around the still point, then
+  setZoom with it, emitSignals once). animate(): record documentToWidgetTransform T0, run the step, record T1;
+  fixed doc point x solves (A0−A1)x = b1−b0 (near-singular → pure pan: interpolate the doc point under the widget
+  center); restore frame 0, QVariantAnimation OutCubic; last frame = (mode1, zoom1, rotation1, doc center1 at widget
+  center). Hooked in KisZoomManager slots, KisViewManager rotate/reset actions + slotResetDisplay, and the input
+  actions' key shortcuts (zoom keys only for KeyPress/ShortcutOverride events; wheel stays direct). A mirror flip
+  aborts the glide (jump). Config `gigaSmoothView` + GigaMotion.
+- **Color drop** (`feature/color-drop`): `libs/ui/GigaColorDrop.{h,cpp}` singleton. `watch(widget, colorAt)` =
+  event filter on the source (never consumes; the implicit mouse grab keeps moves coming after the pointer leaves
+  the widget); drag starts once the pointer is 8 px outside the source. During a drag: qApp filter for Esc, badge =
+  child widget of the main window (no extra top-level: Wayland), override cursor. Target = the KisView whose canvas
+  widget contains the point (mapFromGlobal, so it only works within one top-level window on Wayland), node =
+  `view->currentNode()` (must be an editable KisPaintLayer). `fillAt` = the Fill tool's flood fill rebuilt from its
+  config group `KritaFill/KisToolFill` (FillProcessingVisitor in a KisStrokeStrategyUndoCommandBased stroke named
+  "Color Drop"; "All layers" with sketch layers / color labels → KisMergeLabeledLayersCommand job). Threshold
+  session: 30 ms tick acting only when `image->isIdle()`: undo our fill (if it's on top), next idle tick fill again;
+  cancel = undo. Sources: GigaQuickBar strips, WG Color panel `KisColorSourceToggle` (upper-left half = FG) and
+  `WGColorPatches::gigaColorAt` (history/common). Config `gigaColorDrop`.
+- **Branch tooling lesson**: when several features are developed together in the build checkout, anchor each one's
+  insertions (CMake source lists, includes, self-test table rows, test function placement, preference rows) on
+  giga-main lines that no other pending feature inserts next to; otherwise `git apply -3` on giga-main conflicts.
+  The scratch `tobranch.sh` + `resolve.py` (keep only this patch's added-line runs in a conflict) handle the rest.
