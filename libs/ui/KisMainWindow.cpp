@@ -74,6 +74,10 @@
 #include "GigaBlenderBridge.h"
 #include "GigaSketchLayerActions.h"
 #include "GigaGrayscaleView.h"
+#include "GigaTimelapse.h"
+#include "GigaTimelapseButton.h"
+#include <QWidgetAction>
+#include <kis_action_registry.h>
 #include "kis_node_manager.h"
 #include "GigaNoteActions.h"
 #include "GigaBrushPopup.h"
@@ -4029,6 +4033,36 @@ void KisMainWindow::createActions()
             connect(viewManager(), &KisViewManager::viewChanged, grayscale, [this, grayscale]() {
                 GigaGrayscaleView::syncAction(grayscale, viewManager());
             });
+        }
+    }
+
+    // Giga Sketch: timelapse (feature/timelapse-button). Top-bar button
+    // (gigasketch.xmlgui, after expanding_spacer_1) and File > Timelapse.
+    if (viewManager()) {
+        KisViewManager *vm = viewManager();
+        GigaTimelapse::instance()->attachViewManager(vm);
+        QWidgetAction *buttonAction = new QWidgetAction(this);
+        KisActionRegistry::instance()->propertizeAction("giga_timelapse_button", buttonAction);
+        buttonAction->setDefaultWidget(new GigaTimelapseButton(vm, this));
+        vm->actionCollection()->addAction("giga_timelapse_button", buttonAction);
+
+        if (KisAction *record = actionManager->createAction("giga_timelapse_record")) {
+            connect(record, &QAction::triggered, this, [this, vm, record]() {
+                GigaTimelapseButton::toggleRecording(vm, this);
+                record->setChecked(GigaTimelapse::instance()->isRecording(vm->document()));
+            });
+            auto sync = [vm, record]() {
+                QSignalBlocker blocker(record);
+                record->setChecked(GigaTimelapse::instance()->isRecording(vm->document()));
+            };
+            connect(GigaTimelapse::instance(), &GigaTimelapse::stateChanged, record, sync);
+            connect(vm, &KisViewManager::viewChanged, record, sync);
+        }
+        if (KisAction *exportFull = actionManager->createAction("giga_timelapse_export")) {
+            connect(exportFull, &QAction::triggered, this, [this, vm]() { GigaTimelapseButton::exportVideo(vm, false, this); });
+        }
+        if (KisAction *export30 = actionManager->createAction("giga_timelapse_export_30s")) {
+            connect(export30, &QAction::triggered, this, [this, vm]() { GigaTimelapseButton::exportVideo(vm, true, this); });
         }
     }
 

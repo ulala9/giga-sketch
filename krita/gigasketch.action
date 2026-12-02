@@ -70,6 +70,52 @@
       <isCheckable>true</isCheckable>
       <statusTip></statusTip>
     </Action>
+    <Action name="giga_timelapse_record">
+      <icon></icon>
+      <text>Record Timelapse Video</text>
+      <whatsThis>Records one frame after each stroke into a video, kept with the document (it continues when you open the file again).</whatsThis>
+      <toolTip>Start or stop recording a timelapse of this document</toolTip>
+      <iconText>Record Timelapse Video</iconText>
+      <activationFlags>1</activationFlags>
+      <activationConditions>0</activationConditions>
+      <shortcut></shortcut>
+      <isCheckable>true</isCheckable>
+      <statusTip></statusTip>
+    </Action>
+    <Action name="giga_timelapse_export">
+      <icon></icon>
+      <text>Export Timelapse (Full Length)</text>
+      <whatsThis>Saves the timelapse as an MP4 next to the document (Videos folder for unsaved documents), holding the finished picture for 3 seconds.</whatsThis>
+      <toolTip>Export the whole timelapse as a video</toolTip>
+      <iconText>Export Timelapse (Full Length)</iconText>
+      <activationFlags>1</activationFlags>
+      <activationConditions>0</activationConditions>
+      <shortcut></shortcut>
+      <isCheckable>false</isCheckable>
+      <statusTip></statusTip>
+    </Action>
+    <Action name="giga_timelapse_export_30s">
+      <icon></icon>
+      <text>Export Timelapse (30 Seconds)</text>
+      <whatsThis>Saves the timelapse sped up to fit 30 seconds, as an MP4 next to the document.</whatsThis>
+      <toolTip>Export the timelapse sped up to 30 seconds</toolTip>
+      <iconText>Export Timelapse (30 Seconds)</iconText>
+      <activationFlags>1</activationFlags>
+      <activationConditions>0</activationConditions>
+      <shortcut></shortcut>
+      <isCheckable>false</isCheckable>
+      <statusTip></statusTip>
+    </Action>
+    <Action name="giga_timelapse_button">
+      <icon></icon>
+      <text>Timelapse Button</text>
+      <whatsThis>Red dot = recording. Click to start or stop, right-click to export or change settings.</whatsThis>
+      <toolTip>Record a timelapse (click) and export it (right-click)</toolTip>
+      <iconText>Timelapse Button</iconText>
+      <shortcut></shortcut>
+      <isCheckable>false</isCheckable>
+      <statusTip></statusTip>
+    </Action>
     <Action name="giga_quick_bar">
       <icon></icon>
       <text>Quick Brushes and Colors</text>

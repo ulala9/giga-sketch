@@ -61,6 +61,7 @@
 #include "kis_node_manager.h"
 #include "kis_coordinates_converter.h"
 #include <kis_image.h>
+#include <kis_simple_stroke_strategy.h>
 #include <kis_paint_device.h>
 #include <QCryptographicHash>
 #include "GigaBackgroundMemoryTrimmer.h"
@@ -114,6 +115,12 @@
 #include <QBuffer>
 #include <QDockWidget>
 #include <QElapsedTimer>
+#include <QProcess>
+#include <QtMath>
+#include <QStandardPaths>
+#include <QToolBar>
+#include "GigaTimelapse.h"
+#include "GigaTimelapseButton.h"
 #include <QKeyEvent>
 #include <QMenuBar>
 #include <QMouseEvent>
@@ -4899,6 +4906,295 @@ void testSketchLayer(KisMainWindow *w)
            undone.name(QColor::HexArgb));
 }
 
+/// Giga timelapse (feature/timelapse-button): the top-bar button, one frame per
+/// change, no frames while nothing changes, parts survive stop/start, a canvas
+/// resize keeps the video size, export (full / 30 s) gives a playable MP4, the
+/// recording resumes after save + reopen, closing while recording is safe.
+QString probeVideo(const QString &path)
+{
+    QProcess probe;
+    probe.start(QStandardPaths::findExecutable(QStringLiteral("ffprobe")),
+                {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-count_frames"),
+                 QStringLiteral("-select_streams"), QStringLiteral("v:0"),
+                 QStringLiteral("-show_entries"), QStringLiteral("stream=nb_read_frames,width,height"),
+                 QStringLiteral("-of"), QStringLiteral("csv=p=0"), path});
+    probe.waitForFinished(30000);
+    return QString::fromUtf8(probe.readAllStandardOutput()).trimmed(); // "width,height,frames"
+}
+
+void testTimelapse(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    if (!doc || !view) { report(false, "setup", QStringLiteral("no document/view")); return; }
+    KisImageSP image = doc->image();
+    GigaTimelapse *t = GigaTimelapse::instance();
+    // The button is in the Photoshop/Procreate menu layout (Studio keeps Krita's).
+    if (GigaInterfaceModes *modes = w->findChild<GigaInterfaceModes *>()) {
+        modes->setMode(GigaInterfaceModes::Photoshop);
+        pump(20);
+    }
+    view = w->activeView();
+    w->setActiveView(view);
+    view->viewManager()->setCurrentView(view);
+    pump(10);
+
+    GigaTimelapseButton *button = w->findChild<GigaTimelapseButton *>(QStringLiteral("gigaTimelapseButton"));
+    report(button != nullptr, "button-exists", QString());
+    report(button && qobject_cast<QToolBar *>(button->parentWidget()), "button-in-top-bar",
+           button && button->parentWidget() ? QString::fromLatin1(button->parentWidget()->metaObject()->className()) : QString());
+    info(QStringLiteral("button visible: %1, ffmpeg: %2").arg(button && button->isVisible()).arg(GigaTimelapse::ffmpegPath()));
+    QAction *record = w->actionCollection()->action(QStringLiteral("giga_timelapse_record"));
+    report(record != nullptr, "record-action", QString());
+    if (!record) return;
+
+    // The checks below count one frame per change (Whole Strokes); "Show
+    // Lines Being Drawn" is checked further down.
+    const GigaTimelapse::Detail wasDetail = GigaTimelapse::detail();
+    GigaTimelapse::setDetail(GigaTimelapse::WholeStrokes);
+
+    KisNodeSP layer = new KisPaintLayer(image, QStringLiteral("Paint"), OPACITY_OPAQUE_U8);
+    image->addNode(layer, image->root());
+    int stamp = 0;
+    auto paintAndSettle = [&]() {
+        const QRect r((stamp * 131) % 1800, (stamp * 71) % 1300, 180, 180);
+        layer->paintDevice()->fill(r, KoColor(QColor::fromHsv((stamp * 47) % 360, 220, 230), layer->paintDevice()->colorSpace()));
+        layer->setDirty(r);
+        image->setModifiedWithoutUndo(); // what a real stroke's undo step does
+        ++stamp;
+        image->waitForDone();
+        // The idle task runs ~200 ms after the image settles.
+        for (int i = 0; i < 15; ++i) { pump(2); QThread::msleep(50); }
+    };
+
+    // Start: one frame for the current picture.
+    if (button) button->click(); else record->trigger();
+    pump(5);
+    report(t->isRecording(doc), "recording-on", QString());
+    report(record->isChecked(), "record-action-checked", QString());
+    auto redPixels = [&]() {
+        if (!button) return -1;
+        pump(5);
+        const QImage img = button->grab().toImage();
+        int n = 0;
+        for (int y = 0; y < img.height(); ++y)
+            for (int x = 0; x < img.width(); ++x) {
+                const QColor c = img.pixelColor(x, y);
+                if (c.red() > 180 && c.green() < 110 && c.blue() < 110) ++n;
+            }
+        info(QStringLiteral("button %1x%2 at %3,%4 in %5, text '%6', red pixels %7")
+                 .arg(img.width()).arg(img.height()).arg(button->x()).arg(button->y())
+                 .arg(QString::fromLatin1(button->parentWidget()->metaObject()->className()), button->text()).arg(n));
+        if (qEnvironmentVariableIsSet("GIGA_TLGRAB")) img.save(QString::fromLocal8Bit(qgetenv("GIGA_TLGRAB")));
+        return n;
+    };
+    report(redPixels() > 20, "button-shows-red-dot", QString());
+    {
+        // The button shows the recording time, which moves on its own.
+        const QString before = button ? button->text() : QString();
+        for (int i = 0; i < 25; ++i) { pump(2); QThread::msleep(50); }
+        const QString after = button ? button->text() : QString();
+        report(before != after && after.contains(QLatin1Char(':')), "button-time-moves", before + QStringLiteral(" -> ") + after);
+    }
+    for (int i = 0; i < 15; ++i) { pump(2); QThread::msleep(50); }
+    const int start = t->frameCount(doc);
+    for (int i = 0; i < 5; ++i) paintAndSettle();
+    const int afterPaint = t->frameCount(doc);
+    report(afterPaint - start >= 4, "frame-per-change", QStringLiteral("%1 -> %2").arg(start).arg(afterPaint));
+    report(button && button->text().contains(QLatin1Char(':')), "button-shows-length", button ? button->text() : QString());
+
+    // Nothing changes: no new frames.
+    for (int i = 0; i < 30; ++i) { pump(2); QThread::msleep(50); }
+    report(t->frameCount(doc) == afterPaint, "no-frames-when-idle", QString::number(t->frameCount(doc)));
+
+    // Second view of the same document: switching views must not add a duplicate frame.
+    const int dupBefore = t->skippedDuplicates();
+    KisView *view2 = w->newView(doc);
+    for (int i = 0; i < 15; ++i) { pump(2); QThread::msleep(50); }
+    w->setActiveView(view);
+    view->viewManager()->setCurrentView(view);
+    for (int i = 0; i < 15; ++i) { pump(2); QThread::msleep(50); }
+    report(t->frameCount(doc) == afterPaint, "no-duplicate-on-view-switch",
+           QStringLiteral("frames %1, skipped duplicates %2").arg(t->frameCount(doc)).arg(t->skippedDuplicates() - dupBefore));
+    // (view2 stays open: closing a second view here can crash in Krita's input
+    // manager in this headless setup, unrelated to the timelapse.)
+
+    const QString dir = t->recordingFolder(doc);
+    info(QStringLiteral("recording folder: %1").arg(dir));
+
+    // Canvas grows mid-recording: the part keeps its size (bars), frames go on.
+    image->resizeImage(QRect(0, 0, 3000, 1500));
+    image->waitForDone();
+    pump(10);
+    const int beforeResize = t->frameCount(doc);
+    paintAndSettle();
+    report(t->frameCount(doc) > beforeResize, "frames-after-canvas-resize", QString::number(t->frameCount(doc)));
+
+    // Stop and start again: a second part.
+    record->trigger();
+    pump(5);
+    report(!t->isRecording(doc), "recording-off", QString());
+    // ffmpeg writes the file once it has encoded something; give it a moment after the stop.
+    for (int i = 0; i < 40 && QDir(dir).entryList({QStringLiteral("part-*.mkv")}, QDir::Files).isEmpty(); ++i) { pump(2); QThread::msleep(50); }
+    const QStringList parts1 = QDir(dir).entryList({QStringLiteral("part-*.mkv")}, QDir::Files);
+    report(parts1.size() == 1, "one-part-file", parts1.join(QLatin1Char(',')));
+    paintAndSettle();
+    const int whileOff = t->frameCount(doc);
+    paintAndSettle();
+    report(t->frameCount(doc) == whileOff, "no-frames-while-off", QString());
+    record->trigger();
+    pump(5);
+    for (int i = 0; i < 3; ++i) paintAndSettle();
+
+    // Export (full length): MP4 with every frame plus 3 s of the final picture.
+    const int total = t->frameCount(doc);
+    auto runExport = [&](GigaTimelapse::ExportLength length, QString *path) {
+        bool done = false, ok = false;
+        QMetaObject::Connection c = QObject::connect(t, &GigaTimelapse::exportFinished, [&](bool success, const QString &result) {
+            done = true; ok = success; *path = result;
+        });
+        QElapsedTimer timer; timer.start();
+        const bool started = t->exportVideo(doc, length, w);
+        while (started && !done && timer.elapsed() < 120000) { pump(2); QThread::msleep(20); }
+        QObject::disconnect(c);
+        info(QStringLiteral("export took %1 ms").arg(timer.elapsed()));
+        return started && ok;
+    };
+    // Fast = one recorded frame per video frame (exact count below); Normal is checked after.
+    GigaTimelapse::setPlaybackSpeed(GigaTimelapse::FastSpeed);
+    QString fullPath;
+    const bool fullOk = runExport(GigaTimelapse::FullLength, &fullPath);
+    // Export closed the current part: now both parts are on disk.
+    const QStringList parts2 = QDir(dir).entryList({QStringLiteral("part-*.mkv")}, QDir::Files);
+    // (A frame that arrives during the export correctly starts part 3.)
+    report(parts2.mid(0, 2) == QStringList({QStringLiteral("part-0001.mkv"), QStringLiteral("part-0002.mkv")}), "second-part-file",
+           parts2.join(QLatin1Char(',')));
+    report(fullOk && QFileInfo(fullPath).size() > 0, "export-full", fullPath);
+    if (fullOk && !QStandardPaths::findExecutable(QStringLiteral("ffprobe")).isEmpty()) {
+        const QString probed = probeVideo(fullPath);
+        const QStringList f = probed.split(QLatin1Char(','));
+        const int frames = f.value(2).toInt();
+        report(f.size() == 3 && frames == total + 90, "export-full-frames",
+               QStringLiteral("%1 (expected %2 frames)").arg(probed).arg(total + 90));
+    }
+    {
+        // Normal speed: each recorded frame lasts 1/12 s = 2.5 video frames, still an .mp4 at 30 fps.
+        GigaTimelapse::setPlaybackSpeed(GigaTimelapse::NormalSpeed);
+        QString normalPath;
+        const bool normalOk = runExport(GigaTimelapse::FullLength, &normalPath);
+        const QStringList f = probeVideo(normalPath).split(QLatin1Char(','));
+        const int frames = f.value(2).toInt();
+        const int want = qCeil(total * 30.0 / 12.0) + 90;
+        report(normalOk && normalPath.endsWith(QLatin1String(".mp4")) && qAbs(frames - want) <= 3, "export-normal-speed",
+               QStringLiteral("%1 frames (expected about %2)").arg(frames).arg(want));
+    }
+    QString shortPath;
+    const bool shortOk = runExport(GigaTimelapse::ThirtySeconds, &shortPath);
+    report(shortOk && shortPath.endsWith(QLatin1String("-30s.mp4")), "export-30s", shortPath);
+    report(t->isRecording(doc), "still-recording-after-export", QString());
+    paintAndSettle();
+    {
+        QElapsedTimer waited; waited.start();
+        while (t->frameCount(doc) < total + 1 && waited.elapsed() < 5000) { pump(2); QThread::msleep(20); }
+        info(QStringLiteral("frame after export arrived after %1 ms extra").arg(waited.elapsed()));
+    }
+    report(t->frameCount(doc) >= total + 1, "frames-after-export", QStringLiteral("%1 -> %2").arg(total).arg(t->frameCount(doc)));
+
+    // A long stroke: the image is busy (a stroke is open) while the picture
+    // keeps changing for ~1.5 s. Lines Being Drawn takes frames during it,
+    // Whole Strokes doesn't.
+    int strokeRow = 0;
+    auto longStroke = [&]() {
+        const QColor color = strokeRow ? Qt::darkGreen : Qt::darkBlue; // each run must change the picture
+        const int y = 600 + 100 * strokeRow++;
+        KisStrokeId id = image->startStroke(new KisSimpleStrokeStrategy(QLatin1String("giga-test-long-stroke")));
+        QElapsedTimer timer; timer.start();
+        int step = 0;
+        while (timer.elapsed() < 1500) {
+            const QRect r(100 + step * 30, y, 60, 60);
+            layer->paintDevice()->fill(r, KoColor(color, layer->paintDevice()->colorSpace()));
+            layer->setDirty(r);
+            ++step;
+            for (int i = 0; i < 5; ++i) { pump(1); QThread::msleep(10); }
+        }
+        image->endStroke(id);
+        image->waitForDone();
+        for (int i = 0; i < 15; ++i) { pump(2); QThread::msleep(50); }
+    };
+    {
+        const int before = t->drawingFrames();
+        longStroke();
+        report(t->drawingFrames() == before, "whole-strokes-no-frames-mid-stroke", QString::number(t->drawingFrames() - before));
+    }
+    GigaTimelapse::setDetail(GigaTimelapse::LinesBeingDrawn);
+    {
+        const int before = t->drawingFrames();
+        const int framesBefore = t->frameCount(doc);
+        longStroke();
+        const int during = t->drawingFrames() - before;
+        // 1.5 s at one every 0.25 s = up to 6 (fewer if a shrink is still running).
+        report(during >= 3 && during <= 7, "lines-being-drawn-frames", QStringLiteral("%1 frames during the stroke").arg(during));
+        // (The settled frame after the stroke is skipped when the last snapshot already shows it.)
+        report(t->frameCount(doc) >= framesBefore + during, "lines-being-drawn-recorded",
+               QStringLiteral("%1 -> %2").arg(framesBefore).arg(t->frameCount(doc)));
+        info(QStringLiteral("snapshot: copy %1 us (GUI thread), shrink %2 ms (pool thread), image %3x%4")
+                 .arg(t->lastSnapshotCopyUs()).arg(t->lastSnapshotShrinkMs()).arg(image->width()).arg(image->height()));
+        report(t->lastSnapshotCopyUs() < 5000, "snapshot-copy-cheap", QStringLiteral("%1 us").arg(t->lastSnapshotCopyUs()));
+    }
+    {
+        // Mixed parts (whole strokes + lines being drawn) export with each part's own rate.
+        GigaTimelapse::setPlaybackSpeed(GigaTimelapse::NormalSpeed);
+        QString mixedPath;
+        const bool mixedOk = runExport(GigaTimelapse::FullLength, &mixedPath);
+        const QStringList f = probeVideo(mixedPath).split(QLatin1Char(','));
+        report(mixedOk && f.value(2).toInt() > 90, "export-mixed-parts", QStringLiteral("%1 frames").arg(f.value(2)));
+    }
+    GigaTimelapse::setDetail(wasDetail);
+
+    // Save, close, reopen: same recording, recording resumes.
+    const QString kra = QDir::home().filePath(QStringLiteral("timelapse-test.kra"));
+    const int framesSaved = t->frameCount(doc);
+    // A background idle stroke (e.g. the timelapse frame) can make a
+    // synchronous save fail with "busy": retry like a user would.
+    bool saved = false;
+    for (int i = 0; i < 10 && !saved; ++i) {
+        image->waitForDone();
+        pump(5);
+        saved = doc->exportDocumentSync(kra, "application/x-krita");
+        if (!saved) QThread::msleep(200);
+    }
+    report(saved, "save-kra", kra);
+    doc->setModified(false);
+    view->closeView();
+    pump(20);
+    KisDocument *reopened = KisPart::instance()->createDocument();
+    const bool opened = saved && reopened->openPath(kra, KisDocument::DontAddToRecent);
+    if (opened) {
+        KisPart::instance()->addDocument(reopened, false);
+        w->showDocument(reopened);
+        pump(20);
+    }
+    report(opened && t->isRecording(reopened), "resumes-after-reopen", QString());
+    report(opened && t->frameCount(reopened) == framesSaved, "same-recording-after-reopen",
+           opened ? QStringLiteral("%1 vs %2").arg(t->frameCount(reopened)).arg(framesSaved) : QString());
+
+    // Close while recording, with a frame on its way.
+    if (opened) {
+        KisImageSP img2 = reopened->image();
+        KisNodeSP l2 = img2->root()->lastChild();
+        if (l2 && l2->paintDevice()) {
+            l2->paintDevice()->fill(QRect(10, 10, 300, 300), KoColor(Qt::black, l2->paintDevice()->colorSpace()));
+            l2->setDirty(QRect(10, 10, 300, 300));
+        }
+        reopened->setModified(false);
+        if (KisView *v = w->activeView()) v->closeView();
+        pump(30);
+        QThread::msleep(1000);
+        pump(10);
+        report(true, "close-while-recording", QStringLiteral("still alive"));
+    }
+}
+
 bool runNamed(const QString &name, KisMainWindow *w)
 {
     const QList<QPair<QString, std::function<void(KisMainWindow *)>>> tests = {
@@ -4920,6 +5216,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("layerbuttons"), testLayerButtons},
         {QStringLiteral("sketchlayer"), testSketchLayer},
         {QStringLiteral("checkview"), testCheckView},
+        {QStringLiteral("timelapse"), testTimelapse},
         {QStringLiteral("lassofill"), testLassoFill},
         {QStringLiteral("menuletter"), testMenuLetter},
         {QStringLiteral("cursorlook"), testCursorLook},
