@@ -357,6 +357,10 @@ public:
     QPointer<QMenu> gigaModesMenu;
     QHash<QWidget *, QMargins> gigaOriginalMargins; ///< panel margins before compact mode
     QByteArray dockerStateBeforeHiding;
+    // Giga Sketch: Shift+Tab ("Hide Panels, Keep Toolbox")
+    QPointer<KisAction> gigaSidePanelsAction;
+    bool gigaSidePanelsHidden {false};
+    QByteArray gigaSidePanelsState; ///< layout before Shift+Tab hid the panels
     KoToolDocker *toolOptionsDocker {nullptr};
 
     QCloseEvent *deferredClosingEvent {nullptr};
@@ -1049,6 +1053,9 @@ void KisMainWindow::gigaAddViewMenuItems()
     }
     if (QAction *showNotes = actionCollection()->action(QStringLiteral("giga_show_annotations"))) {
         viewMenu->addAction(showNotes);
+    }
+    if (QAction *sidePanels = actionCollection()->action(QStringLiteral("giga_toggle_side_panels"))) {
+        viewMenu->addAction(sidePanels);
     }
     if (d->gigaCompactAction) viewMenu->addAction(d->gigaCompactAction);
     if (!d->gigaZoomTowardPointer) d->gigaZoomTowardPointer = GigaZoomOption::createAction(this);
@@ -2859,6 +2866,8 @@ void KisMainWindow::saveWindowState(bool restoreNormalState)
         if (!d->toggleDockers->isChecked()) {
             restoreState(d->dockerStateBeforeHiding);
         }
+        // Giga Sketch: same for Shift+Tab's hidden panels
+        if (d->gigaSidePanelsHidden) gigaSetSidePanelsHidden(false);
 
         statusBar()->setVisible(true);
         menuBar()->setVisible(true);
@@ -3513,6 +3522,49 @@ void KisMainWindow::toggleDockersVisibility(bool visible, bool onWelcomePage)
     }
 }
 
+bool KisMainWindow::gigaSidePanelsHidden() const
+{
+    return d->gigaSidePanelsHidden;
+}
+
+void KisMainWindow::gigaSetSidePanelsHidden(bool hidden)
+{
+    if (hidden == d->gigaSidePanelsHidden) return;
+    // With every panel already hidden (Tab / Show Panels off) there is nothing
+    // to hide; and on the Welcome page Krita manages the panels itself.
+    if (hidden && ((d->toggleDockers && !d->toggleDockers->isChecked()) || gigaShowingWelcomePage())) return;
+
+    if (hidden) {
+        d->gigaSidePanelsState = saveState();
+        // Hiding the front tab of a group shows the next tab, so go round
+        // until only the toolbox is left.
+        for (int pass = 0; pass < 8; ++pass) {
+            bool hidOne = false;
+            Q_FOREACH (QObject *child, children()) {
+                QDockWidget *dw = qobject_cast<QDockWidget *>(child);
+                if (dw && dw->isVisible() && dw->objectName() != QLatin1String("ToolBox")) {
+                    dw->hide();
+                    hidOne = true;
+                }
+            }
+            if (!hidOne) break;
+        }
+        if (d->gigaFloating) d->gigaFloating->setAllHiddenExcept({QStringLiteral("ToolBox")});
+        if (d->gigaPanelStrip) d->gigaPanelStrip->hide();
+    } else {
+        // Floating panels first: the restore re-shows their docks.
+        if (d->gigaFloating) d->gigaFloating->setAllHidden(false);
+        restoreState(d->gigaSidePanelsState);
+        d->gigaSidePanelsState.clear();
+    }
+    d->gigaSidePanelsHidden = hidden;
+    if (d->gigaSidePanelsAction) {
+        const bool blocked = d->gigaSidePanelsAction->blockSignals(true);
+        d->gigaSidePanelsAction->setChecked(hidden);
+        d->gigaSidePanelsAction->blockSignals(blocked);
+    }
+}
+
 void KisMainWindow::subWindowActivated()
 {
     // Giga Sketch: (re)attach the tab tear-off watcher. The MDI area can
@@ -4119,6 +4171,14 @@ void KisMainWindow::createActions()
     KisConfig(true).showDockers(true);
     d->toggleDockers->setChecked(true);
     connect(d->toggleDockers, SIGNAL(toggled(bool)), SLOT(toggleDockersVisibility(bool)));
+
+    // Giga Sketch: Shift+Tab in the Photoshop scheme = hide the panels, keep the toolbox.
+    d->gigaSidePanelsAction = actionManager->createAction("giga_toggle_side_panels");
+    if (d->gigaSidePanelsAction) {
+        connect(d->gigaSidePanelsAction, &QAction::triggered, this, [this]() {
+            gigaSetSidePanelsHidden(!d->gigaSidePanelsHidden);
+        });
+    }
 
     d->resetConfigurations  = actionManager->createAction("reset_configurations");
     connect(d->resetConfigurations, SIGNAL(triggered()), this, SLOT(slotResetConfigurations()));

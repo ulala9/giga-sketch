@@ -209,6 +209,8 @@ void GigaInterfaceModes::switchTo(int mode, bool atStartup)
         m_modeActions[mode]->setChecked(true);
         return;
     }
+    // Shift+Tab's hidden panels must not be saved as this mode's layout.
+    if (!atStartup && m_mainWindow->gigaSidePanelsHidden()) m_mainWindow->gigaSetSidePanelsHidden(false);
     // Giga Sketch: picture of the old layout, faded out over the new one at the end.
     const QPixmap before = atStartup ? QPixmap() : GigaMotion::snapshot(m_mainWindow);
     // One clean change instead of several partial redraws.

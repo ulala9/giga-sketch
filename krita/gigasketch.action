@@ -58,6 +58,18 @@
       <isCheckable>true</isCheckable>
       <statusTip></statusTip>
     </Action>
+    <Action name="giga_toggle_side_panels">
+      <icon></icon>
+      <text>Hide Panels, Keep Toolbox</text>
+      <whatsThis>Hide every panel except the toolbox. The menus, the options bar and the toolbox stay. Press again to bring the panels back. (Tab hides everything.)</whatsThis>
+      <toolTip>Hide every panel except the toolbox</toolTip>
+      <iconText>Hide Panels</iconText>
+      <activationFlags>0</activationFlags>
+      <activationConditions>0</activationConditions>
+      <shortcut></shortcut>
+      <isCheckable>true</isCheckable>
+      <statusTip></statusTip>
+    </Action>
     <Action name="giga_grayscale_view">
       <icon></icon>
       <text>Grayscale View</text>
