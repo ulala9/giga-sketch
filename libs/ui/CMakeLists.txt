@@ -105,6 +105,7 @@ set(kritaui_LIB_SRCS
     GigaNoteEditor.cpp
     GigaNoteInteraction.cpp
     GigaBrushPopup.cpp
+    GigaSizeRangeOption.cpp
     GigaPenPressure.cpp
     GigaSavedPresets.cpp
     GigaTaperOption.cpp
@@ -315,6 +316,7 @@ set(kritaui_LIB_SRCS
     widgets/kis_pattern_chooser.cc
 
     widgets/kis_preset_chooser.cpp
+    widgets/GigaPresetStrokeThumbnails.cpp
     widgets/kis_progress_widget.cpp
     widgets/kis_selection_options.cc
     widgets/kis_scratch_pad.cpp

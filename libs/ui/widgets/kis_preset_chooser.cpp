@@ -9,6 +9,7 @@
  */
 
 #include "kis_preset_chooser.h"
+#include "GigaPresetStrokeThumbnails.h"
 
 #include <QVBoxLayout>
 #include <QPainter>
@@ -135,7 +136,27 @@ void KisPresetDelegate::paint(QPainter * painter, const QStyleOptionViewItem & o
 //        painter->drawText(pixSize.width() + 10, option.rect.y() + option.rect.height() - 10, brushSizeText); // brush size
 
         QString presetDisplayName = index.data(Qt::UserRole + KisAbstractResourceModel::Name).toString().replace("_", " "); // don't need underscores that might be part of the file name
-        painter->drawText(pixSize.width() + 10, option.rect.y() + option.rect.height() - 10, presetDisplayName.append(dirtyPresetIndicator));
+
+        // Giga Sketch: a sample stroke on the right side of the row (painted in
+        // the background; until it's ready the row looks as before)
+        int textRight = paintRect.right();
+        if (paintRect.width() > 260) {
+            const QImage stroke = GigaPresetStrokeThumbnails::instance()->thumbnail(
+                index.data(Qt::UserRole + KisAbstractResourceModel::Id).toInt(),
+                index.data(Qt::UserRole + KisAbstractResourceModel::MD5).toString());
+            if (!stroke.isNull()) {
+                const QSize ls = GigaPresetStrokeThumbnails::thumbnailSize();
+                const qreal fit = qMin(1.0, qreal(paintRect.height() - 4) / ls.height());
+                const QSizeF drawn(ls.width() * fit, ls.height() * fit);
+                const QRectF target(paintRect.right() - drawn.width() - 4,
+                                    paintRect.center().y() - drawn.height() / 2.0, drawn.width(), drawn.height());
+                painter->drawImage(target, stroke);
+                textRight = int(target.left()) - 6;
+            }
+        }
+        const QRect textRect(pixSize.width() + 10, option.rect.y(), qMax(10, textRight - pixSize.width() - 10), option.rect.height() - 10);
+        painter->drawText(textRect, Qt::AlignLeft | Qt::AlignBottom,
+                          painter->fontMetrics().elidedText(presetDisplayName.append(dirtyPresetIndicator), Qt::ElideRight, textRect.width()));
 
     }
 
@@ -178,6 +199,10 @@ KisPresetChooser::KisPresetChooser(QWidget *parent)
     m_chooser->setRowHeight(50);
     m_delegate = new KisPresetDelegate(this);
     m_chooser->setItemDelegate(m_delegate);
+    // Giga Sketch: repaint when a sample stroke is ready
+    connect(GigaPresetStrokeThumbnails::instance(), &GigaPresetStrokeThumbnails::sigThumbnailReady, this, [this]() {
+        if (m_chooser->itemView() && m_chooser->itemView()->isVisible()) m_chooser->itemView()->viewport()->update();
+    });
     m_chooser->setSynced(true);
     m_chooser->showImportExportBtns(false);
     layout->addWidget(m_chooser);

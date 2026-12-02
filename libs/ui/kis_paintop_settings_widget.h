@@ -28,6 +28,9 @@ class KRITAUI_EXPORT KisPaintOpSettingsWidget : public KisPaintOpConfigWidget
     Q_OBJECT
 
 public:
+    /// Giga Sketch: one line about the option page called @p label (empty if unknown)
+    static QString gigaOptionDescription(const QString &label);
+
 
     KisPaintOpSettingsWidget(QWidget * parent = 0);
     ~KisPaintOpSettingsWidget() override;
@@ -61,6 +64,8 @@ private Q_SLOTS:
     void slotLockPropertiesDrop();
     void slotLockPropertiesSave();
     void slotEntryChecked(const QModelIndex &index);
+    /// Giga Sketch: show only the options matching @p text (name, keywords, description)
+    void gigaFilterOptions(const QString &text);
     /// Giga Sketch: reload one page from the saved brush (GigaSavedPresets)
     void gigaResetSection(const QModelIndex &index);
 
