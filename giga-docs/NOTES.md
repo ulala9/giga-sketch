@@ -1320,3 +1320,11 @@ bottom half (`libs/ui/tool/KisAsyncColorSamplerHelper.cpp`, Preferences > Cursor
   %) / rotate (degrees). Ctrl held (queryKeyboardModifiers) = no snap. Threshold 6 screen px. Config
   `gigaSmartGuides`. Headless, a Move tool drag never moves the layer (even with guides off), so self-test
   `smartguides` checks the math and preference only.
+- **Background layers** (`feature/background-layer`): `libs/image/GigaBackgroundLayer.{h,cpp}` = node property
+  "giga-background" (like the sketch flag), offered by `KisLayer::sectionModelProperties` (all layer types),
+  .kra attribute `giga-background="1"` (kis_kra_savexml_visitor / kis_kra_loader), set on the bottom layer in
+  `KisDocument::newImage` unless the background style is CANVAS_COLOR. Solo = Krita's visibility "stasis" in
+  `NodeDelegate::Private::togglePropertyRecursive`: rows whose properties have the flag (and aren't already in
+  stasis) are skipped without recursing, so they're never recorded and restore leaves them too. Action
+  `giga_toggle_background_layer` (`GigaBackgroundLayerActions`), Layer menu next to Sketch Layer (added in code),
+  LayerBox right-click menu.

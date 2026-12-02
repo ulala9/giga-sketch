@@ -15,7 +15,8 @@ Last updated: 2026-12-02 (Photoshop UX batch built, 4 branches pending the user'
   mannequin) skipped by the user 2026-12-02.
 - **2026-12-02 later: Photoshop UX batch built** (user picked 1, 2, 3, 5, 9 from a suggestion list: "implement all
   those"). Waiting in giga-test for the user's hand test: `feature/layers-alt-clicks`, `feature/brush-hud`,
-  `feature/selection-bar`, `feature/smart-guides` (see Phase 4 "Photoshop UX batch"). Item 9 (sampler ring) already
+  `feature/selection-bar`, `feature/smart-guides`, plus `feature/background-layer` (user follow-up, option (a))
+  (see Phase 4 "Photoshop UX batch"). Item 9 (sampler ring) already
   exists in Krita (Color Sampler preview "Circle"), nothing built.
 - **Next:** the user's test of the batch, then merge. Other open options: the not-picked list (perspective guide
   setup, sketchbook gallery home, stroke eraser, touch gestures), the infinite canvas.
@@ -30,7 +31,8 @@ Last updated: 2026-12-02 (Photoshop UX batch built, 4 branches pending the user'
   feature branch: `git switch giga-test && git merge --no-ff <branch>` → `ninja install`, so the user always tests
   everything at once. After a feature merges into `giga-main`: merge `giga-main` into `giga-test`. If `giga-test`
   gets messy, recreate it: `git branch -D giga-test`, start from `giga-main`, re-merge the pending branches.
-  Pending in `giga-test` now (2026-12-02): layers-alt-clicks, brush-hud, selection-bar, smart-guides. The old Blob *layer* is kept only as branch `archive/blob-layer`.
+  Pending in `giga-test` now (2026-12-02): layers-alt-clicks, brush-hud, selection-bar, smart-guides,
+  background-layer. The old Blob *layer* is kept only as branch `archive/blob-layer`.
   To avoid full rebuilds, merges into `giga-test` can be recorded without touching files (see NOTES.md "giga-test without rebuilds").
 - Edit ROADMAP/NOTES on `giga-main` in a side worktree (`git worktree add <scratch> giga-main`) to avoid branch
   switches in the build checkout (they touch file times → long rebuilds).
@@ -131,6 +133,11 @@ Last updated: 2026-12-02 (Photoshop UX batch built, 4 branches pending the user'
     General > Tools "Smart guides". Self-test `smartguides` (math only: tool drags don't run headless). Check: snap
     feel at several zooms, many layers (pause at drag start?), moving a selection's pixels, groups, Shift axis lock,
     Ctrl, readouts.
+  - `feature/background-layer` (user follow-up): Layer > Background Layer (+ Layers panel right-click), row icon;
+    "show only this layer" (Alt/Shift+click eye) leaves flagged layers (and group contents) as they are. New
+    documents mark their bottom "Background" layer (not with "canvas color"). Saved in .kra. Self-test
+    `backgroundlayer` (solo itself checked by hand: the Layers list is empty headless). Check: solo another layer
+    → Background stays; solo again → everything back; hidden background stays hidden; flagged group; old files.
 - [x] Canvas look: dark surround, finer checkerboard, blue grid, Grid "Draw on" (`feature/procreate-canvas-look`, merged 2026-11-15)
 - [x] User shortcut on Alt+<letter> beats a menu's Alt+letter (`fix/shortcut-beats-menu-letter`, merged 2026-11-15)
 - [x] Taskbar icon: WM_CLASS `gigasketch` set before the app starts (`fix/taskbar-icon`)
@@ -357,6 +364,8 @@ Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery hom
   Photoshop; up = harder. Color HUD: release outside the panel = cancel. Selection bar follows the global selection
   only. Smart guides snap to canvas + other layers' bounds (not guides/grid, which Krita's own snapping covers),
   Ctrl = off, magenta lines; on by default.
+- 2026-12-02: Background layer = only an exception to soloing (user's request), not Photoshop's locked/bottom-only
+  Background. New documents mark their background automatically (user picked "a").
 - 2026-12-02: All giga-test branches merged at once after the user's test. Merged in the side worktree with
   additive conflict resolution, then the code was checked identical to giga-test (the build the user tested).
 - 2026-12-01: Timelapse records lines being drawn by default (user: Krita's recording "didn't just slap down the
