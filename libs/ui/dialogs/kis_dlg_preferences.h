@@ -143,6 +143,8 @@ public:
 
     // Giga Sketch: feather with the handle only / also by dragging the edge (GigaSelectionEdge), added in code
     QComboBox *m_cmbGigaSelectionFeather {nullptr};
+    // Giga Sketch: Fill/Erase/... bar under a selection (GigaSelectionBar), added in code
+    QCheckBox *m_chkGigaSelectionBar {nullptr};
 
     // Giga Sketch: what the eraser toggle (E) does: erase with the selected
     // brush, or swap to a separate eraser brush (config gigaSeparateEraser), added in code
