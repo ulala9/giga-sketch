@@ -4,6 +4,8 @@
  *  SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "GigaSelfTest.h"
+#include "widgets/GigaScratchReplay.h"
+#include "widgets/kis_scratch_pad.h"
 #include "GigaPenPressure.h"
 #include "widgets/kis_curve_widget.h"
 #include "GigaSavedPresets.h"
@@ -5420,6 +5422,152 @@ void testQuickBar(KisMainWindow *w)
 
 
 
+// Giga Sketch: the scratchpad repeats the last test stroke after a brush change (GigaScratchReplay).
+void testScratchReplay(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    if (!doc || !view) { report(false, "setup", QStringLiteral("no document")); return; }
+    KisViewManager *vm = view->viewManager();
+    w->setActiveView(view);
+    vm->setCurrentView(view);
+    pump(10);
+    auto wait = [](int ms) { QElapsedTimer t; t.start(); while (t.elapsed() < ms) { pump(1); QThread::msleep(4); } };
+
+    QWidget *editor = nullptr;
+    for (QWidget *wd : QApplication::allWidgets()) {
+        if (wd->objectName() == QLatin1String("KisPaintOpPresetsEditor")) editor = wd;
+    }
+    KisScratchPad *pad = editor ? editor->findChild<KisScratchPad *>() : nullptr;
+    GigaScratchReplay *replay = pad ? pad->findChild<GigaScratchReplay *>() : nullptr;
+    if (!pad || !replay) { report(false, "setup", QStringLiteral("no scratchpad / replay")); return; }
+    QWidget *editorWindow = editor->window();
+    editorWindow->show();
+    pump(10);
+    report(replay->toggleButton() && replay->toggleButton()->isVisibleTo(pad), "testpad-toggle", QString());
+    replay->setEnabled(true);
+
+    KisPaintOpPresetSP preset = KisResourceServerProvider::instance()->paintOpPresetServer()
+                                    ->resource(QString(), QString(), QStringLiteral("b) Basic-5 Size Opacity"));
+    if (!preset) { report(false, "setup", QStringLiteral("no preset")); return; }
+    vm->paintOpBox()->resourceSelected(preset);
+    pump(20);
+    KisPaintOpPresetSP cur = view->canvasBase()->resourceManager()->resource(KoCanvasResource::CurrentPaintOpPreset).value<KisPaintOpPresetSP>();
+    cur->settings()->setPaintOpSize(24);
+    wait(400);
+    pad->fillDefault();
+    pump(5);
+
+    // draw a horizontal line across the pad (widget coordinates -> pad events)
+    const int y = pad->height() / 2;
+    const int x0 = pad->width() / 5, x1 = pad->width() * 4 / 5;
+    auto ev = [&](QEvent::Type type, const QPoint &p, Qt::MouseButtons buttons) {
+        QMouseEvent me(type, p, pad->mapToGlobal(p), Qt::LeftButton, buttons, Qt::NoModifier);
+        KoPointerEvent kev(&me, pad->gigaWidgetToDocumentForTests().map(QPointF(p)));
+        if (type == QEvent::MouseButtonPress) pad->pointerPress(&kev);
+        else if (type == QEvent::MouseButtonRelease) pad->pointerRelease(&kev);
+        else pad->pointerMove(&kev);
+    };
+    ev(QEvent::MouseButtonPress, QPoint(x0, y), Qt::LeftButton);
+    for (int i = 1; i <= 30; i++) { ev(QEvent::MouseMove, QPoint(x0 + (x1 - x0) * i / 30, y), Qt::LeftButton); wait(8); }
+    ev(QEvent::MouseButtonRelease, QPoint(x1, y), Qt::NoButton);
+    wait(400);
+    report(replay->recordedEvents() > 10, "testpad-recorded", QString::number(replay->recordedEvents()));
+
+    auto thickness = [&]() {
+        // count painted rows at the middle of the line, in the pad's image
+        KisPaintDeviceSP d = pad->gigaPaintDeviceForTests();
+        const QPointF mid = pad->gigaWidgetToDocumentForTests().map(QPointF((x0 + x1) / 2, y));
+        const QPoint m = mid.toPoint();
+        int n = 0;
+        const QColor bg(Qt::white);
+        for (int dy = -60; dy <= 60; dy++) {
+            QColor q;
+            d->pixel(m.x(), m.y() + dy, &q);
+            if (qAbs(q.red() - bg.red()) + qAbs(q.green() - bg.green()) + qAbs(q.blue() - bg.blue()) > 120) n++;
+        }
+        return n;
+    };
+    const int thick = thickness();
+
+    // a smaller brush: the pad goes back to before the stroke and paints it again, thinner
+    // (only possible if the thick one was taken away first)
+    cur->settings()->setPaintOpSize(6);
+    wait(150 + 700);
+    while (replay->isReplaying()) wait(20);
+    wait(300);
+    const int thin = thickness();
+    report(thick >= 10 && thin >= 2 && thin * 2 <= thick, "testpad-replays-with-new-size",
+           QStringLiteral("before %1, after %2").arg(thick).arg(thin));
+
+    // regression (user report 2026-11-28: "Waiting for the action to complete" hung): brush
+    // changes while a replay runs, and clearing the pad mid-replay, never block or hang
+    {
+        QElapsedTimer total;
+        total.start();
+        qint64 longest = 0;
+        for (int i = 0; i < 12; i++) {
+            cur->settings()->setPaintOpSize(i % 2 ? 20 : 8);
+            QElapsedTimer one;
+            one.start();
+            wait(i == 6 ? 0 : 160); // lets replays start, then interrupts them
+            if (i == 6) { replay->replayNow(); pad->fillDefault(); }
+            longest = qMax(longest, one.elapsed());
+        }
+        QElapsedTimer settle;
+        settle.start();
+        while ((replay->isReplaying() || !doc) && settle.elapsed() < 5000) wait(20);
+        bool dialog = false;
+        for (QWidget *tl : QApplication::topLevelWidgets()) {
+            if (tl->isVisible() && tl->metaObject()->className() == QByteArray("KisAsyncActionFeedback")) dialog = true;
+        }
+        report(!replay->isReplaying() && longest < 1500 && !dialog, "testpad-no-hang-on-quick-changes",
+               QStringLiteral("longest step %1 ms, settled after %2 ms, total %3 ms").arg(longest).arg(settle.elapsed()).arg(total.elapsed()));
+        wait(600);
+        while (replay->isReplaying()) wait(20);
+    }
+
+    // replay off: a change leaves the pad alone
+    // regression (user report 2026-11-28, 2nd): drawing on the pad while a replay plays
+    {
+        cur->settings()->setPaintOpSize(12);
+        QElapsedTimer t;
+        t.start();
+        while (!replay->isReplaying() && t.elapsed() < 2000) wait(5);
+        const bool wasReplaying = replay->isReplaying();
+        wait(60); // mid-replay
+        QElapsedTimer one;
+        one.start();
+        const int y2 = y + 30;
+        ev(QEvent::MouseButtonPress, QPoint(x0, y2), Qt::LeftButton);
+        for (int i = 1; i <= 15; i++) { ev(QEvent::MouseMove, QPoint(x0 + (x1 - x0) * i / 15, y2), Qt::LeftButton); wait(8); }
+        ev(QEvent::MouseButtonRelease, QPoint(x1, y2), Qt::NoButton);
+        const qint64 took = one.elapsed();
+        wait(400);
+        // the pad must not be stuck: a fill (Krita's waiting lock) finishes quickly
+        QElapsedTimer f;
+        f.start();
+        pad->fillDefault();
+        const qint64 fillTook = f.elapsed();
+        report(wasReplaying && !replay->isReplaying() && replay->recordedEvents() >= 10 && took < 1500 && fillTook < 1500,
+               "testpad-draw-during-replay",
+               QStringLiteral("was replaying %1, recorded %2, stroke %3 ms, fill %4 ms").arg(wasReplaying)
+                   .arg(replay->recordedEvents()).arg(took).arg(fillTook));
+        wait(600);
+        while (replay->isReplaying()) wait(20);
+    }
+
+    const int beforeOff = thickness();
+    replay->setEnabled(false);
+    cur->settings()->setPaintOpSize(beforeOff > 12 ? 6 : 24);
+    wait(900);
+    report(!replay->isReplaying() && thickness() == beforeOff, "testpad-off",
+           QStringLiteral("%1 (was %2)").arg(thickness()).arg(beforeOff));
+    replay->setEnabled(true);
+    editorWindow->hide();
+}
+
+
 // Giga Sketch: live pen pressure on the brush editor's pressure curves (GigaPenPressure,
 // KisCurveWidget::setGigaShowPenInput).
 void testPressureDot(KisMainWindow *w)
@@ -6817,6 +6965,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("lassofill"), testLassoFill},
         {QStringLiteral("menuletter"), testMenuLetter},
         {QStringLiteral("cursorlook"), testCursorLook},
+        {QStringLiteral("testpad"), testScratchReplay},
         {QStringLiteral("pressuredot"), testPressureDot},
         {QStringLiteral("brushsave"), testBrushSave},
         {QStringLiteral("editorundo"), testEditorUndo},

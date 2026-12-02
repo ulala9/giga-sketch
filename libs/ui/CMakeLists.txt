@@ -318,6 +318,7 @@ set(kritaui_LIB_SRCS
     widgets/kis_progress_widget.cpp
     widgets/kis_selection_options.cc
     widgets/kis_scratch_pad.cpp
+    widgets/GigaScratchReplay.cpp
     widgets/kis_scratch_pad_event_filter.cpp
     widgets/KisSelectionPropertySlider.cpp
     widgets/kis_size_group.cpp
