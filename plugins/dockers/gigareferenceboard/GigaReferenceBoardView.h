@@ -83,6 +83,9 @@ public Q_SLOTS:
     void sendAllToCanvas();
     void paste();
     void focusImage(KisReferenceImage *image);
+    /// F over the Board: one selected image = focus it (like a click), several
+    /// = frame them all (the selection stays), none = show the whole board.
+    void focusSelection();
     /// Delete the focused image, else the outlined one (Delete / Backspace /
     /// the "clear" action's shortcut over the Board). Undoable.
     void deleteCurrent(); ///< the focused image, else every selected one
@@ -151,6 +154,7 @@ private:
     bool isResetRotationKey(QKeyEvent *event) const;
     /// True if @p event is one of the shortcuts of the window action @p name.
     bool matchesActionShortcut(QKeyEvent *event, const QString &name) const;
+    bool isFocusKey(QKeyEvent *event) const;  ///< plain F (focus the selection)
     bool isDeleteKey(QKeyEvent *event) const; ///< Delete, Backspace, or the "clear" shortcut
     void deleteImage(KisReferenceImage *image);
     void deleteImages(const QVector<KisReferenceImage *> &images);

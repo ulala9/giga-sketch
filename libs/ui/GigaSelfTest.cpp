@@ -1475,6 +1475,55 @@ void testReferenceBoard(KisMainWindow *w)
         report(afterTwo == 2 && boardView->property("selectedCount").toInt() == 1 && only1 && boardView->property("focusedIndex").toInt() == -1,
                "board-shift-click-toggles", QStringLiteral("%1 then %2").arg(afterTwo).arg(boardView->property("selectedCount").toInt()));
 
+        // F focuses the selection (feature/refboard-focus-key): one image =
+        // focus it, several = frame them all (selection kept), none = overview.
+        {
+            const qreal overviewZoom = boardView->property("zoom").toReal();
+            const bool claimedF = key(Qt::Key_F); // image 1 is the only one selected now
+            wait(400);
+            report(claimedF && boardView->property("focusedIndex").toInt() == 1, "board-f-focuses-one",
+                   QStringLiteral("claimed %1, focused %2").arg(claimedF).arg(boardView->property("focusedIndex").toInt()));
+            key(Qt::Key_Escape); // back out to the overview
+            wait(400);
+            key(Qt::Key_Escape); // and drop the selection
+            shiftClick(centerOf(0));
+            shiftClick(centerOf(1));
+            // Zoom in on one corner first, so framing has to move the camera.
+            for (int i = 0; i < 4; ++i) {
+                const QPointF at(boardView->width() * 0.15, boardView->height() * 0.15);
+                QWheelEvent wheel(at, boardView->mapToGlobal(at), QPoint(), QPoint(0, 120), Qt::NoButton, Qt::NoModifier,
+                                  Qt::NoScrollPhase, false);
+                QCoreApplication::sendEvent(boardView, &wheel);
+                pump(2);
+            }
+            const qreal zoomedIn = boardView->property("zoom").toReal();
+            key(Qt::Key_F);
+            wait(400);
+            const QRect inside = boardView->rect().adjusted(1, 1, -1, -1);
+            const QPointF c0 = centerOf(0), c1 = centerOf(1);
+            report(boardView->property("focusedIndex").toInt() == -1 && boardView->property("selectedCount").toInt() == 2
+                       && inside.contains(c0.toPoint()) && inside.contains(c1.toPoint())
+                       && zoomedIn > overviewZoom * 1.2
+                       && qAbs(boardView->property("zoom").toReal() - overviewZoom) < 1e-3 * overviewZoom,
+                   "board-f-frames-selection",
+                   QStringLiteral("focused %1, selected %2, zoom %3 (overview %4, zoomed in %9), centers (%5,%6) (%7,%8)")
+                       .arg(boardView->property("focusedIndex").toInt()).arg(boardView->property("selectedCount").toInt())
+                       .arg(boardView->property("zoom").toReal()).arg(overviewZoom)
+                       .arg(c0.x()).arg(c0.y()).arg(c1.x()).arg(c1.y()).arg(zoomedIn));
+            key(Qt::Key_Escape); // drop the selection; the camera stays
+            key(Qt::Key_F);      // nothing selected: whole board
+            wait(400);
+            report(boardView->property("focusedIndex").toInt() == -1
+                       && qAbs(boardView->property("zoom").toReal() - overviewZoom) < 1e-3 * overviewZoom,
+                   "board-f-none-shows-all",
+                   QStringLiteral("zoom %1, overview %2").arg(boardView->property("zoom").toReal()).arg(overviewZoom));
+            // Shift+F is left to the window's shortcuts.
+            QKeyEvent over(QEvent::ShortcutOverride, Qt::Key_F, Qt::ShiftModifier);
+            over.ignore();
+            QCoreApplication::sendEvent(boardView, &over);
+            report(!over.isAccepted(), "board-shift-f-not-claimed", QString());
+        }
+
         // Scale handles (feature/refboard-scale): dragging the bottom-right
         // handle of a two-image selection scales both by the same factor,
         // around the top-left corner; one undo step puts them back.
