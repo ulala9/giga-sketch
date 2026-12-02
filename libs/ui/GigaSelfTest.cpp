@@ -149,21 +149,23 @@
 #include <QMenuBar>
 #include <QMouseEvent>
 #include <GigaBackgroundLayer.h>
+#include "kis_node_dummies_graph.h"
+#include "kis_shape_controller.h"
 #include "GigaBackgroundLayerActions.h"
+#include "tool/GigaSmartGuides.h"
 #include <QTreeView>
 #include "GigaClipping.h"
+#include "KisApplication.h"
 #include "kis_node_filter_proxy_model.h"
 #include "kis_node_model.h"
-#include "KisApplication.h"
 #include "input/GigaCanvasHud.h"
 #include "kis_display_color_converter.h"
+#include "GigaSelectionBar.h"
 #include "input/kis_input_profile.h"
 #include "input/kis_input_profile_manager.h"
 #include "input/kis_shortcut_configuration.h"
 #include <KoResourcePaths.h>
 #include <QRegularExpression>
-#include "GigaSelectionBar.h"
-#include "tool/GigaSmartGuides.h"
 #include <QPainter>
 #include <QPointer>
 #include <QStatusBar>
@@ -4181,8 +4183,6 @@ void testBlobBrush(KisMainWindow *w)
 // (GigaCanvasHud). Synthetic events don't get through the input manager in a test run,
 // so the actions are driven directly, like the shortcut matcher does.
 void testBrushHud(KisMainWindow *w)
-// Giga Sketch: bar of actions under the selection (GigaSelectionBar).
-void testSelectionBar(KisMainWindow *w)
 {
     KisDocument *doc = openTestDocument(w);
     KisView *view = w->activeView();
@@ -4347,6 +4347,18 @@ void testSelectionBar(KisMainWindow *w)
     dragWith(colorHud, c, {c + QPoint(-20, 20), c + QPoint(-600, 400)});
     const QColor back = canvas->displayColorConverter()->toQColor(res->foregroundColor());
     report(back == QColor(255, 0, 0), "colorhud-outside-cancels", back.name());
+}
+
+// Giga Sketch: bar of actions under the selection (GigaSelectionBar).
+void testSelectionBar(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    KisCanvas2 *canvas = view ? view->canvasBase() : nullptr;
+    if (!doc || !canvas) { report(false, "setup", QStringLiteral("no document/canvas")); return; }
+    w->setActiveView(view);
+    view->viewManager()->setCurrentView(view);
+    pump(10);
     KisImageSP image = doc->image();
     KisNodeSP layer = new KisPaintLayer(image, QStringLiteral("Paint"), OPACITY_OPAQUE_U8);
     image->addNode(layer, image->root());
@@ -4459,6 +4471,8 @@ void testSelectionBar(KisMainWindow *w)
     select();
     report(!bar->isVisible(), "selbar-preference-off", QString());
     GigaSelectionBar::setEnabled(true);
+}
+
 // Giga Sketch: smart guides (GigaSmartGuides): edges and centers snap to other layers
 // and the canvas within the threshold; Shift axis lock; the preference.
 void testSmartGuides(KisMainWindow *w)
@@ -6906,6 +6920,122 @@ void testCheckView(KisMainWindow *w)
            QStringLiteral("target at %1,%2, center %3,%4").arg(onScreen.x()).arg(onScreen.y()).arg(center.x()).arg(center.y()));
 }
 
+// Giga Sketch: Alt+click between layers = clipping mask (GigaClipping), Alt+click eye = solo.
+void testClipping(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    if (!doc || !view) { report(false, "setup", QStringLiteral("no document/view")); return; }
+    w->setActiveView(view);
+    view->viewManager()->setCurrentView(view);
+    pump(10);
+
+    KisImageSP image = doc->image();
+    // background (white) | Base: black square | Color: red everywhere
+    KisNodeSP base = new KisPaintLayer(image, QStringLiteral("Base"), OPACITY_OPAQUE_U8);
+    KisNodeSP color = new KisPaintLayer(image, QStringLiteral("Color"), OPACITY_OPAQUE_U8);
+    image->addNode(base, image->root());
+    image->addNode(color, image->root());
+    const QRect square(900, 650, 200, 200);
+    const KoColorSpace *cs = base->paintDevice()->colorSpace();
+    base->paintDevice()->fill(square, KoColor(Qt::black, cs));
+    color->paintDevice()->fill(image->bounds(), KoColor(Qt::red, cs));
+    base->setDirty();
+    color->setDirty();
+    image->waitForDone();
+    pump(5);
+
+    auto pixel = [&](const QPoint &pt) {
+        image->waitForDone();
+        QColor c;
+        image->projection()->pixel(pt.x(), pt.y(), &c);
+        return c;
+    };
+    const QPoint inside = square.center();
+    const QPoint outside(100, 100);
+    report(pixel(outside).red() > 200 && pixel(outside).green() < 40, "clip-before-red-everywhere",
+           pixel(outside).name());
+
+    // Find the Layers panel's list and Alt+click the line between Color and Base.
+    if (QDockWidget *layers = w->dockWidget(QStringLiteral("KisLayerBox"))) {
+        layers->show();
+        layers->raise();
+        pump(10);
+    }
+    QTreeView *list = w->findChild<QTreeView *>(QStringLiteral("listLayers"));
+    {
+        QElapsedTimer t;
+        t.start();
+        while (list && list->model() && list->model()->rowCount() == 0 && t.elapsed() < 3000) pump(5);
+    }
+    info(QStringLiteral("layers list %1 visible %2 rows %3").arg(list != nullptr).arg(list && list->isVisible())
+             .arg(list && list->model() ? list->model()->rowCount() : -1));
+    bool clickedInPanel = false;
+    if (list && list->isVisible() && list->model()) {
+        list->expandAll();
+        pump(5);
+        // Rows top to bottom: Color, Base, Background
+        const QModelIndex top = list->model()->index(0, 0);
+        const QRect r = list->visualRect(top);
+        if (r.isValid()) {
+            const QPoint at(r.center().x(), r.bottom());
+            QMouseEvent move(QEvent::MouseMove, at, list->viewport()->mapToGlobal(at), Qt::NoButton, Qt::NoButton, Qt::AltModifier);
+            QCoreApplication::sendEvent(list->viewport(), &move);
+            pump(2);
+            report(list->viewport()->cursor().shape() == Qt::BitmapCursor, "clip-hover-cursor", QString());
+            QMouseEvent press(QEvent::MouseButtonPress, at, list->viewport()->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::AltModifier);
+            QCoreApplication::sendEvent(list->viewport(), &press);
+            QMouseEvent release(QEvent::MouseButtonRelease, at, list->viewport()->mapToGlobal(at), Qt::LeftButton, Qt::NoButton, Qt::AltModifier);
+            QCoreApplication::sendEvent(list->viewport(), &release);
+            clickedInPanel = true;
+        }
+    }
+    if (!clickedInPanel) {
+        info(QStringLiteral("Layers list empty (headless), calling GigaClipping directly"));
+        GigaClipping::toggle(color, base);
+    }
+    pump(10);
+    image->waitForDone();
+    pump(5);
+
+    KisLayer *colorLayer = qobject_cast<KisLayer *>(color.data());
+    report(colorLayer && colorLayer->alphaChannelDisabled(), "clip-inherit-alpha-on", QString());
+    report(color->parent() && color->parent() == base->parent() && color->parent() != image->root()
+               && GigaClipping::isClipGroup(color->parent()),
+           "clip-group-made", color->parent() ? color->parent()->name() : QStringLiteral("none"));
+    report(pixel(inside).red() > 200 && pixel(inside).green() < 40, "clip-inside-red", pixel(inside).name());
+    report(pixel(outside).lightness() > 240, "clip-outside-background", pixel(outside).name());
+    report(doc->undoStack()->undoText() == i18n("Create Clipping Mask"), "clip-one-undo-step", doc->undoStack()->undoText());
+
+    // A second layer clipped onto the clip group joins it.
+    KisNodeSP shade = new KisPaintLayer(image, QStringLiteral("Shade"), OPACITY_OPAQUE_U8);
+    image->addNode(shade, image->root());
+    image->waitForDone();
+    GigaClipping::toggle(shade, color->parent());
+    image->waitForDone();
+    pump(5);
+    report(shade->parent() == color->parent() && shade->parent()->lastChild() == shade, "clip-joins-group",
+           shade->parent() ? shade->parent()->name() : QString());
+    doc->undoStack()->undo();
+    image->waitForDone();
+    pump(5);
+
+    // Release: Inherit Alpha off again
+    GigaClipping::toggle(color, base);
+    image->waitForDone();
+    pump(5);
+    report(colorLayer && !colorLayer->alphaChannelDisabled(), "clip-release", doc->undoStack()->undoText());
+    for (int i = 0; i < 2; ++i) {
+        info(QStringLiteral("undo: %1").arg(doc->undoStack()->undoText()));
+        doc->undoStack()->undo();
+        image->waitForDone();
+        pump(10);
+    }
+    report(color->parent() == image->root() && base->parent() == image->root() && colorLayer
+               && !colorLayer->alphaChannelDisabled(),
+           "clip-undo-restores", color->parent() ? color->parent()->name() : QString());
+}
+
 // Giga Sketch: background layers (GigaBackgroundLayer): new documents mark their background,
 // Layer > Background Layer toggles it (undoable), .kra keeps it. The solo click itself needs the
 // Layers panel, which stays empty headless: checked by hand.
@@ -7075,122 +7205,6 @@ void testBackgroundLayer(KisMainWindow *w)
     report(opened && count == 1, "bglayer-kra-roundtrip", QStringLiteral("saved %1 opened %2 marked %3").arg(saved).arg(opened).arg(count));
     delete reopened;
 
-}
-
-// Giga Sketch: Alt+click between layers = clipping mask (GigaClipping), Alt+click eye = solo.
-void testClipping(KisMainWindow *w)
-{
-    KisDocument *doc = openTestDocument(w);
-    KisView *view = w->activeView();
-    if (!doc || !view) { report(false, "setup", QStringLiteral("no document/view")); return; }
-    w->setActiveView(view);
-    view->viewManager()->setCurrentView(view);
-    pump(10);
-
-    KisImageSP image = doc->image();
-    // background (white) | Base: black square | Color: red everywhere
-    KisNodeSP base = new KisPaintLayer(image, QStringLiteral("Base"), OPACITY_OPAQUE_U8);
-    KisNodeSP color = new KisPaintLayer(image, QStringLiteral("Color"), OPACITY_OPAQUE_U8);
-    image->addNode(base, image->root());
-    image->addNode(color, image->root());
-    const QRect square(900, 650, 200, 200);
-    const KoColorSpace *cs = base->paintDevice()->colorSpace();
-    base->paintDevice()->fill(square, KoColor(Qt::black, cs));
-    color->paintDevice()->fill(image->bounds(), KoColor(Qt::red, cs));
-    base->setDirty();
-    color->setDirty();
-    image->waitForDone();
-    pump(5);
-
-    auto pixel = [&](const QPoint &pt) {
-        image->waitForDone();
-        QColor c;
-        image->projection()->pixel(pt.x(), pt.y(), &c);
-        return c;
-    };
-    const QPoint inside = square.center();
-    const QPoint outside(100, 100);
-    report(pixel(outside).red() > 200 && pixel(outside).green() < 40, "clip-before-red-everywhere",
-           pixel(outside).name());
-
-    // Find the Layers panel's list and Alt+click the line between Color and Base.
-    if (QDockWidget *layers = w->dockWidget(QStringLiteral("KisLayerBox"))) {
-        layers->show();
-        layers->raise();
-        pump(10);
-    }
-    QTreeView *list = w->findChild<QTreeView *>(QStringLiteral("listLayers"));
-    {
-        QElapsedTimer t;
-        t.start();
-        while (list && list->model() && list->model()->rowCount() == 0 && t.elapsed() < 3000) pump(5);
-    }
-    info(QStringLiteral("layers list %1 visible %2 rows %3").arg(list != nullptr).arg(list && list->isVisible())
-             .arg(list && list->model() ? list->model()->rowCount() : -1));
-    bool clickedInPanel = false;
-    if (list && list->isVisible() && list->model()) {
-        list->expandAll();
-        pump(5);
-        // Rows top to bottom: Color, Base, Background
-        const QModelIndex top = list->model()->index(0, 0);
-        const QRect r = list->visualRect(top);
-        if (r.isValid()) {
-            const QPoint at(r.center().x(), r.bottom());
-            QMouseEvent move(QEvent::MouseMove, at, list->viewport()->mapToGlobal(at), Qt::NoButton, Qt::NoButton, Qt::AltModifier);
-            QCoreApplication::sendEvent(list->viewport(), &move);
-            pump(2);
-            report(list->viewport()->cursor().shape() == Qt::BitmapCursor, "clip-hover-cursor", QString());
-            QMouseEvent press(QEvent::MouseButtonPress, at, list->viewport()->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::AltModifier);
-            QCoreApplication::sendEvent(list->viewport(), &press);
-            QMouseEvent release(QEvent::MouseButtonRelease, at, list->viewport()->mapToGlobal(at), Qt::LeftButton, Qt::NoButton, Qt::AltModifier);
-            QCoreApplication::sendEvent(list->viewport(), &release);
-            clickedInPanel = true;
-        }
-    }
-    if (!clickedInPanel) {
-        info(QStringLiteral("Layers list empty (headless), calling GigaClipping directly"));
-        GigaClipping::toggle(color, base);
-    }
-    pump(10);
-    image->waitForDone();
-    pump(5);
-
-    KisLayer *colorLayer = qobject_cast<KisLayer *>(color.data());
-    report(colorLayer && colorLayer->alphaChannelDisabled(), "clip-inherit-alpha-on", QString());
-    report(color->parent() && color->parent() == base->parent() && color->parent() != image->root()
-               && GigaClipping::isClipGroup(color->parent()),
-           "clip-group-made", color->parent() ? color->parent()->name() : QStringLiteral("none"));
-    report(pixel(inside).red() > 200 && pixel(inside).green() < 40, "clip-inside-red", pixel(inside).name());
-    report(pixel(outside).lightness() > 240, "clip-outside-background", pixel(outside).name());
-    report(doc->undoStack()->undoText() == i18n("Create Clipping Mask"), "clip-one-undo-step", doc->undoStack()->undoText());
-
-    // A second layer clipped onto the clip group joins it.
-    KisNodeSP shade = new KisPaintLayer(image, QStringLiteral("Shade"), OPACITY_OPAQUE_U8);
-    image->addNode(shade, image->root());
-    image->waitForDone();
-    GigaClipping::toggle(shade, color->parent());
-    image->waitForDone();
-    pump(5);
-    report(shade->parent() == color->parent() && shade->parent()->lastChild() == shade, "clip-joins-group",
-           shade->parent() ? shade->parent()->name() : QString());
-    doc->undoStack()->undo();
-    image->waitForDone();
-    pump(5);
-
-    // Release: Inherit Alpha off again
-    GigaClipping::toggle(color, base);
-    image->waitForDone();
-    pump(5);
-    report(colorLayer && !colorLayer->alphaChannelDisabled(), "clip-release", doc->undoStack()->undoText());
-    for (int i = 0; i < 2; ++i) {
-        info(QStringLiteral("undo: %1").arg(doc->undoStack()->undoText()));
-        doc->undoStack()->undo();
-        image->waitForDone();
-        pump(10);
-    }
-    report(color->parent() == image->root() && base->parent() == image->root() && colorLayer
-               && !colorLayer->alphaChannelDisabled(),
-           "clip-undo-restores", color->parent() ? color->parent()->name() : QString());
 }
 
 void testSketchLayer(KisMainWindow *w)
@@ -7811,9 +7825,9 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("notesfreeze"), testNotesFreeze},
         {QStringLiteral("brushpopup"), testBrushPopup},
         {QStringLiteral("resizespeed"), testResizeSpeed},
+        {QStringLiteral("smartguides"), testSmartGuides},
         {QStringLiteral("brushhud"), testBrushHud},
         {QStringLiteral("selectionbar"), testSelectionBar},
-        {QStringLiteral("smartguides"), testSmartGuides},
         {QStringLiteral("blobbrush"), testBlobBrush},
         {QStringLiteral("rightclick"), testRightClickMenus},
         {QStringLiteral("memtrim"), testMemoryTrim},
