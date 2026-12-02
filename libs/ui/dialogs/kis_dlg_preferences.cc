@@ -11,6 +11,7 @@
 #include "GigaBackgroundMemoryTrimmer.h"
 #include "GigaBrushPopup.h"
 #include "GigaBrushSize.h"
+#include "tool/GigaSelectionEdge.h"
 #include "GigaNoteInteraction.h"
 #include "GigaSketchLayerActions.h"
 #include <GigaSketchLayer.h>
@@ -556,6 +557,26 @@ GeneralTab::GeneralTab(QWidget *_parent, const char *_name)
         toolsForm->getWidgetPosition(m_cmbGigaRightClick, &row, &role);
         toolsForm->insertRow(row + 1, i18n("Brush size:"), m_chkGigaRoundBrushSize);
     }
+
+    // Giga Sketch: how dragging a selection's edge feathers it (GigaSelectionEdge).
+    // Right under Krita's "Switch Control/Alt selection modifiers".
+    m_cmbGigaSelectionFeather = new QComboBox(this);
+    m_cmbGigaSelectionFeather->setObjectName(QStringLiteral("GigaSelectionFeather"));
+    m_cmbGigaSelectionFeather->addItem(i18n("With the handle"), int(GigaSelectionEdge::EdgeOff));
+    m_cmbGigaSelectionFeather->addItem(i18n("Handle or drag the edge"), int(GigaSelectionEdge::EdgeDrag));
+    m_cmbGigaSelectionFeather->addItem(i18n("Handle or Ctrl + drag the edge"), int(GigaSelectionEdge::EdgeCtrlDrag));
+    m_cmbGigaSelectionFeather->setToolTip(i18n("With a selection tool, a feather handle appears next to the move handle near the "
+                                               "selection's bottom-right corner: drag it right to soften the edge, left to sharpen it. "
+                                               "Optionally dragging the marching ants feathers too (with Ctrl: Ctrl + drag elsewhere "
+                                               "still replaces the selection)."));
+    m_cmbGigaSelectionFeather->setCurrentIndex(qMax(0, m_cmbGigaSelectionFeather->findData(int(GigaSelectionEdge::edgeMode()))));
+    if (QFormLayout *toolsForm = qobject_cast<QFormLayout*>(m_chkSwitchSelectionCtrlAlt->parentWidget()->layout())) {
+        int row = -1;
+        QFormLayout::ItemRole role;
+        toolsForm->getWidgetPosition(m_chkSwitchSelectionCtrlAlt, &row, &role);
+        toolsForm->insertRow(row + 1, i18n("Feather a selection:"), m_cmbGigaSelectionFeather);
+    }
+
 
     // Giga Sketch: how fast Shift+drag changes the brush size (1x = Krita's speed).
     m_sldGigaResizeSpeed = new KisDoubleSliderSpinBox(this);
@@ -1131,6 +1152,7 @@ void GeneralTab::setDefault()
     if (m_chkGigaRoundBrushSize) m_chkGigaRoundBrushSize->setChecked(true); // Giga Sketch: round sizes
     if (m_cmbGigaEraserMode) m_cmbGigaEraserMode->setCurrentIndex(0); // Giga Sketch: erase with the selected brush
     if (m_sldGigaResizeSpeed) m_sldGigaResizeSpeed->setValue(1.0); // Giga Sketch: Krita's resize speed
+    if (m_cmbGigaSelectionFeather) m_cmbGigaSelectionFeather->setCurrentIndex(0); // Giga Sketch: handle only
     cmbTouchPainting->setCurrentIndex(int(cfg.touchPainting(true)));
     chkTouchPressureSensitivity->setChecked(true);
     chkEnableTransformToolAfterPaste->setChecked(cfg.activateTransformToolAfterPaste(true));
@@ -3332,6 +3354,9 @@ bool KisDlgPreferences::editPreferences(std::optional<PageDesc>page)
         }
         if (m_general->m_chkGigaRoundBrushSize) {
             GigaBrushSize::setRoundingEnabled(m_general->m_chkGigaRoundBrushSize->isChecked());
+        }
+        if (m_general->m_cmbGigaSelectionFeather) {
+            GigaSelectionEdge::setEdgeMode(GigaSelectionEdge::EdgeMode(m_general->m_cmbGigaSelectionFeather->currentData().toInt()));
         }
         if (m_general->m_sldGigaResizeSpeed) {
             GigaBrushSize::setResizeSpeed(m_general->m_sldGigaResizeSpeed->value());

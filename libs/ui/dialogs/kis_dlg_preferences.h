@@ -129,6 +129,9 @@ public:
     // Giga Sketch: round brush sizes to whole pixels (GigaBrushSize), added in code
     QCheckBox *m_chkGigaRoundBrushSize {nullptr};
 
+    // Giga Sketch: feather with the handle only / also by dragging the edge (GigaSelectionEdge), added in code
+    QComboBox *m_cmbGigaSelectionFeather {nullptr};
+
     // Giga Sketch: Shift+drag brush resize speed multiplier (GigaBrushSize::resizeSpeed), added in code
     KisDoubleSliderSpinBox *m_sldGigaResizeSpeed {nullptr};
 

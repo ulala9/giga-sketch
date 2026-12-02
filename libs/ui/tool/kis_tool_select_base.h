@@ -26,6 +26,7 @@
 #include "kis_selection_tool_helper.h"
 #include "kis_assert.h"
 #include <input/kis_extended_modifiers_mapper.h>
+#include "GigaSelectionEdge.h"
 
 /**
  * This is a basic template to create selection tools from basic path based drawing tools.
@@ -147,6 +148,13 @@ public:
 
     void deactivate() override
     {
+        // Giga Sketch: drop a feather preview and hide the move handle.
+        if (GigaSelectionEdge *edge = gigaEdge()) {
+            edge->leave();
+        }
+        if (isFeathering()) {
+            m_currentInteraction = Interaction_None;
+        }
         BaseClass::deactivate();
         m_modeConnections.clear();
     }
@@ -329,9 +337,20 @@ public:
         if (isMovingSelection()) {
             return;
         }
+        // Giga Sketch: Esc while dragging an edge = leave the selection as it was.
+        if (isFeathering()) {
+            if (key == Qt::Key_Escape) {
+                if (GigaSelectionEdge *edge = gigaEdge()) edge->cancelFeather();
+                endFeatherInteraction();
+            }
+            return;
+        }
 
         setAlternateSelectionAction(KisSelectionModifierMapper::map(m_currentModifiers));
         this->resetCursorStyle();
+        // Giga Sketch: Ctrl pressed over the edge shows the feather cursor
+        // when feathering needs Ctrl (preference).
+        gigaUpdateCursor(m_currentPos, m_currentModifiers, false);
     }
 
     void keyReleaseEvent(QKeyEvent *event) override
@@ -355,21 +374,14 @@ public:
             BaseClass::keyReleaseEvent(event);
             return;
         }
-        if (isMovingSelection()) {
+        if (isMovingSelection() || isFeathering()) {
             return;
         }
 
         setAlternateSelectionAction(KisSelectionModifierMapper::map(m_currentModifiers));
-        if (m_currentModifiers == Qt::NoModifier) {
-            KisNodeSP selectionMask = locateSelectionMaskUnderCursor(m_currentPos, m_currentModifiers);
-            if (selectionMask) {
-                this->useCursor(KisCursor::moveSelectionCursor());
-            } else {
-                this->resetCursorStyle();
-            }
-        } else {
-            this->resetCursorStyle();
-        }
+        // Giga Sketch: edge = feather, handle = move (was: edge = move,
+        // see locateSelectionMaskUnderCursor()).
+        gigaUpdateCursor(m_currentPos, m_currentModifiers, false);
     }
 
     void mouseMoveEvent(KoPointerEvent *event) override
@@ -380,14 +392,13 @@ public:
             BaseClass::mouseMoveEvent(event);
             return;
         }
-        if (isMovingSelection()) {
+        if (isMovingSelection() || isFeathering()) {
             return;
         }
 
-        KisNodeSP selectionMask = locateSelectionMaskUnderCursor(m_currentPos, event->modifiers());
-        if (selectionMask) {
-            this->useCursor(KisCursor::moveSelectionCursor());
-        } else {
+        // Giga Sketch: feather cursor on the edge, move cursor on the handle
+        // (which fades in near the selection's bottom-right corner).
+        if (!gigaUpdateCursor(m_currentPos, event->modifiers(), true)) {
             setAlternateSelectionAction(KisSelectionModifierMapper::map(m_currentModifiers));
             this->resetCursorStyle();
         }
@@ -399,7 +410,7 @@ public:
             BaseClass::beginPrimaryAction(event);
             return;
         }
-        if (isMovingSelection()) {
+        if (isMovingSelection() || isFeathering()) {
             return;
         }
 
@@ -407,15 +418,30 @@ public:
         KisCanvas2* canvas = dynamic_cast<KisCanvas2*>(this->canvas());
         KIS_SAFE_ASSERT_RECOVER_RETURN(canvas);
 
-        KisNodeSP selectionMask = locateSelectionMaskUnderCursor(pos, event->modifiers());
+        // Giga Sketch: the move handle moves the selection (Krita's move, which
+        // used to start from the edge); the edge itself feathers.
+        GigaSelectionEdge *edge = gigaEdge();
+        const GigaSelectionEdge::Hit hit = edge ? edge->hitTest(pos, event->modifiers(), this->handleRadius())
+                                                : GigaSelectionEdge::HitNone;
+        KisNodeSP selectionMask = hit == GigaSelectionEdge::HitHandle ? edge->selectionNodeForMove() : KisNodeSP();
         if (selectionMask) {
             if (this->beginMoveSelectionInteraction()) {
                 KisStrokeStrategy *strategy = new MoveStrokeStrategy({selectionMask}, this->image().data(), this->image().data());
                 m_moveStrokeId = this->image()->startStroke(strategy);
                 m_dragStartPos = pos;
                 m_didMove = true;
+                edge->setMoving(true);
                 return;
             }
+        }
+        if ((hit == GigaSelectionEdge::HitEdge || hit == GigaSelectionEdge::HitFeatherHandle)
+            && beginFeatherInteraction()) {
+            if (edge->beginFeather(pos, hit == GigaSelectionEdge::HitFeatherHandle)) {
+                return;
+            }
+            // The image is busy (e.g. the last feather is still running): ignore the press.
+            m_currentInteraction = Interaction_None;
+            return;
         }
 
         m_didMove = false;
@@ -424,6 +450,10 @@ public:
 
     void continuePrimaryAction(KoPointerEvent *event) override
     {
+        if (isFeathering()) {
+            if (GigaSelectionEdge *edge = gigaEdge()) edge->continueFeather(this->convertToPixelCoord(event->point));
+            return;
+        }
         if (isMovingSelection()) {
             const QPointF pos = this->convertToPixelCoord(event->point);
             const QPoint offset((pos - m_dragStartPos).toPoint());
@@ -437,9 +467,15 @@ public:
 
     void endPrimaryAction(KoPointerEvent *event) override
     {
+        if (isFeathering()) {
+            if (GigaSelectionEdge *edge = gigaEdge()) edge->endFeather();
+            endFeatherInteraction();
+            return;
+        }
         if (isMovingSelection()) {
             this->image()->endStroke(m_moveStrokeId);
             m_moveStrokeId.clear();
+            if (GigaSelectionEdge *edge = gigaEdge()) edge->setMoving(false);
             this->endMoveSelectionInteraction();
             return;
         }
@@ -510,6 +546,56 @@ public:
         return m_currentInteraction == Interaction_MoveSelection;
     }
 
+    // Giga Sketch: dragging the selection's edge to feather it (GigaSelectionEdge).
+    bool beginFeatherInteraction() {
+        if (m_currentInteraction != Interaction_None) {
+            return false;
+        }
+        m_currentInteraction = Interaction_Feather;
+        return true;
+    }
+
+    bool endFeatherInteraction() {
+        if (!isFeathering()) {
+            return false;
+        }
+        m_currentInteraction = Interaction_None;
+        updateCursorDelayed();
+        return true;
+    }
+
+    bool isFeathering() const {
+        return m_currentInteraction == Interaction_Feather;
+    }
+
+    GigaSelectionEdge *gigaEdge() const {
+        return GigaSelectionEdge::forCanvas(dynamic_cast<KisCanvas2*>(this->canvas()));
+    }
+
+    /// Cursor for the edge (feather) / the handle (move). `hover` also fades
+    /// the handle in or out. Returns false when neither is under `pos`.
+    bool gigaUpdateCursor(const QPointF &pos, Qt::KeyboardModifiers modifiers, bool hover) {
+        GigaSelectionEdge *edge = gigaEdge();
+        if (!edge) return false;
+        const GigaSelectionEdge::Hit hit = hover ? edge->hover(pos, modifiers, this->handleRadius())
+                                                 : edge->hitTest(pos, modifiers, this->handleRadius());
+        if (hit == GigaSelectionEdge::HitHandle) {
+            this->useCursor(KisCursor::moveSelectionCursor());
+            return true;
+        }
+        if (hit == GigaSelectionEdge::HitEdge) {
+            this->useCursor(GigaSelectionEdge::featherCursor());
+            return true;
+        }
+        if (hit == GigaSelectionEdge::HitFeatherHandle) {
+            // Left/right drag: sharper/softer.
+            this->useCursor(QCursor(Qt::SizeHorCursor));
+            return true;
+        }
+        this->resetCursorStyle();
+        return false;
+    }
+
     bool isSelecting() const {
         return m_currentInteraction == Interaction_Select;
     }
@@ -520,12 +606,7 @@ public:
             this,
             [this]()
             {
-                KisNodeSP selectionMask = locateSelectionMaskUnderCursor(m_currentPos, m_currentModifiers);
-                if (selectionMask) {
-                    this->useCursor(KisCursor::moveSelectionCursor());
-                } else {
-                    this->resetCursorStyle();
-                }
+                gigaUpdateCursor(m_currentPos, m_currentModifiers, false);
             }
         );
     }
@@ -548,7 +629,8 @@ private:
     {
         Interaction_None,
         Interaction_Select,
-        Interaction_MoveSelection
+        Interaction_MoveSelection,
+        Interaction_Feather // Giga Sketch
     };
 
     Interaction m_currentInteraction{Interaction_None};
