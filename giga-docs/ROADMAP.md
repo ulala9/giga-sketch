@@ -4,42 +4,18 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-12-02 (Phase 8 items 4 and 5 skipped by the user; Phase 8 has only the postponed infinite canvas left)
+Last updated: 2026-12-02 (all 18 hand-test branches merged; Phase 8 items 4–5 skipped; next: ask the user)
 
 ## Resume here
-- **Next up (user, 2026-11-27), in this order:**
-  1. ~~Stabilizer for the lasso~~ built 2026-11-27 (`feature/lasso-stabilizer`, in giga-test), waiting for the
-     hand test (see below).
-  2. ~~Faster Shift+drag brush resizing~~ built 2026-11-27 (`feature/brush-resize-speed`, in giga-test), waiting
-     for the hand test: Edit > Preferences > Preferences... > General > Tools "Brush resize speed" (0.25×–5×,
-     default 1× = Krita's speed); applies to brush tools, Enclose and Fill brush subtools, Liquify. Self-test
-     `resizespeed`. Proportional (percent per pixel) mode offered, not built.
-  3. ~~Quick bar~~ merged 2026-11-27 (`feature/quick-swatch-bar`, user OK'd).
-  4. **Brush editor (user, 2026-11-28: "implement all of that")**: all 9 branches of Phase 7 built 2026-11-28, in
-     giga-test, waiting for the hand test. Checklist per branch in Phase 7 below.
-  5. ~~Notes~~ merged 2026-11-30 (`fix/note-editing`, `feature/note-ux`, user: "better, merge").
-- **Waiting for the user's hand test (in giga-test):** `feature/brush-resize-speed`, `feature/lasso-stabilizer` (Freehand Selection and Lasso Fill
-  Tool Options > Stabilizer: None/Basic/Weighted/Stabilizer/Smooth Curve, shared by both tools, separate from the
-  brush; check: slow curves, fast flicks, resting mid-lasso, Ctrl+click points, lag line, zoomed in/out; self-test
-  `lassostab`, unit test `GigaLassoSmootherTest`), `feature/selection-edge-feather` (feather handle left of
-  the move handle near the selection's bottom-right corner, right = softer; works on vector selections; antialiased
-  handles; edge dragging optional in Preferences > General > Tools "Feather a selection"; self-test
-  `selectfeather`), `feature/eraser-mode-choice` (E erases with the selected brush by default; self-test `eraser`),
-  **Blob Brush** (`feature/blob-brush`): right-click brush
-  popup → Blob on (or presets Blob Clean/Gooey/Textured), strokes near other paint fuse on pen lift. Check: gaps
-  below/above Merge distance, colors at joints, opacity < 100%, selection, lag on lift with big brushes. Then merge.
-  **Phase 8 (sketching features), in the user's priority order** (set 2026-11-30): item 1 **Sketch layers**
-  merged 2026-12-01 (user: "works, merge").
-  Item 2 **Check views** merged 2026-12-01 (user: "works well").
-  Item 6 **Infinite canvas** scoped 2026-12-01 and postponed by the user ("keep it for later"); plan in Phase 8.
-  Item 3 **Timelapse** merged 2026-12-01 (`feature/timelapse-button`, user: "It's fine"). `fix/recorder-crashes`
-  (Krita's Recorder panel) still in giga-test, not hand-tested (the user uses the new button).
-  Item 4 **Line cleanup filter** skipped (user, 2026-12-02: "let's skip that"); plan was proposed, not built.
-  Item 5 **Pose mannequin** skipped (user, 2026-12-02: "it's redundant"). Phase 8 is done apart from the postponed
-  item 6. **Next:** ask the user (pending hand tests, backlog, or the not-picked list).
-  Also waiting: `fix/notes-stay-solid` (user 2026-12-01: notes' opacity changing while moving around / with
-  modifier keys was annoying → note fade off by default; option kept in Preferences; set off in the user's config).
-- Repo state: everything merged and pushed (2026-12-01: timelapse-button, check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
+- **2026-12-02: everything that was waiting in giga-test is merged** (user: "I've tested it all. you can merge it"):
+  `fix/gmic-preview-crash`, `fix/recorder-crashes`, `fix/notes-stay-solid`, `feature/eraser-mode-choice`,
+  `feature/brush-resize-speed`, `feature/lasso-stabilizer`, `feature/selection-edge-feather`, `feature/blob-brush`,
+  the 9 Phase 7 branches, `feature/giga-tool-icons` (batch 2). Nothing is pending; giga-test = giga-main.
+- **Phase 8** is done apart from item 6 (infinite canvas, postponed by the user). Items 4 (line cleanup) and 5 (pose
+  mannequin) skipped by the user 2026-12-02.
+- **Next:** ask the user. Open options: Reference Board backlog (F = focus, focus a multi-selection), the not-picked
+  list (perspective guide setup, sketchbook gallery home, stroke eraser, touch gestures), the infinite canvas.
+- Repo state: everything merged and pushed (2026-12-02: the 18 branches above; 2026-12-01: timelapse-button, check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
   refboard-scale, american-spelling; 2026-11-18: brush-size-rounding; 2026-11-17: background-memory-trim, brush-popup, tool-context-menus, layers-delete-right; 2026-11-16: annotations, blender-layer-transform, plus earlier
   transform-last-stroke, stroke-points(-proportional), refboard-image-search, refboard-delete-key; all hand-tested).
   Text tools are "okish"; don't push more text work.
@@ -50,11 +26,7 @@ Last updated: 2026-12-02 (Phase 8 items 4 and 5 skipped by the user; Phase 8 has
   feature branch: `git switch giga-test && git merge --no-ff <branch>` → `ninja install`, so the user always tests
   everything at once. After a feature merges into `giga-main`: merge `giga-main` into `giga-test`. If `giga-test`
   gets messy, recreate it: `git branch -D giga-test`, start from `giga-main`, re-merge the pending branches.
-  Pending in `giga-test` now: `fix/gmic-preview-crash` (G'MIC crash on opening; found unrecorded 2026-12-02), `fix/recorder-crashes`, `fix/notes-stay-solid`, `feature/brush-resize-speed`, `feature/lasso-stabilizer`, `feature/blob-brush` (Blob *Brush*, waiting for hand test),
-  the 9 Phase 7 branches (`feature/brush-taper`, `feature/brush-stabilizer-per-preset`, `feature/brush-moving-grain`,
-  `feature/brush-editor-undo`, `feature/brush-save-clarity`, `feature/brush-pressure-feedback`, `feature/brush-test-pad`,
-  `feature/brush-editor-findability`, `feature/brush-editor-panel`) and `feature/giga-tool-icons`
-  (batch 2, unreviewed, extreme low priority). The old Blob *layer* is kept only as branch `archive/blob-layer`.
+  Pending in `giga-test` now: nothing (2026-12-02). The old Blob *layer* is kept only as branch `archive/blob-layer`.
   To avoid full rebuilds, merges into `giga-test` can be recorded without touching files (see NOTES.md "giga-test without rebuilds").
 - Edit ROADMAP/NOTES on `giga-main` in a side worktree (`git worktree add <scratch> giga-main`) to avoid branch
   switches in the build checkout (they touch file times → long rebuilds).
@@ -125,6 +97,16 @@ Last updated: 2026-12-02 (Phase 8 items 4 and 5 skipped by the user; Phase 8 has
 - [x] Save Dated JPG, Ctrl+Space zoom toward pointer, no brush-switch popup
 - [x] Lasso Fill tool (one-stroke loop fill, in the Fill group) + E erases with Lasso Fill / Enclose and Fill,
   also with custom blending (`feature/lasso-fill-erase`, merged 2026-11-15, hand-tested). Self-test `lassofill`.
+- [x] Tool extras (merged 2026-12-02, hand-tested):
+  - Lasso stabilizer (`feature/lasso-stabilizer`): Freehand Selection and Lasso Fill Tool Options > Stabilizer
+    (None/Basic/Weighted/Stabilizer/Smooth Curve), shared by both tools, separate from the brush. Self-test
+    `lassostab`, unit test `GigaLassoSmootherTest`.
+  - Brush resize speed (`feature/brush-resize-speed`): Preferences > General > Tools "Brush resize speed"
+    (0.25×–5×, default 1×); brush tools, Enclose and Fill brush subtools, Liquify. Self-test `resizespeed`.
+  - Selection edge feather (`feature/selection-edge-feather`): feather handle left of the move handle near the
+    selection's bottom-right corner (right = softer), vector selections too; Preferences > General > Tools "Feather a
+    selection". Self-test `selectfeather`.
+  - E erases with the selected brush by default (`feature/eraser-mode-choice`). Self-test `eraser`.
 - [x] Canvas look: dark surround, finer checkerboard, blue grid, Grid "Draw on" (`feature/procreate-canvas-look`, merged 2026-11-15)
 - [x] User shortcut on Alt+<letter> beats a menu's Alt+letter (`fix/shortcut-beats-menu-letter`, merged 2026-11-15)
 - [x] Taskbar icon: WM_CLASS `gigasketch` set before the app starts (`fix/taskbar-icon`)
@@ -136,7 +118,7 @@ Last updated: 2026-12-02 (Phase 8 items 4 and 5 skipped by the user; Phase 8 has
   - [x] Softer slider look, Preferences > General "Softer sliders" (`feature/slider-look`)
   - [x] Soft shadow around the canvas, Preferences > Display (`feature/canvas-shadow`)
   - [x] Interface motion: panel/flyout/tool-menu fades, mode-switch cross-fade, "Interface animations" (`feature/ui-motion`). Self-test `motion`.
-  - [ ] Original line-art tool icons (`feature/giga-tool-icons`): **batch 1 (paint/fill) merged, style OK'd**; batch 2 (8 selection tools, move, transform, crop, sampler, measure) in giga-test, unreviewed; batches 3–4 **extreme low priority** (user, 2026-11-16): 3 (vector/text/shapes), 4 (hand/zoom + panel strip). Self-test `icons`.
+  - [ ] Original line-art tool icons (`feature/giga-tool-icons`): **batch 1 (paint/fill) merged, style OK'd**; batch 2 (8 selection tools, move, transform, crop, sampler, measure) merged 2026-12-02; batches 3–4 **extreme low priority** (user, 2026-11-16): 3 (vector/text/shapes), 4 (hand/zoom + panel strip). Self-test `icons`.
 
 ## Phase 5 — Feature blueprints (doc "Giga Sketch Feature Blueprints")
 - [x] Reference Board (`feature/reference-board`, merged 2026-11-14, hand-tested): Normalize, Arrange (5 styles,
@@ -163,8 +145,7 @@ Last updated: 2026-12-02 (Phase 8 items 4 and 5 skipped by the user; Phase 8 has
   Arrange Selected act on the selection.
 - [x] Board scale (`feature/refboard-scale`, merged 2026-11-19): corner handles scale the selection around the
   opposite corner (Alt: center), one undo step; notes keep their size.
-- [ ] **Blob Brush** (`feature/blob-brush`, rebuilt 2026-11-21 as a brush option, **waiting for the user's hand
-  test**): on pen lift the stroke becomes one even-toned shape and fuses with nearby paint on the same layer
+- [x] **Blob Brush** (`feature/blob-brush`, rebuilt 2026-11-21 as a brush option, merged 2026-12-02, hand-tested): on pen lift the stroke becomes one even-toned shape and fuses with nearby paint on the same layer
   (Merge distance, Edge softness, Blob amount, Color blend). Brush popup (right-click) "Blob" section; presets
   Blob Clean / Gooey / Textured; stored in the preset. Self-test `blobbrush`, unit test `TestGigaBlobRenderer`.
   Later if wanted: live blob preview while the pen is down.
@@ -227,34 +208,34 @@ Last updated: 2026-12-02 (Phase 8 items 4 and 5 skipped by the user; Phase 8 has
   much bigger, out of scope so far).
 
 ## Phase 7 — Brush editor (user request 2026-11-28)
-All built 2026-11-28 from the plan the user OK'd, one branch each, in giga-test, **waiting for the hand test**. Each
+All built 2026-11-28 from the plan the user OK'd, one branch each; **all merged 2026-12-02** (hand-tested). Each
 has a self-test; all branches syntax-checked alone on giga-main. Merge order doesn't matter (conflicts are only in
 GigaSelfTest.cpp / CMakeLists.txt / kis_paintop_settings_widget.cpp, all additive).
-- [ ] **Start/end taper** (`feature/brush-taper`): brush editor page "Taper" (every engine using the shared
+- [x] **Start/end taper** (`feature/brush-taper`): brush editor page "Taper" (every engine using the shared
   Size/Opacity options): Start, End (× brush size), Tip size, Tip opacity, "Firm pressure keeps the tips full".
   End taper only with the Smooth Curve stabilizer (user decision): the last End length of the line waits (thin
   line) until the pen lifts. Check: fast flicks, slow curves, lifting mid-curve, short strokes, multibrush/mirror,
   Transform Last Stroke on a tapered stroke. Self-test `brushtaper`.
-- [ ] **Stabilizer saved with the brush** (`feature/brush-stabilizer-per-preset`): brush popup > Stabilizer > "Save
+- [x] **Stabilizer saved with the brush** (`feature/brush-stabilizer-per-preset`): brush popup > Stabilizer > "Save
   with this brush". Check: switch between a saved brush and others (tool's own setting comes back), edit while a
   saved brush is current (brush shows modified), save the brush, restart. Self-test `brushstab`.
-- [ ] **Grain that moves** (`feature/brush-moving-grain`): Pattern page "Grain: Fixed to canvas / Moves with
+- [x] **Grain that moves** (`feature/brush-moving-grain`): Pattern page "Grain: Fixed to canvas / Moves with
   stroke" + Movement 0..1. Check the look (Movement 0 = streaky, 1 = rolls) and that painting doesn't get slower.
   Self-test `movinggrain`.
-- [ ] **Undo in the brush editor** (`feature/brush-editor-undo`): Undo/Redo buttons next to Reload, Ctrl+Z /
+- [x] **Undo in the brush editor** (`feature/brush-editor-undo`): Undo/Redo buttons next to Reload, Ctrl+Z /
   Ctrl+Shift+Z while the editor has focus (canvas Ctrl+Z untouched). Self-test `editorundo`.
-- [ ] **Clearer saving** (`feature/brush-save-clarity`): "Unsaved changes" badge, hold "Compare" to see the saved
+- [x] **Clearer saving** (`feature/brush-save-clarity`): "Unsaved changes" badge, hold "Compare" to see the saved
   brush, option list right-click "Reset this section to the saved brush", Save on a bundled brush asks (Save as New
   is the default). Self-test `brushsave`.
-- [ ] **Live pressure dot** (`feature/brush-pressure-feedback`): Pressure curve pages show a dot at the pen's
+- [x] **Live pressure dot** (`feature/brush-pressure-feedback`): Pressure curve pages show a dot at the pen's
   pressure while drawing + the global tablet curve dashed. Check with the tablet. Self-test `pressuredot`.
-- [ ] **Scratchpad repeats the last stroke** (`feature/brush-test-pad`): after a brush change the pad repaints your
+- [x] **Scratchpad repeats the last stroke** (`feature/brush-test-pad`): after a brush change the pad repaints your
   last test stroke at its original pace; toggle in the pad's top-right corner. The pad was already resizable
   (editor splitter), size unchanged. Self-test `testpad`.
-- [ ] **Find things** (`feature/brush-editor-findability`): "Find option..." search, one-line page description,
+- [x] **Find things** (`feature/brush-editor-findability`): "Find option..." search, one-line page description,
   sample strokes in the brush list's detail view (background, cached), "Size Range" page (size sliders follow it).
   Self-test `brushfind`.
-- [ ] **Brush editor as a panel** (`feature/brush-editor-panel`): Window > Dockers > Brush Editor; while open, the
+- [x] **Brush editor as a panel** (`feature/brush-editor-panel`): Window > Dockers > Brush Editor; while open, the
   editor lives in it (dock/float/tab), toolbar button raises it; closing puts it back in the popup. Check in all
   three interface modes and with in-window floating. Self-test `brusheditorpanel`.
 
@@ -288,7 +269,7 @@ Propose approach + files before each one; one branch each.
      automatically, open/delete recording. Self-test `timelapse`.
      Playback Speed Slow/Normal/Fast (Normal default) and Detail "Show Lines Being Drawn" (default: snapshots every
      0.25 s during strokes, like Krita's recorder; user preferred that look) / "Whole Strokes". Always .mp4.
-   - [ ] `fix/recorder-crashes` (still waiting, in giga-test): Krita's Recorder panel: frame copy taken in the GUI thread (COW, < 1 ms) instead of
+   - [x] `fix/recorder-crashes` (merged 2026-12-02): Krita's Recorder panel: frame copy taken in the GUI thread (COW, < 1 ms) instead of
      writer threads locking the image; no QThread::terminate (busy writers finish in the background); no canvas
      access from worker threads; thread double ownership fixed; stop waits 300 ms max. Self-test `recorder`.
    - Check: record a real sketch (strokes, undo, layer changes, canvas resize, switching documents), the button's
@@ -344,6 +325,8 @@ Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery hom
   whole selection; builds on `feature/refboard-multi-select`).
 
 ## Decisions log
+- 2026-12-02: All giga-test branches merged at once after the user's test. Merged in the side worktree with
+  additive conflict resolution, then the code was checked identical to giga-test (the build the user tested).
 - 2026-12-01: Timelapse records lines being drawn by default (user: Krita's recording "didn't just slap down the
   lines"): COW projection copy every 0.25 s while a stroke runs, shrunk off the GUI thread; per-stroke mode kept as
   "Whole Strokes". Playback speed default Normal (user: "why does it play it so fast").
