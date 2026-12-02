@@ -148,6 +148,13 @@
 #include <QKeyEvent>
 #include <QMenuBar>
 #include <QMouseEvent>
+#include "input/GigaCanvasHud.h"
+#include "kis_display_color_converter.h"
+#include "input/kis_input_profile.h"
+#include "input/kis_input_profile_manager.h"
+#include "input/kis_shortcut_configuration.h"
+#include <KoResourcePaths.h>
+#include <QRegularExpression>
 #include <QPainter>
 #include <QPointer>
 #include <QStatusBar>
@@ -4161,6 +4168,176 @@ void testBlobBrush(KisMainWindow *w)
     report(bad.isEmpty(), "blobbrush-presets", bad.join(QStringLiteral(", ")));
 }
 
+// Giga Sketch: Alt+right-drag brush size/hardness and Alt+Shift+right-drag color picker
+// (GigaCanvasHud). Synthetic events don't get through the input manager in a test run,
+// so the actions are driven directly, like the shortcut matcher does.
+void testBrushHud(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    KisCanvas2 *canvas = view ? view->canvasBase() : nullptr;
+    if (!doc || !canvas) { report(false, "setup", QStringLiteral("no document/canvas")); return; }
+    w->setActiveView(view);
+    view->viewManager()->setCurrentView(view);
+    pump(10);
+    KoToolManager::instance()->switchToolRequested(QStringLiteral("KritaShape/KisToolBrush"));
+    pump(20);
+
+    KisInputProfileManager *pm = KisInputProfileManager::instance();
+    GigaBrushHudAction *brushHud = nullptr;
+    GigaColorHudAction *colorHud = nullptr;
+    Q_FOREACH (KisAbstractInputAction *a, pm->actions()) {
+        if (!brushHud) brushHud = dynamic_cast<GigaBrushHudAction *>(a);
+        if (!colorHud) colorHud = dynamic_cast<GigaColorHudAction *>(a);
+    }
+    report(brushHud && colorHud, "brushhud-actions-registered", QString());
+    if (!brushHud || !colorHud) return;
+
+    // Default bindings in the Giga Sketch profile
+    KisInputProfile *giga = pm->profile(QStringLiteral("Giga Sketch"));
+    auto bound = [&](KisInputProfile *prof, KisAbstractInputAction *a, const QList<Qt::Key> &keys) {
+        if (!prof) return false;
+        Q_FOREACH (KisShortcutConfiguration *sc, prof->shortcutsForAction(a)) {
+            const QList<Qt::Key> have = sc->keys();
+            if (sc->buttons() == Qt::RightButton && QSet<Qt::Key>(have.begin(), have.end())
+                    == QSet<Qt::Key>(keys.begin(), keys.end())) return true;
+        }
+        return false;
+    };
+    report(bound(giga, brushHud, {Qt::Key_Alt}), "brushhud-alt-right-bound", QString());
+    report(bound(giga, colorHud, {Qt::Key_Alt, Qt::Key_Shift}), "colorhud-alt-shift-right-bound", QString());
+
+    // A Giga Sketch profile saved before these actions existed still gets them.
+    {
+        const QString dir = KoResourcePaths::saveLocation("data", QStringLiteral("input/"), true);
+        const QString local = dir + QStringLiteral("gigasketch.profile");
+        const QString shipped = KoResourcePaths::findAsset("data", QStringLiteral("input/gigasketch.profile"));
+        QFile in(shipped);
+        QString text;
+        if (in.open(QIODevice::ReadOnly)) text = QString::fromUtf8(in.readAll());
+        text.remove(QRegularExpression(QStringLiteral("\\[Giga [^\\]]*\\]\\n[^\\[]*")));
+        QFile out(local);
+        if (out.open(QIODevice::WriteOnly)) out.write(text.toUtf8());
+        out.close();
+        pm->loadProfiles();
+        pump(5);
+        KisInputProfile *reloaded = pm->profile(QStringLiteral("Giga Sketch"));
+        report(!text.contains(QLatin1String("[Giga ")) && bound(reloaded, brushHud, {Qt::Key_Alt})
+                   && bound(reloaded, colorHud, {Qt::Key_Alt, Qt::Key_Shift}),
+               "brushhud-old-profile-filled-in", local);
+        QFile::remove(local);
+        pm->loadProfiles();
+        pump(5);
+    }
+
+    KoCanvasResourceProvider *res = canvas->resourceManager();
+    QWidget *cw = canvas->canvasWidget();
+    const QPoint c = cw->rect().center();
+    auto ev = [&](QEvent::Type t, const QPoint &p) {
+        return QMouseEvent(t, p, cw->mapToGlobal(p), Qt::RightButton,
+                           t == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::RightButton, Qt::AltModifier);
+    };
+    auto dragWith = [&](KisAbstractInputAction *a, const QPoint &from, const QList<QPoint> &path,
+                        const std::function<void()> &during = {}) {
+        QMouseEvent press = ev(QEvent::MouseButtonPress, from);
+        a->begin(0, &press);
+        for (const QPoint &p : path) {
+            QMouseEvent move = ev(QEvent::MouseMove, p);
+            a->inputEvent(&move);
+            pump(1);
+        }
+        if (during) during();
+        QMouseEvent release = ev(QEvent::MouseButtonRelease, path.isEmpty() ? from : path.last());
+        a->end(&release);
+        pump(5);
+    };
+    auto overlayShown = [&]() {
+        QWidget *o = cw->findChild<QWidget *>(QStringLiteral("GigaCanvasHudOverlay"));
+        return o && o->isVisible();
+    };
+
+    const bool hasHardness = GigaBrushPopup::presetHasHardness(
+        res->resource(KoCanvasResource::CurrentPaintOpPreset).value<KisPaintOpPresetSP>());
+    info(QStringLiteral("current brush has hardness: %1").arg(hasHardness));
+
+    // Sideways: size grows, hardness unchanged
+    res->setResource(KoCanvasResource::Size, 20.0);
+    res->setResource(KoCanvasResource::Fade, 0.5);
+    pump(5);
+    QList<QPoint> right;
+    for (int i = 1; i <= 10; ++i) right << c + QPoint(8 * i, (i % 2) * 3);
+    int axis = -1;
+    dragWith(brushHud, c, right, [&]() { axis = brushHud->axis(); });
+    const qreal sizeAfter = res->resource(KoCanvasResource::Size).toDouble();
+    const qreal fadeAfter = res->resource(KoCanvasResource::Fade).toDouble();
+    report(axis == 1 && sizeAfter > 21.0 && qAbs(fadeAfter - 0.5) < 1e-6, "brushhud-sideways-size",
+           QStringLiteral("axis %1 size %2 fade %3").arg(axis).arg(sizeAfter).arg(fadeAfter));
+
+    // Up: harder, size unchanged, disc shown while dragging
+    res->setResource(KoCanvasResource::Size, 20.0);
+    pump(5);
+    QList<QPoint> up;
+    for (int i = 1; i <= 10; ++i) up << c + QPoint((i % 2) * 3, -10 * i);
+    bool shown = false;
+    dragWith(brushHud, c, up, [&]() { axis = brushHud->axis(); shown = overlayShown(); });
+    const qreal fadeUp = res->resource(KoCanvasResource::Fade).toDouble();
+    const qreal sizeUp = res->resource(KoCanvasResource::Size).toDouble();
+    if (hasHardness) {
+        report(axis == 2 && fadeUp > 0.85 && fadeUp < 0.95 && qAbs(sizeUp - 20.0) < 0.01, "brushhud-up-harder",
+               QStringLiteral("axis %1 fade %2 size %3").arg(axis).arg(fadeUp).arg(sizeUp));
+    } else {
+        info(QStringLiteral("skipping hardness value check (picture tip)"));
+    }
+    report(shown, "brushhud-disc-shown", QString());
+    report(!overlayShown(), "brushhud-disc-gone", QString());
+
+    // Color picker: opens on the current color, picks live, release keeps
+    const KoColor red(QColor(255, 0, 0), res->foregroundColor().colorSpace());
+    res->setForegroundColor(red);
+    pump(5);
+    QRectF square;
+    QRectF hue;
+    QColor mid;
+    QPoint bottomLeft;
+    {
+        QMouseEvent press = ev(QEvent::MouseButtonPress, c);
+        colorHud->begin(0, &press);
+        square = colorHud->squareRect();
+        hue = colorHud->hueRect();
+        report(overlayShown(), "colorhud-shown", QString());
+        // red = s 1, v 1: the pointer is at the square's top-right
+        report((square.topRight() - QPointF(c)).manhattanLength() < 3, "colorhud-opens-on-current-color",
+               QStringLiteral("square %1,%2 %3x%4, pointer %5,%6").arg(square.x()).arg(square.y())
+                   .arg(square.width()).arg(square.height()).arg(c.x()).arg(c.y()));
+        // drag into the square, toward the middle
+        const QPoint m = square.center().toPoint();
+        for (int i = 1; i <= 5; ++i) {
+            QMouseEvent move = ev(QEvent::MouseMove, c + (m - c) * i / 5);
+            colorHud->inputEvent(&move);
+        }
+        mid = canvas->displayColorConverter()->toQColor(res->foregroundColor());
+        // into the hue strip, a third of the way down (green-ish)
+        const QPoint h(qRound(hue.center().x()), qRound(hue.top() + hue.height() / 3.0));
+        QMouseEvent move2 = ev(QEvent::MouseMove, h);
+        colorHud->inputEvent(&move2);
+        QMouseEvent release = ev(QEvent::MouseButtonRelease, h);
+        colorHud->end(&release);
+        pump(5);
+    }
+    report(mid.saturation() > 90 && mid.saturation() < 170 && mid.value() > 90 && mid.value() < 170 && mid.hue() < 10,
+           "colorhud-square-picks", mid.name());
+    const QColor kept = canvas->displayColorConverter()->toQColor(res->foregroundColor());
+    report(kept.hue() > 100 && kept.hue() < 140, "colorhud-hue-picks-and-keeps", kept.name());
+    report(!overlayShown(), "colorhud-gone", QString());
+
+    // Released far outside: the old color comes back
+    res->setForegroundColor(red);
+    pump(5);
+    dragWith(colorHud, c, {c + QPoint(-20, 20), c + QPoint(-600, 400)});
+    const QColor back = canvas->displayColorConverter()->toQColor(res->foregroundColor());
+    report(back == QColor(255, 0, 0), "colorhud-outside-cancels", back.name());
+}
+
 // Giga Sketch: "Brush resize speed" (GigaBrushSize::resizeSpeed). The same Shift+drag should change
 // the size 3x as much at 3x speed; the preference is saved and kept within 0.25 .. 5.
 void testResizeSpeed(KisMainWindow *w)
@@ -7192,6 +7369,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("notesfreeze"), testNotesFreeze},
         {QStringLiteral("brushpopup"), testBrushPopup},
         {QStringLiteral("resizespeed"), testResizeSpeed},
+        {QStringLiteral("brushhud"), testBrushHud},
         {QStringLiteral("blobbrush"), testBlobBrush},
         {QStringLiteral("rightclick"), testRightClickMenus},
         {QStringLiteral("memtrim"), testMemoryTrim},

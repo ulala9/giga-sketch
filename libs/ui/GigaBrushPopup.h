@@ -56,6 +56,8 @@ public:
 
     /// Remember a brush the user switched to, for the "recent" row (newest first).
     static void noteRecentPreset(KisPaintOpPresetSP preset);
+    /// The round "auto" tips have a hardness (Fade); picture tips don't.
+    static bool presetHasHardness(KisPaintOpPresetSP preset);
     static QStringList recentPresetNames();
 
     /// Open Krita's popup palette under the pointer (the "Show Popup Palette" action).
