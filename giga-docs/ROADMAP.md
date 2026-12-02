@@ -147,10 +147,10 @@ Last updated: 2026-12-02 (aesthetic/UX batch built, 8 branches waiting for the h
     → Background stays; solo again → everything back; hidden background stays hidden; flagged group; old files.
 - [ ] **Aesthetic/UX batch 2** (built 2026-12-02, user: "Implement all that"; **waiting for the hand test**):
   - [ ] `feature/canvas-tags`: small tags in the canvas corner for states you can forget (Grayscale, Mirrored,
-    Rotated N°, Soft Proofing); click a tag = turn that state off. Preferences > Display "Canvas state tags"
+    Rotated N°, Soft Proofing); click a tag = turn that state off. Preferences > Display "Show tags for a mirrored, rotated or soft-proofed view"
     (Grayscale tag shows even when off). Self-test `canvastags`. Check: tags with rotate/mirror/gray/soft proof,
     click each, two views, all three interface modes.
-  - [ ] `feature/hide-side-panels`: View > Hide Panels (Shift+Tab, Photoshop scheme only): hides every panel but the
+  - [ ] `feature/hide-side-panels`: View > Hide Panels, Keep Toolbox (Shift+Tab, Photoshop scheme only): hides every panel but the
     toolbox, floating panels and the panel strip too; again = back. Tab (Krita's full canvas) unchanged. Self-test
     `sidepanels`. Check: Shift+Tab in each mode, with floating panels, switching modes/closing while hidden.
   - [ ] `feature/undo-toast`: "Undo: Brush Stroke" / "Redo: …" / "Nothing to undo" pill at the top of the canvas
@@ -160,11 +160,11 @@ Last updated: 2026-12-02 (aesthetic/UX batch built, 8 branches waiting for the h
     "Sample Strokes", default), separate from the Brush Presets panel setting. Self-test `popupstrokes`. Check:
     scrolling speed in a big brush list, first open (strokes render in the background).
   - [ ] `feature/handle-look`: rounded handles with a dark rim and accent edge, accent frame (Transform, Crop,
-    selection/shape handles via KisHandlePainterHelper). Preferences > Display "Modern handles". Self-test
+    selection/shape handles via KisHandlePainterHelper). Preferences > Display "Rounded, filled handles with a colored frame". Self-test
     `handlelook`. Check: Transform (free/perspective/warp/cage), Crop, gradient tool, vector shapes, assistants, at
     several zooms and on light/dark images.
   - [ ] `feature/document-tabs`: dot on tabs with unsaved changes (becomes × on hover), × only on the current/hovered
-    tab, hover a tab ≈ 0.45 s = small picture + name + size. Preferences > General "Document tabs". Self-test
+    tab, hover a tab ≈ 0.45 s = small picture + name + size. Preferences > General "Document tabs: dot for unsaved changes, picture on hover". Self-test
     `doctabs`. Check: several documents in tabbed mode, close via dot/×, drag tabs, preview speed on big files.
   - [ ] `feature/smooth-view`: Fit/100%/Zoom In/Out (menu, keys) and Rotate 15°/Reset Rotation/Reset Display glide
     (~0.17–0.22 s) around the point that stays put; wheel, pinch, drag zoom/rotate stay immediate. Preferences >
@@ -174,7 +174,7 @@ Last updated: 2026-12-02 (aesthetic/UX batch built, 8 branches waiting for the h
   - [ ] `feature/color-drop`: drag a swatch (quick bar recent/palette, Color panel FG/BG square, history/common
     patches) onto the canvas: flood-fills there with the Fill tool's settings and makes it the foreground color;
     keep still 0.45 s, then left/right = threshold live; Esc/right button cancels. Preferences > General > Tools
-    "Color drop". Self-test `colordrop`. Check: on a sketch with line art (gaps, close-gap setting), selections,
+    "Color drop: Drag a color onto the canvas to fill". Self-test `colordrop`. Check: on a sketch with line art (gaps, close-gap setting), selections,
     big canvas refill speed, a floating Color panel (Wayland: may not reach the canvas from a separate window),
     clicks on swatches still pick colors, the Color panel's drag-to-scrub patches.
 - [x] Canvas look: dark surround, finer checkerboard, blue grid, Grid "Draw on" (`feature/procreate-canvas-look`, merged 2026-11-15)
