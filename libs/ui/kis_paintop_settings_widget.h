@@ -61,6 +61,8 @@ private Q_SLOTS:
     void slotLockPropertiesDrop();
     void slotLockPropertiesSave();
     void slotEntryChecked(const QModelIndex &index);
+    /// Giga Sketch: reload one page from the saved brush (GigaSavedPresets)
+    void gigaResetSection(const QModelIndex &index);
 
 protected:
     void addPaintOpOption(KisPaintOpOption *option, QString category);

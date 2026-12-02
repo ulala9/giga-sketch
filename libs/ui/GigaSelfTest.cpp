@@ -4,6 +4,8 @@
  *  SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "GigaSelfTest.h"
+#include "GigaSavedPresets.h"
+#include <kis_categorized_list_view.h>
 #include "widgets/GigaPresetEditorUndo.h"
 #include <brushengine/GigaTaper.h>
 #include <kis_categorized_list_view.h>
@@ -5416,6 +5418,99 @@ void testQuickBar(KisMainWindow *w)
 
 
 
+// Giga Sketch: clearer saving in the brush editor (GigaSavedPresets, badge, Compare, Reset this
+// section, asking before overwriting a bundled brush).
+void testBrushSave(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    if (!doc || !view) { report(false, "setup", QStringLiteral("no document")); return; }
+    KisViewManager *vm = view->viewManager();
+    w->setActiveView(view);
+    vm->setCurrentView(view);
+    pump(10);
+    auto wait = [](int ms) { QElapsedTimer t; t.start(); while (t.elapsed() < ms) { pump(1); QThread::msleep(5); } };
+
+    QWidget *editor = nullptr;
+    for (QWidget *wd : QApplication::allWidgets()) {
+        if (wd->objectName() == QLatin1String("KisPaintOpPresetsEditor")) editor = wd;
+    }
+    if (!editor) { report(false, "setup", QStringLiteral("no brush editor")); return; }
+    QWidget *editorWindow = editor->window();
+    editorWindow->show();
+    pump(10);
+
+    KisPaintOpPresetSP preset = KisResourceServerProvider::instance()->paintOpPresetServer()
+                                    ->resource(QString(), QString(), QStringLiteral("c) Pencil-2"));
+    if (!preset) { report(false, "setup", QStringLiteral("no preset")); return; }
+    vm->paintOpBox()->resourceSelected(preset);
+    pump(20);
+    KisPaintOpPresetSP cur = view->canvasBase()->resourceManager()->resource(KoCanvasResource::CurrentPaintOpPreset).value<KisPaintOpPresetSP>();
+    info(QStringLiteral("storage '%1'").arg(cur->storageLocation()));
+    report(GigaSavedPresets::isBundled(cur), "brushsave-bundled-detected", cur->storageLocation());
+    report(!GigaSavedPresets::saved(cur).isEmpty(), "brushsave-saved-state-known", QString());
+    const qreal original = cur->settings()->paintOpSize();
+
+    // change it: badge in words + Compare
+    cur->settings()->setPaintOpSize(original + 17);
+    wait(300);
+    QMetaObject::invokeMethod(editor, "slotUpdatePresetSettings", Qt::DirectConnection);
+    pump(5);
+    QPushButton *badge = nullptr;
+    for (QPushButton *b : editor->findChildren<QPushButton *>()) if (b->objectName() == QLatin1String("dirtyPresetIndicatorButton")) badge = b;
+    QToolButton *compare = editor->findChild<QToolButton *>(QStringLiteral("GigaBrushEditorCompare"));
+    report(badge && badge->isVisibleTo(editor) && QString(badge->text()).remove(QLatin1Char('&')) == i18nc("brush editor badge", "Unsaved changes"),
+           "brushsave-badge", badge ? badge->text() : QStringLiteral("none"));
+    report(compare && compare->isVisibleTo(editor), "brushsave-compare-shown", QString());
+
+    // holding Compare shows the saved brush, the preset keeps the change
+    QMetaObject::invokeMethod(editor, "gigaShowSaved", Qt::DirectConnection, Q_ARG(bool, true));
+    pump(5);
+    const bool badgeSays = badge && QString(badge->text()).remove(QLatin1Char('&')) != i18nc("brush editor badge", "Unsaved changes");
+    QMetaObject::invokeMethod(editor, "gigaShowSaved", Qt::DirectConnection, Q_ARG(bool, false));
+    wait(400);
+    report(badgeSays && qAbs(cur->settings()->paintOpSize() - (original + 17)) < 0.01 && cur->isDirty(),
+           "brushsave-compare-keeps-changes", QString::number(cur->settings()->paintOpSize()));
+
+    // Reset this section (the brush tip page holds the size)
+    KisCategorizedListView *list = nullptr;
+    for (KisCategorizedListView *l : editor->findChildren<KisCategorizedListView *>()) if (l->isVisibleTo(editor)) list = l;
+    QModelIndex tipIndex;
+    if (list) {
+        for (int r = 0; r < list->model()->rowCount(); r++) {
+            const QModelIndex i = list->model()->index(r, 0);
+            // the first one; Masked Brush has a "Brush Tip" page too
+            if (!tipIndex.isValid() && i.data(Qt::DisplayRole).toString() == i18n("Brush Tip")) tipIndex = i;
+        }
+    }
+    {
+        const GigaSavedPresets::Snapshot sv = GigaSavedPresets::saved(cur);
+        const QMap<QString, QVariant> now = cur->settings()->getProperties();
+        QStringList diff;
+        for (auto it = now.constBegin(); it != now.constEnd(); ++it) if (sv.value(it.key()) != it.value()) diff << it.key();
+        info(QStringLiteral("changed keys: %1; list %2, tip %3").arg(diff.join(QStringLiteral(", "))).arg(list != nullptr).arg(tipIndex.isValid()));
+    }
+    if (tipIndex.isValid()) {
+        Q_EMIT list->gigaResetSectionTriggered(tipIndex);
+        wait(600);
+        report(qAbs(cur->settings()->paintOpSize() - original) < 0.01, "brushsave-reset-section",
+               QStringLiteral("size %1, saved %2").arg(cur->settings()->paintOpSize()).arg(original));
+    } else {
+        report(false, "brushsave-reset-section", QStringLiteral("no Brush Tip page"));
+    }
+
+    // Save on a bundled brush asks; Cancel keeps it unsaved
+    cur->settings()->setPaintOpSize(original + 5);
+    wait(200);
+    GigaSavedPresets::testAnswer() = 0;
+    QMetaObject::invokeMethod(editor, "slotSaveBrushPreset", Qt::DirectConnection);
+    pump(5);
+    GigaSavedPresets::testAnswer() = -1;
+    report(cur->isDirty() && qAbs(cur->settings()->paintOpSize() - (original + 5)) < 0.01, "brushsave-overwrite-cancel", QString());
+    editorWindow->hide();
+}
+
+
 // Giga Sketch: undo/redo in the brush editor (GigaPresetEditorUndo).
 void testEditorUndo(KisMainWindow *w)
 {
@@ -6670,6 +6765,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("lassofill"), testLassoFill},
         {QStringLiteral("menuletter"), testMenuLetter},
         {QStringLiteral("cursorlook"), testCursorLook},
+        {QStringLiteral("brushsave"), testBrushSave},
         {QStringLiteral("editorundo"), testEditorUndo},
         {QStringLiteral("movinggrain"), testMovingGrain},
         {QStringLiteral("brushstab"), testBrushStabilizer},

@@ -8,6 +8,7 @@
 #include "kis_paintop_settings_widget.h"
 #include "kis_paintop_option.h"
 #include "kis_paintop_options_model.h"
+#include "GigaSavedPresets.h"
 #include "GigaTaperOption.h"
 
 #include <QHBoxLayout>
@@ -82,6 +83,7 @@ KisPaintOpSettingsWidget::KisPaintOpSettingsWidget(QWidget * parent)
     connect(m_d->optionsList, SIGNAL(rightClickedMenuSaveSettingsTriggered()), this, SLOT(slotLockPropertiesSave()));
     connect(m_d->optionsList, SIGNAL(sigEntryChecked(QModelIndex)), this, SLOT(slotEntryChecked(QModelIndex)));
     connect (m_d->optionsList, SIGNAL(lockAreaTriggered(QModelIndex)), this, SLOT(lockProperties(QModelIndex)));
+    connect(m_d->optionsList, &KisCategorizedListView::gigaResetSectionTriggered, this, &KisPaintOpSettingsWidget::gigaResetSection);
 
     // allow the list viewport to be responsive to input release events
     m_d->optionsList->viewport()->installEventFilter(this);
@@ -273,6 +275,18 @@ void KisPaintOpSettingsWidget::slotLockPropertiesSave()
     m_saveLockedOption = true;
     lockProperties(m_d->optionsList->currentIndex());
 }
+void KisPaintOpSettingsWidget::gigaResetSection(const QModelIndex &index)
+{
+    KisOptionInfo info;
+    if (!m_d->model->entryAt(info, index) || !info.option) return;
+    KisPropertiesConfigurationSP saved = GigaSavedPresets::savedConfiguration(GigaSavedPresets::current());
+    if (!saved) return;
+    // The page reads the saved values; then every page is written back into
+    // the preset as after any edit (one undoable change).
+    info.option->startReadOptionSetting(saved);
+    Q_EMIT sigConfigurationItemChanged();
+}
+
 void KisPaintOpSettingsWidget::slotEntryChecked(const QModelIndex &index)
 {
     Q_UNUSED(index);
