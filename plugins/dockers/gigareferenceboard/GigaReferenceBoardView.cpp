@@ -537,6 +537,14 @@ bool GigaReferenceBoardView::matchesActionShortcut(QKeyEvent *event, const QStri
     return false;
 }
 
+bool GigaReferenceBoardView::isFocusKey(QKeyEvent *event) const
+{
+    // Plain F only (Shift/Ctrl+F etc. stay the window's shortcuts). Keypad
+    // flag ignored.
+    return event->key() == Qt::Key_F
+        && (event->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier;
+}
+
 bool GigaReferenceBoardView::isDeleteKey(QKeyEvent *event) const
 {
     const Qt::KeyboardModifiers mods = event->modifiers() & ~Qt::KeypadModifier;
@@ -724,6 +732,32 @@ void GigaReferenceBoardView::focusImage(KisReferenceImage *image)
     m_selected = {image};
     m_autoFit = false;
     animateCamera(cameraFitting(image->boardRect(), FOCUS_MARGIN), 300);
+    update();
+}
+
+void GigaReferenceBoardView::focusSelection()
+{
+    const QVector<KisReferenceImage *> images = liveImages();
+    QVector<KisReferenceImage *> selected;
+    for (KisReferenceImage *image : std::as_const(m_selected)) {
+        if (images.contains(image)) selected.append(image);
+    }
+    if (selected.size() == 1) {
+        focusImage(selected.first());
+        return;
+    }
+    if (selected.isEmpty()) {
+        fitAll();
+        return;
+    }
+    // Several: frame them together, no dimming, so the outlines and scale
+    // handles stay and the group can still be moved/scaled/deleted.
+    QRectF bounds;
+    for (KisReferenceImage *image : std::as_const(selected)) bounds |= image->boardRect();
+    m_focused = nullptr;
+    m_autoFit = false;
+    m_current = selected.last();
+    animateCamera(cameraFitting(bounds, FIT_MARGIN), 300);
     update();
 }
 
@@ -1241,7 +1275,7 @@ bool GigaReferenceBoardView::event(QEvent *event)
         QKeyEvent *key = static_cast<QKeyEvent *>(event);
         const int k = key->key();
         if (k == Qt::Key_Escape || k == Qt::Key_Home || k == Qt::Key_Left || k == Qt::Key_Right || k == Qt::Key_Space
-            || key->matches(QKeySequence::Paste) || key->matches(QKeySequence::SelectAll) || isResetRotationKey(key)
+            || isFocusKey(key) || key->matches(QKeySequence::Paste) || key->matches(QKeySequence::SelectAll) || isResetRotationKey(key)
             || isDeleteKey(key)) {
             event->accept();
             return true;
@@ -1367,6 +1401,12 @@ void GigaReferenceBoardView::keyPressEvent(QKeyEvent *event)
     case Qt::Key_Home:
         fitAll();
         return;
+    case Qt::Key_F:
+        if (isFocusKey(event)) {
+            if (!event->isAutoRepeat()) focusSelection();
+            return;
+        }
+        break;
     case Qt::Key_Left:
         focusStep(-1);
         return;
@@ -1813,7 +1853,9 @@ void GigaReferenceBoardView::contextMenuEvent(QContextMenuEvent *event)
         update();
         const QVector<KisReferenceImage *> targets = targetsFor(image);
         const int n = targets.size();
-        menu.addAction(i18n("Focus"), this, [this, image]() { focusImage(image); });
+        QAction *focus = n > 1 ? menu.addAction(i18n("Focus Selected"), this, &GigaReferenceBoardView::focusSelection)
+                               : menu.addAction(i18n("Focus"), this, [this, image]() { focusImage(image); });
+        focus->setShortcut(QKeySequence(Qt::Key_F)); // hint only; the key is handled in keyPressEvent
         menu.addAction(n > 1 ? i18n("Send %1 to Canvas", n) : i18n("Send to Canvas"), this, [this, targets]() {
             pushCommand(GigaReferenceBoard::sendToCanvas(targets));
         });
