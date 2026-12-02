@@ -44,7 +44,7 @@ class KisCanvas2;
  *
  * Preferences > General > Tools: "Sticky notes" (every tool / only the
  * Reference Images tool) and "Fade notes while painting" (KisConfig keys
- * gigaNotesAnyTool, gigaNotesFadeWhilePainting; both on by default).
+ * gigaNotesAnyTool (on by default), gigaNotesFadeWhilePainting (off by default)).
  *
  * Interface thread only; it never touches image data.
  */

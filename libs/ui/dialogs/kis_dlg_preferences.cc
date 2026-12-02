@@ -1086,7 +1086,7 @@ void GeneralTab::setDefault()
     intZoomMarginSize->setValue(cfg.zoomMarginSize(true));
     m_chkSwitchSelectionCtrlAlt->setChecked(cfg.switchSelectionCtrlAlt(true));
     if (m_cmbGigaNotesAnyTool) m_cmbGigaNotesAnyTool->setCurrentIndex(0); // Giga Sketch: notes work with every tool
-    if (m_chkGigaNotesFade) m_chkGigaNotesFade->setChecked(true);
+    if (m_chkGigaNotesFade) m_chkGigaNotesFade->setChecked(false); // notes stay solid by default
     if (m_gigaSketchTint) { // Giga Sketch: sketch layer defaults
         const GigaSketchLayer::Settings d = GigaSketchLayer::defaultSettings();
         m_gigaSketchTint->setColor(KoColor(d.tint, KoColorSpaceRegistry::instance()->rgb8()));
