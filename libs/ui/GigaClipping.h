@@ -41,6 +41,12 @@ KRITAUI_EXPORT bool toggle(KisNodeSP upper, KisNodeSP lower);
 
 /// True for a group made of an unclipped bottom child and only clipped children above.
 KRITAUI_EXPORT bool isClipGroup(KisNodeSP node);
+
+/// Alt+click on a layer row in the Layers panel: true = show only this layer (same as
+/// Alt/Shift+click on its eye, background layers stay), false = Krita's Isolate Layer mode.
+/// Preference (config key gigaAltClickSolo), default true.
+KRITAUI_EXPORT bool altClickSolo();
+KRITAUI_EXPORT void setAltClickSolo(bool on);
 }
 
 #endif // GIGA_CLIPPING_H

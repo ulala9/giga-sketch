@@ -7,6 +7,7 @@
 
 #include <klocalizedstring.h>
 
+#include "kis_config.h"
 #include "kis_group_layer.h"
 #include "kis_image.h"
 #include "kis_layer.h"
@@ -110,4 +111,14 @@ bool GigaClipping::toggle(KisNodeSP upper, KisNodeSP lower)
     apply(new KisNodePropertyListCommand(upper, withInheritAlpha(upper, action == Clip)));
     applicator.end();
     return true;
+}
+
+bool GigaClipping::altClickSolo()
+{
+    return KisConfig(true).readEntry<bool>("gigaAltClickSolo", true);
+}
+
+void GigaClipping::setAltClickSolo(bool on)
+{
+    KisConfig(false).writeEntry<bool>("gigaAltClickSolo", on);
 }

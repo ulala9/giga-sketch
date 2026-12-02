@@ -30,6 +30,7 @@
 #include "kis_node_view_color_scheme.h"
 #include "kis_icon_utils.h"
 #include "kis_layer_properties_icons.h"
+#include "GigaClipping.h"
 #include "krita_utils.h"
 #include "kis_config_notifier.h"
 #include <kis_painting_tweaks.h>
@@ -78,6 +79,7 @@ public:
     void restorePropertyInStasisRecursive(const QModelIndex &root, const OptionalProperty &clickedProperty);
 
     bool checkImmediateStasis(const QModelIndex &root, const OptionalProperty &clickedProperty);
+    bool anyInStasisRecursive(const QModelIndex &root, const OptionalProperty &clickedProperty);
 
     void getParentsIndex(QList<QModelIndex> &items, const QModelIndex &index);
     void getChildrenIndex(QList<QModelIndex> &items, const QModelIndex &index);
@@ -555,6 +557,19 @@ void NodeDelegate::Private::toggleProperty(KisBaseNode::PropertyList &props, con
         StasisOperation record = (!prop->isInStasis)? StasisOperation::Record :
                       (position < 0) ? StasisOperation::Review : StasisOperation::Restore;
 
+        // Giga Sketch: a layer whose visibility doesn't change never keeps its stasis mark
+        // (KisNodePropertyListCommand::redo skips unchanged property lists), and the soloed
+        // layer is one of them. So look at all rows: clicking the soloed layer again restores,
+        // clicking another one while a solo is active moves the solo (keeps the saved states).
+        if (!prop->isInStasis && anyInStasisRecursive(root, clickedProperty)) {
+            if (position >= 0) {
+                shiftClickedIndexes.clear();
+                restorePropertyInStasisRecursive(root, clickedProperty);
+                return;
+            }
+            record = StasisOperation::Review;
+        }
+
         shiftClickedIndexes.clear();
         shiftClickedIndexes.push_back(index);
 
@@ -694,6 +709,20 @@ void NodeDelegate::Private::restorePropertyInStasisRecursive(const QModelIndex &
 
         restorePropertyInStasisRecursive(idx, clickedProperty);
     }
+}
+
+bool NodeDelegate::Private::anyInStasisRecursive(const QModelIndex &root, const OptionalProperty &clickedProperty)
+{
+    // Giga Sketch: is any row (at any depth) in stasis for this property?
+    const int rowCount = view->model()->rowCount(root);
+    for (int i = 0; i < rowCount; i++) {
+        QModelIndex idx = view->model()->index(i, 0, root);
+        KisBaseNode::PropertyList props = idx.data(KisNodeModel::PropertiesRole).value<KisBaseNode::PropertyList>();
+        OptionalProperty prop = findProperty(props, clickedProperty);
+        if (prop && prop->isInStasis) return true;
+        if (anyInStasisRecursive(idx, clickedProperty)) return true;
+    }
+    return false;
 }
 
 bool NodeDelegate::Private::checkImmediateStasis(const QModelIndex &root, const OptionalProperty &clickedProperty)
@@ -1091,7 +1120,9 @@ bool NodeDelegate::editorEvent(QEvent *event, QAbstractItemModel *model, const Q
                 // the same as Krita's Shift+click.
                 Qt::KeyboardModifiers modifiers = mouseEvent->modifiers();
                 if (modifiers == Qt::AltModifier) modifiers = Qt::ShiftModifier;
-                d->toggleProperty(props, clickedProperty, modifiers, index);
+                // Giga Sketch: the solo code compares column-0 indexes (togglePropertyRecursive walks
+                // column 0); with the eye column's index the clicked layer was hidden too.
+                d->toggleProperty(props, clickedProperty, modifiers, index.siblingAtColumn(0));
 
                 return true;
             }
@@ -1159,6 +1190,17 @@ bool NodeDelegate::editorEvent(QEvent *event, QAbstractItemModel *model, const Q
                 auto clickedProperty = d->propForMousePos(index, mouseEvent->pos(), option);
 
                 if (!clickedProperty) {
+                    // Giga Sketch: Alt+click on a layer = show only this layer (like Alt+click on its
+                    // eye, so background layers stay); Krita's Isolate Layer mode is a preference.
+                    if (mouseEvent->modifiers() == Qt::AltModifier && GigaClipping::altClickSolo()) {
+                        KisBaseNode::PropertyList props = index.data(KisNodeModel::PropertiesRole).value<KisBaseNode::PropertyList>();
+                        OptionalProperty visibility = d->findVisibilityProperty(props);
+                        if (visibility) {
+                            d->view->setCurrentIndex(index);
+                            d->toggleProperty(props, visibility, Qt::ShiftModifier, index);
+                            return true;
+                        }
+                    }
                     if (altButton) {
                         d->view->setCurrentIndex(index);
                         model->setData(index, true, KisNodeModel::AlternateActiveRole);
