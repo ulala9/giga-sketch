@@ -4,7 +4,7 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-12-02 (all 18 hand-test branches merged; Phase 8 items 4–5 skipped; next: ask the user)
+Last updated: 2026-12-02 (Board F-to-focus built, waiting for the hand test)
 
 ## Resume here
 - **2026-12-02: everything that was waiting in giga-test is merged** (user: "I've tested it all. you can merge it"):
@@ -13,7 +13,11 @@ Last updated: 2026-12-02 (all 18 hand-test branches merged; Phase 8 items 4–5 
   the 9 Phase 7 branches, `feature/giga-tool-icons` (batch 2). Nothing is pending; giga-test = giga-main.
 - **Phase 8** is done apart from item 6 (infinite canvas, postponed by the user). Items 4 (line cleanup) and 5 (pose
   mannequin) skipped by the user 2026-12-02.
-- **Next:** ask the user. Open options: Reference Board backlog (F = focus, focus a multi-selection), the not-picked
+- **Waiting for the user's hand test (in giga-test):** `feature/refboard-focus-key`: plain F over the Board = one
+  selected image → focus it, several → frame them (selection kept), none → whole board; right-click "Focus Selected".
+  No toggle back out (user: zooms out with the wheel). Self-test `refboard` (board-f-*). Check: F with 1/several/none
+  selected, rotated/flipped Board, F over the canvas still does its own thing.
+- **Next after that:** ask the user. Open options: the not-picked
   list (perspective guide setup, sketchbook gallery home, stroke eraser, touch gestures), the infinite canvas.
 - Repo state: everything merged and pushed (2026-12-02: the 18 branches above; 2026-12-01: timelapse-button, check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
   refboard-scale, american-spelling; 2026-11-18: brush-size-rounding; 2026-11-17: background-memory-trim, brush-popup, tool-context-menus, layers-delete-right; 2026-11-16: annotations, blender-layer-transform, plus earlier
@@ -26,7 +30,7 @@ Last updated: 2026-12-02 (all 18 hand-test branches merged; Phase 8 items 4–5 
   feature branch: `git switch giga-test && git merge --no-ff <branch>` → `ninja install`, so the user always tests
   everything at once. After a feature merges into `giga-main`: merge `giga-main` into `giga-test`. If `giga-test`
   gets messy, recreate it: `git branch -D giga-test`, start from `giga-main`, re-merge the pending branches.
-  Pending in `giga-test` now: nothing (2026-12-02). The old Blob *layer* is kept only as branch `archive/blob-layer`.
+  Pending in `giga-test` now: `feature/refboard-focus-key`. The old Blob *layer* is kept only as branch `archive/blob-layer`.
   To avoid full rebuilds, merges into `giga-test` can be recorded without touching files (see NOTES.md "giga-test without rebuilds").
 - Edit ROADMAP/NOTES on `giga-main` in a side worktree (`git worktree add <scratch> giga-main`) to avoid branch
   switches in the build checkout (they touch file times → long rebuilds).
@@ -320,9 +324,7 @@ Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery hom
 - Pre-existing upstream test failures (not ours): TestSvgParser/Cloned/RoundTrip, SvgTextCursorTest RTL/vertical.
 
 ## Backlog / ideas (not scheduled)
-- 2026-11-23 (user): Reference Board — press **F** inside the Board to focus (frame) the image, like click-to-focus.
-- 2026-11-23 (user): Reference Board — select several images and focus them all at once (F / focus frames the
-  whole selection; builds on `feature/refboard-multi-select`).
+- ~~2026-11-23 (user): Board F to focus + focus a multi-selection~~ → built 2026-12-02 (`feature/refboard-focus-key`).
 
 ## Decisions log
 - 2026-12-02: All giga-test branches merged at once after the user's test. Merged in the side worktree with
