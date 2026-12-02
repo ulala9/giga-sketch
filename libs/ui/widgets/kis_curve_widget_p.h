@@ -9,6 +9,8 @@
 #include <kis_cubic_curve.h>
 #include <QApplication>
 #include <QPalette>
+#include <QElapsedTimer>
+#include <QTimer>
 
 enum enumState {
     ST_NORMAL,
@@ -40,6 +42,14 @@ public:
     /* The curve itself */
     bool    m_splineDirty {false};
     KisCubicCurve m_curve;
+
+    // Giga Sketch: live pen dot (setGigaShowPenInput)
+    bool gigaShowPenInput {false};
+    QString gigaGlobalCurve;           // the global tablet pressure curve
+    qreal gigaPenMapped {0.0};
+    QElapsedTimer gigaPenAge;          // since the last pen sample
+    QTimer gigaFadeTimer;              // repaints while the dot fades out
+    QMetaObject::Connection gigaPenConnection;
     KisCurveWidget::PointConstrain m_globalPointConstrain {KisCurveWidget::PointConstrain_None};
 
     QPixmap m_pix;

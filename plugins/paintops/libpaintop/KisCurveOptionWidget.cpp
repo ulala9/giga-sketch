@@ -22,6 +22,7 @@
 #include <KisMultiSensorsSelector.h>
 #include <KisDynamicSensorFactoryRegistry.h>
 #include <KisCurveWidgetConnectionHelper.h>
+#include "KisDynamicSensorIds.h"
 #include <KisCurveRangeModel.h>
 #include <KisCurveOptionInputControlsStrategy.h>
 
@@ -169,6 +170,11 @@ KisCurveOptionWidget::KisCurveOptionWidget(lager::cursor<KisCurveOptionDataCommo
         std::bind(qOverload<const QString&>(&KisMultiSensorsSelector::setCurrent),
                   m_curveOptionWidget->sensorSelector,
                   std::placeholders::_1));
+    // Giga Sketch: a live dot at the pen's pressure while you draw, on the Pressure curve
+    m_d->model.activeSensorIdData.bind([this](const QString &id) {
+        m_curveOptionWidget->curveWidget->setGigaShowPenInput(id == PressureId.id());
+    });
+    m_curveOptionWidget->curveWidget->setGigaShowPenInput(m_d->model.activeSensorIdData.get() == PressureId.id());
     connect(m_curveOptionWidget->sensorSelector,
             &KisMultiSensorsSelector::highlightedSensorChanged,
             std::bind(&KisCurveOptionModel::setactiveSensorId, &m_d->model, std::placeholders::_1));
