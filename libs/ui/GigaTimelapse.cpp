@@ -17,6 +17,7 @@
 #include <QPainter>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QSet>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QUuid>
@@ -41,6 +42,7 @@ namespace {
 const char *idTag = "giga-timelapse-id";
 const char *recordingTag = "giga-timelapse-recording";
 const QColor letterboxColor(0x2b, 0x2b, 0x2b);
+int s_detail = -1; // cached gigaTimelapseDetail (read every snapshot tick)
 
 // Encoders that may be missing in a given ffmpeg build are probed once.
 QString s_encoderList;
@@ -66,6 +68,32 @@ QString encoderList()
 bool hasEncoder(const QString &name)
 {
     return encoderList().contains(QRegularExpression(QStringLiteral("\\s%1\\s").arg(QRegularExpression::escape(name))));
+}
+
+/// Shrinks @p bounds of @p device to @p size (sRGB). Works in bands of 64
+/// output rows: each band's source rows are converted at once (fast tile
+/// copies, unlike the per-pixel thumbnail code) and scaled smoothly by Qt,
+/// so a huge canvas never needs one full-size copy in memory.
+QImage shrinkDevice(KisPaintDeviceSP device, const QRect &bounds, const QSize &size)
+{
+    const KoColorProfile *srgb = KoColorSpaceRegistry::instance()->rgb8()->profile();
+    QImage out(size, QImage::Format_ARGB32_Premultiplied);
+    out.fill(Qt::transparent);
+    QPainter p(&out);
+    p.setCompositionMode(QPainter::CompositionMode_Source);
+    const double sy = double(size.height()) / bounds.height();
+    const int band = 64;
+    for (int t0 = 0; t0 < size.height(); t0 += band) {
+        const int t1 = qMin(size.height(), t0 + band);
+        const int s0 = bounds.y() + qFloor(t0 / sy);
+        const int s1 = t1 == size.height() ? bounds.y() + bounds.height() : bounds.y() + qFloor(t1 / sy);
+        if (s1 <= s0) continue;
+        const QImage strip = device->convertToQImage(srgb, bounds.x(), s0, bounds.width(), s1 - s0,
+                                                     KoColorConversionTransformation::internalRenderingIntent(),
+                                                     KoColorConversionTransformation::internalConversionFlags());
+        p.drawImage(0, t0, strip.scaled(size.width(), t1 - t0, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+    }
+    return out;
 }
 
 QSize evenSize(QSize s)
@@ -196,7 +224,13 @@ GigaTimelapse *GigaTimelapse::instance()
 GigaTimelapse::GigaTimelapse(QObject *parent)
     : QObject(parent)
 {
+    m_clock.start();
+    m_snapshotPool.setMaxThreadCount(1);
+    m_snapshotTimer.setInterval(captureIntervalMs());
+    connect(&m_snapshotTimer, &QTimer::timeout, this, &GigaTimelapse::onSnapshotTimer);
     connect(qApp, &QCoreApplication::aboutToQuit, this, [this]() {
+        m_snapshotTimer.stop();
+        m_snapshotPool.waitForDone(5000);
         for (Session *s : std::as_const(m_sessions)) {
             finishSegment(s);
         }
@@ -211,6 +245,8 @@ GigaTimelapse::GigaTimelapse(QObject *parent)
 
 GigaTimelapse::~GigaTimelapse()
 {
+    m_snapshotTimer.stop();
+    m_snapshotPool.waitForDone(); // its jobs post back to this object
     qDeleteAll(m_sessions);
 }
 
@@ -254,6 +290,36 @@ void GigaTimelapse::setPlaybackSpeed(int strokesPerSecond)
 {
     KisConfig cfg(false);
     cfg.writeEntry<int>("gigaTimelapseSpeed", strokesPerSecond);
+}
+
+GigaTimelapse::Detail GigaTimelapse::detail()
+{
+    if (s_detail < 0) {
+        s_detail = KisConfig(true).readEntry<int>("gigaTimelapseDetail", LinesBeingDrawn) == WholeStrokes ? WholeStrokes : LinesBeingDrawn;
+    }
+    return Detail(s_detail);
+}
+
+void GigaTimelapse::setDetail(Detail value)
+{
+    if (detail() == value) return;
+    KisConfig cfg(false);
+    cfg.writeEntry<int>("gigaTimelapseDetail", int(value));
+    s_detail = int(value);
+    // Each part is recorded with one Detail (export times it accordingly):
+    // close the current parts, the next frame starts a new one.
+    GigaTimelapse *t = instance();
+    for (Session *s : std::as_const(t->m_sessions)) {
+        t->finishSegment(s);
+    }
+}
+
+double GigaTimelapse::framesPerSecond(int speed, bool drawing)
+{
+    if (!drawing) return qMax(1, speed);
+    if (speed <= SlowSpeed) return 12.0;
+    if (speed >= FastSpeed) return 48.0;
+    return 24.0;
 }
 
 bool GigaTimelapse::autoRecordNewDocuments()
@@ -309,6 +375,7 @@ void GigaTimelapse::loadInfo(Session *s)
         seg.file = info.value(QStringLiteral("file")).toString();
         seg.frames = info.value(QStringLiteral("frames")).toInt();
         seg.size = QSize(info.value(QStringLiteral("width")).toInt(), info.value(QStringLiteral("height")).toInt());
+        seg.drawing = info.value(QStringLiteral("drawing"), false).toBool(); // older parts: whole strokes
         if (!seg.file.isEmpty()) s->segments << seg;
     }
     info.endArray();
@@ -327,6 +394,7 @@ void GigaTimelapse::saveInfo(Session *s)
         info.setValue(QStringLiteral("frames"), s->segments[i].frames);
         info.setValue(QStringLiteral("width"), s->segments[i].size.width());
         info.setValue(QStringLiteral("height"), s->segments[i].size.height());
+        info.setValue(QStringLiteral("drawing"), s->segments[i].drawing);
     }
     info.endArray();
     info.sync();
@@ -338,10 +406,12 @@ void GigaTimelapse::slotDocumentDestroyed(QObject *obj)
     KisDocument *doc = static_cast<KisDocument *>(obj);
     Session *s = m_sessions.take(doc);
     if (s) {
+        QObject::disconnect(s->imageConnection);
         finishSegment(s);
         delete s;
     }
     m_seenDocuments.removeAll(nullptr);
+    updateSnapshotTimer();
 }
 
 bool GigaTimelapse::isRecording(KisDocument *doc) const
@@ -374,7 +444,12 @@ int GigaTimelapse::frameCount(KisDocument *doc) const
 
 qreal GigaTimelapse::videoSeconds(KisDocument *doc) const
 {
-    return frameCount(doc) / qreal(playbackSpeed());
+    Session *s = doc ? m_sessions.value(doc) : nullptr;
+    if (!s) return frameCount(doc) / qreal(playbackSpeed());
+    const int speed = playbackSpeed();
+    qreal seconds = 0;
+    for (const Segment &seg : s->segments) seconds += seg.frames / framesPerSecond(speed, seg.drawing);
+    return seconds;
 }
 
 qint64 GigaTimelapse::recordingTimeMs(KisDocument *doc) const
@@ -416,6 +491,8 @@ bool GigaTimelapse::setRecording(KisDocument *doc, bool on, QWidget *messagePare
         s->lastFrameHash = 0;
         s->encoderError.clear();
     }
+    watchImage(s, on);
+    updateSnapshotTimer();
     for (auto &task : m_tasks) {
         updateIdleTask(task.first);
     }
@@ -512,6 +589,7 @@ void GigaTimelapse::updateIdleTask(KisViewManager *viewManager)
         // Runs in the GUI thread when the image has been idle for a moment.
         // The strategy reads the projection in the background, shrunk.
         QPointer<KisDocument> doc = vm ? vm->document() : nullptr;
+        const qint64 takenAt = m_clock.elapsed();
         QSize size;
         Session *s = doc ? m_sessions.value(doc.data()) : nullptr;
         const QSize frame = (s && s->encoder) ? s->frameSize : targetFrameSize(image->size());
@@ -524,19 +602,106 @@ void GigaTimelapse::updateIdleTask(KisViewManager *viewManager)
             image->projection(), image->bounds(), size, false, srgb->profile(),
             KoColorConversionTransformation::internalRenderingIntent(),
             KoColorConversionTransformation::internalConversionFlags());
-        connect(strategy, &KisImageThumbnailStrokeStrategy::thumbnailUpdated, this, [this, doc](QImage thumbnail) {
-            addFrame(doc, thumbnail);
+        connect(strategy, &KisImageThumbnailStrokeStrategy::thumbnailUpdated, this, [this, doc, takenAt](QImage thumbnail) {
+            addFrame(doc, thumbnail, takenAt);
         });
         return strategy;
     });
     it->second.reset(new KisIdleTasksManager::TaskGuard(std::move(guard)));
 }
 
-void GigaTimelapse::addFrame(QPointer<KisDocument> doc, const QImage &thumbnail)
+void GigaTimelapse::watchImage(Session *s, bool on)
 {
-    if (!doc || thumbnail.isNull()) return;
+    QObject::disconnect(s->imageConnection);
+    s->imageConnection = {};
+    s->changed->store(false);
+    KisImageSP image = s->doc ? s->doc->image() : nullptr;
+    if (!on || !image) return;
+    // sigImageUpdated comes from the image's worker threads, many times per
+    // stroke. Direct connection: the lambda only sets a flag (atomic, shared
+    // with the session so it stays valid), nothing else runs in those threads.
+    std::shared_ptr<std::atomic<bool>> changed = s->changed;
+    s->imageConnection = connect(image.data(), &KisImage::sigImageUpdated, this, [changed](const QRect &) {
+        changed->store(true, std::memory_order_relaxed);
+    }, Qt::DirectConnection);
+}
+
+void GigaTimelapse::updateSnapshotTimer()
+{
+    bool any = false;
+    for (Session *s : std::as_const(m_sessions)) any = any || s->recording;
+    if (any && !m_snapshotTimer.isActive()) m_snapshotTimer.start();
+    if (!any) m_snapshotTimer.stop();
+}
+
+void GigaTimelapse::onSnapshotTimer()
+{
+    // Detail "Show lines being drawn": every 0.25 s while a stroke is running
+    // and the picture changed, take a frame. (When the image is idle the
+    // idle task takes the settled frame instead.)
+    if (detail() != LinesBeingDrawn) return;
+    QSet<KisDocument *> visited;
+    for (auto &task : m_tasks) {
+        KisDocument *doc = task.first->document();
+        if (!doc || visited.contains(doc)) continue;
+        visited << doc;
+        Session *s = m_sessions.value(doc);
+        if (!s || !s->recording || s->snapshotBusy) continue;
+        if (!s->changed->load(std::memory_order_relaxed)) continue;
+        KisImageSP image = doc->image();
+        if (!image) continue;
+        if (image->isIdle(true)) {
+            s->changed->store(false);
+            continue;
+        }
+        if (s->encoder && s->encoder->pendingFrames > 10) continue;
+        s->changed->store(false);
+
+        // Copy-on-write copy of the projection (shares tiles, ~0.6 ms, no
+        // image lock, doesn't wait for the stroke). A stroke that touches a
+        // shared tile afterwards copies that tile first. The copy may catch
+        // an update halfway (like Krita's recorder): fine for a timelapse.
+        QElapsedTimer copyTime;
+        copyTime.start();
+        const QRect bounds = image->bounds();
+        KisPaintDeviceSP clone = new KisPaintDevice(image->colorSpace());
+        clone->makeCloneFromRough(image->projection(), bounds);
+        m_lastCopyUs = copyTime.nsecsElapsed() / 1000;
+
+        const QSize frame = s->encoder ? s->frameSize : targetFrameSize(image->size());
+        QSize size = image->size();
+        size.scale(frame, Qt::KeepAspectRatio);
+        size = size.boundedTo(image->size()).expandedTo(QSize(1, 1));
+        const qint64 takenAt = m_clock.elapsed();
+        s->snapshotBusy = true;
+        QPointer<KisDocument> docPtr(doc);
+        // Shrinking reads the whole picture: do it in a pool thread (one at a
+        // time), then hand the small image back to the GUI thread.
+        m_snapshotPool.start([this, clone, bounds, size, docPtr, takenAt]() mutable {
+            QElapsedTimer shrinkTime;
+            shrinkTime.start();
+            const QImage thumbnail = shrinkDevice(clone, bounds, size);
+            clone = nullptr; // release the shared tiles here, not in the GUI thread
+            m_lastShrinkMs = shrinkTime.elapsed();
+            QMetaObject::invokeMethod(this, [this, docPtr, thumbnail, takenAt]() {
+                if (!docPtr) return;
+                Session *s = m_sessions.value(docPtr.data());
+                if (!s) return;
+                s->snapshotBusy = false;
+                if (addFrame(docPtr, thumbnail, takenAt)) ++m_drawingFrames;
+            }, Qt::QueuedConnection);
+        });
+    }
+}
+
+bool GigaTimelapse::addFrame(QPointer<KisDocument> doc, const QImage &thumbnail, qint64 takenAt)
+{
+    if (!doc || thumbnail.isNull()) return false;
     Session *s = m_sessions.value(doc.data());
-    if (!s || !s->recording) return;
+    if (!s || !s->recording) return false;
+    // A snapshot from during a stroke can finish after the frame of the
+    // settled picture that followed it: never go back in time.
+    if (takenAt < s->lastFrameTakenAt) return false;
 
     if (s->encoder && s->encoder->dead) {
         // ffmpeg stopped on its own: close that part, carry on in a new one.
@@ -570,23 +735,25 @@ void GigaTimelapse::addFrame(QPointer<KisDocument> doc, const QImage &thumbnail)
     const quint64 hash = qHashBits(frame.constBits(), size_t(frame.sizeInBytes()));
     if (hash == s->lastFrameHash) {
         ++m_skippedDuplicates;
-        return;
+        return false;
     }
 
     if (!s->encoder && !startSegment(s, size)) {
-        return;
+        return false;
     }
-    // ffmpeg can't keep up (very unlikely at one frame per stroke): drop
+    // ffmpeg can't keep up (very unlikely at a few frames per second): drop
     // this frame instead of piling up memory.
     if (s->encoder->pendingFrames > 30) {
-        return;
+        return false;
     }
     s->lastFrameHash = hash;
+    s->lastFrameTakenAt = takenAt;
     s->encoder->write(frame);
     s->segments.last().frames++;
     saveInfo(s);
     Q_EMIT frameAdded(doc.data());
     Q_EMIT stateChanged(doc.data());
+    return true;
 }
 
 QString GigaTimelapse::encoderForParts()
@@ -656,6 +823,7 @@ bool GigaTimelapse::startSegment(Session *s, const QSize &size)
     Segment seg;
     seg.file = fileName;
     seg.size = size;
+    seg.drawing = detail() == LinesBeingDrawn;
     s->segments << seg;
     saveInfo(s);
     return true;
@@ -730,29 +898,34 @@ bool GigaTimelapse::exportVideo(KisDocument *doc, ExportLength length, QWidget *
     QStringList args = {"-hide_banner", "-loglevel", "error", "-y", "-nostats", "-progress", "pipe:1"};
     QString filter;
     QString concatInputs;
+
+    // How long each recorded frame lasts. Each part has its own rate (it was
+    // recorded as whole strokes or with lines being drawn, see
+    // framesPerSecond). The video itself stays at 30 frames per second
+    // (frames are repeated or skipped), so it plays smoothly everywhere.
+    // "30 seconds" speeds the whole recording up (or slows it down) to fit
+    // 30 s, but never slower than Slow (short recordings simply end sooner).
+    double stretch = 1.0;
+    int speed = playbackSpeed();
+    if (length == ThirtySeconds) {
+        speed = SlowSpeed;
+        double slowSeconds = 0;
+        for (const Segment &seg : std::as_const(parts)) slowSeconds += seg.frames / framesPerSecond(SlowSpeed, seg.drawing);
+        stretch = qMax(slowSeconds / 30.0, 1.0);
+    }
+    int expected = 0;
     for (int i = 0; i < parts.size(); ++i) {
+        const double factor = double(fps) / (framesPerSecond(speed, parts[i].drawing) * stretch);
+        expected += qCeil(parts[i].frames * factor);
         args << "-i" << (s->dir + QLatin1Char('/') + parts[i].file);
         filter += QStringLiteral("[%1:v]scale=%2:%3:force_original_aspect_ratio=decrease,"
-                                 "pad=%2:%3:(ow-iw)/2:(oh-ih)/2:color=0x2b2b2b,setsar=1,fps=%4,format=yuv420p[v%1];")
-                      .arg(i).arg(out.width()).arg(out.height()).arg(fps);
+                                 "pad=%2:%3:(ow-iw)/2:(oh-ih)/2:color=0x2b2b2b,setsar=1,"
+                                 "setpts=PTS*%5,fps=%4,format=yuv420p[v%1];")
+                      .arg(i).arg(out.width()).arg(out.height()).arg(fps).arg(factor, 0, 'f', 6);
         concatInputs += QStringLiteral("[v%1]").arg(i);
     }
     filter += concatInputs + QStringLiteral("concat=n=%1:v=1:a=0[cat];").arg(parts.size());
-
-    // Each recorded frame (= one stroke) lasts 1/speed s; the video itself
-    // stays at 30 frames per second (frames are repeated), so it plays
-    // smoothly everywhere. "30 seconds" squeezes or stretches the whole
-    // recording into 30 s, but never slower than Slow (short recordings
-    // simply end sooner).
-    double strokesPerSecond = playbackSpeed();
-    if (length == ThirtySeconds) {
-        strokesPerSecond = qMax(double(total) / 30.0, double(SlowSpeed));
-    }
-    const double factor = double(fps) / strokesPerSecond;
-    filter += QStringLiteral("[cat]setpts=PTS*%1,fps=%2[timed];").arg(factor, 0, 'f', 6).arg(fps);
-    const QString last = QStringLiteral("timed");
-    int expected = qCeil(total * factor);
-    filter += QStringLiteral("[%1]tpad=stop_mode=clone:stop_duration=%2[out]").arg(last).arg(holdSeconds);
+    filter += QStringLiteral("[cat]tpad=stop_mode=clone:stop_duration=%1[out]").arg(holdSeconds);
     expected += holdSeconds * fps;
     args << "-filter_complex" << filter << "-map" << "[out]" << "-an";
 

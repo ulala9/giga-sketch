@@ -164,12 +164,12 @@ void GigaTimelapseButton::refresh()
         tip = i18n("Timelapse: open a document to record it");
     } else if (recording) {
         tip = i18n("Recording a timelapse for %1 (%2 frames so far = %3 of video at the current playback speed).\n"
-                   "One frame is taken after each stroke. Click to pause. Right-click to export.",
+                   "Click to pause. Right-click to export.",
                    recordingTimeText(), frames, lengthText());
     } else if (frames > 0) {
         tip = i18n("Timelapse paused (%1 frames = %2 of video).\nClick to continue recording. Right-click to export.", frames, lengthText());
     } else {
-        tip = i18n("Record a timelapse of this document.\nOne frame is taken after each stroke.");
+        tip = i18n("Record a timelapse of this document.");
     }
     setToolTip(tip);
     if (text().length() != oldTextLength) {
@@ -290,9 +290,9 @@ void GigaTimelapseButton::rebuildMenu()
     QActionGroup *speedGroup = new QActionGroup(speedMenu);
     const int currentSpeed = GigaTimelapse::playbackSpeed();
     const QList<QPair<int, QString>> speeds = {
-        {GigaTimelapse::SlowSpeed, i18n("Slow (5 strokes per second)")},
-        {GigaTimelapse::NormalSpeed, i18n("Normal (12 strokes per second)")},
-        {GigaTimelapse::FastSpeed, i18n("Fast (30 strokes per second)")},
+        {GigaTimelapse::SlowSpeed, i18n("Slow")},
+        {GigaTimelapse::NormalSpeed, i18n("Normal")},
+        {GigaTimelapse::FastSpeed, i18n("Fast")},
     };
     for (const auto &entry : speeds) {
         QAction *a = speedMenu->addAction(entry.second);
@@ -306,7 +306,29 @@ void GigaTimelapseButton::rebuildMenu()
         });
     }
     speedMenu->addSeparator();
-    speedMenu->addAction(i18n("Used when exporting. Each stroke is one frame of the recording."))->setEnabled(false);
+    speedMenu->addAction(i18n("Used when exporting. Lines being drawn: about 3x, 6x or 12x your drawing speed."))->setEnabled(false);
+    speedMenu->addAction(i18n("Whole strokes: 5, 12 or 30 strokes per second. Pauses are always cut."))->setEnabled(false);
+
+    QMenu *detailMenu = m_menu->addMenu(i18n("Detail"));
+    QActionGroup *detailGroup = new QActionGroup(detailMenu);
+    const QList<QPair<GigaTimelapse::Detail, QString>> details = {
+        {GigaTimelapse::LinesBeingDrawn, i18n("Show Lines Being Drawn")},
+        {GigaTimelapse::WholeStrokes, i18n("Whole Strokes")},
+    };
+    for (const auto &entry : details) {
+        QAction *a = detailMenu->addAction(entry.second);
+        a->setCheckable(true);
+        a->setChecked(entry.first == GigaTimelapse::detail());
+        detailGroup->addAction(a);
+        const GigaTimelapse::Detail value = entry.first;
+        connect(a, &QAction::triggered, this, [this, value]() {
+            GigaTimelapse::setDetail(value);
+            refresh();
+        });
+    }
+    detailMenu->addSeparator();
+    detailMenu->addAction(i18n("Lines being drawn: a frame every 0.25 s while you draw, lines grow in the video."))->setEnabled(false);
+    detailMenu->addAction(i18n("Whole strokes: one frame per finished stroke (smaller files)."))->setEnabled(false);
 
     QAction *autoRec = m_menu->addAction(i18n("Record New Documents Automatically"));
     autoRec->setCheckable(true);

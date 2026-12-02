@@ -61,6 +61,7 @@
 #include "kis_node_manager.h"
 #include "kis_coordinates_converter.h"
 #include <kis_image.h>
+#include <kis_simple_stroke_strategy.h>
 #include <kis_paint_device.h>
 #include <QCryptographicHash>
 #include "GigaBackgroundMemoryTrimmer.h"
@@ -4947,6 +4948,11 @@ void testTimelapse(KisMainWindow *w)
     report(record != nullptr, "record-action", QString());
     if (!record) return;
 
+    // The checks below count one frame per change (Whole Strokes); "Show
+    // Lines Being Drawn" is checked further down.
+    const GigaTimelapse::Detail wasDetail = GigaTimelapse::detail();
+    GigaTimelapse::setDetail(GigaTimelapse::WholeStrokes);
+
     KisNodeSP layer = new KisPaintLayer(image, QStringLiteral("Paint"), OPACITY_OPAQUE_U8);
     image->addNode(layer, image->root());
     int stamp = 0;
@@ -5093,6 +5099,57 @@ void testTimelapse(KisMainWindow *w)
         info(QStringLiteral("frame after export arrived after %1 ms extra").arg(waited.elapsed()));
     }
     report(t->frameCount(doc) >= total + 1, "frames-after-export", QStringLiteral("%1 -> %2").arg(total).arg(t->frameCount(doc)));
+
+    // A long stroke: the image is busy (a stroke is open) while the picture
+    // keeps changing for ~1.5 s. Lines Being Drawn takes frames during it,
+    // Whole Strokes doesn't.
+    int strokeRow = 0;
+    auto longStroke = [&]() {
+        const QColor color = strokeRow ? Qt::darkGreen : Qt::darkBlue; // each run must change the picture
+        const int y = 600 + 100 * strokeRow++;
+        KisStrokeId id = image->startStroke(new KisSimpleStrokeStrategy(QLatin1String("giga-test-long-stroke")));
+        QElapsedTimer timer; timer.start();
+        int step = 0;
+        while (timer.elapsed() < 1500) {
+            const QRect r(100 + step * 30, y, 60, 60);
+            layer->paintDevice()->fill(r, KoColor(color, layer->paintDevice()->colorSpace()));
+            layer->setDirty(r);
+            ++step;
+            for (int i = 0; i < 5; ++i) { pump(1); QThread::msleep(10); }
+        }
+        image->endStroke(id);
+        image->waitForDone();
+        for (int i = 0; i < 15; ++i) { pump(2); QThread::msleep(50); }
+    };
+    {
+        const int before = t->drawingFrames();
+        longStroke();
+        report(t->drawingFrames() == before, "whole-strokes-no-frames-mid-stroke", QString::number(t->drawingFrames() - before));
+    }
+    GigaTimelapse::setDetail(GigaTimelapse::LinesBeingDrawn);
+    {
+        const int before = t->drawingFrames();
+        const int framesBefore = t->frameCount(doc);
+        longStroke();
+        const int during = t->drawingFrames() - before;
+        // 1.5 s at one every 0.25 s = up to 6 (fewer if a shrink is still running).
+        report(during >= 3 && during <= 7, "lines-being-drawn-frames", QStringLiteral("%1 frames during the stroke").arg(during));
+        // (The settled frame after the stroke is skipped when the last snapshot already shows it.)
+        report(t->frameCount(doc) >= framesBefore + during, "lines-being-drawn-recorded",
+               QStringLiteral("%1 -> %2").arg(framesBefore).arg(t->frameCount(doc)));
+        info(QStringLiteral("snapshot: copy %1 us (GUI thread), shrink %2 ms (pool thread), image %3x%4")
+                 .arg(t->lastSnapshotCopyUs()).arg(t->lastSnapshotShrinkMs()).arg(image->width()).arg(image->height()));
+        report(t->lastSnapshotCopyUs() < 5000, "snapshot-copy-cheap", QStringLiteral("%1 us").arg(t->lastSnapshotCopyUs()));
+    }
+    {
+        // Mixed parts (whole strokes + lines being drawn) export with each part's own rate.
+        GigaTimelapse::setPlaybackSpeed(GigaTimelapse::NormalSpeed);
+        QString mixedPath;
+        const bool mixedOk = runExport(GigaTimelapse::FullLength, &mixedPath);
+        const QStringList f = probeVideo(mixedPath).split(QLatin1Char(','));
+        report(mixedOk && f.value(2).toInt() > 90, "export-mixed-parts", QStringLiteral("%1 frames").arg(f.value(2)));
+    }
+    GigaTimelapse::setDetail(wasDetail);
 
     // Save, close, reopen: same recording, recording resumes.
     const QString kra = QDir::home().filePath(QStringLiteral("timelapse-test.kra"));

@@ -1224,6 +1224,17 @@ Judge text work by "no new failures": `ctest -R "[Tt]ext|[Ff]ont|[Ss]vg"`.
   adds `setpts=PTS*30/speed,fps=30` after concat (frames repeated, video stays 30 fps). 30 s export = fit into 30 s
   but never slower than Slow. Export is always .mp4 (also the vp9/mpeg4 fallbacks). Button shows recording time
   (not video length: one stroke = 1/30 s made it sit at 0:00), dot blinks, start/pause floating message.
+- **Detail "Show lines being drawn"** (KisConfig `gigaTimelapseDetail`, default; "Whole strokes" = idle task only):
+  `m_snapshotTimer` (250 ms, runs while any document records) → if the image changed (`sigImageUpdated`, Direct
+  connection that only sets a shared atomic flag) and is **not** idle (stroke running; idle → the idle task takes the
+  settled frame), clone the projection with makeCloneFromRough in the GUI thread (~0.7 ms on 3000×1500) and shrink it
+  in `m_snapshotPool` (1 thread) with `shrinkDevice()`: bands of 64 output rows, convertToQImage per band + Qt smooth
+  scale (9 ms; Krita's createThumbnailUncached reads pixel by pixel: 213 ms). One snapshot in flight per document.
+  Frames carry their capture time (`m_clock`); addFrame drops one older than the newest added (a late snapshot after
+  the settled frame). Each part stores `drawing=` in info.ini; changing Detail closes the current parts. Export times
+  each part with its own rate: `framesPerSecond(speed, drawing)` = strokes 5/12/30, drawing 12/24/48 (≈3×/6×/12×
+  drawing speed at 4 snapshots/s), via per-part `setpts=PTS*30/rate,fps=30` before concat; 30 s export scales all
+  parts by max(slowLength/30, 1).
 - **Krita Recorder fixes** (`plugins/dockers/recorder/recorder_writer.*`): onTimer (GUI) clones the projection
   (makeCloneFromRough = COW tiles, ~0.6 ms) and hands it to the writer (setPendingFrame); writers own copies of the
   settings, never touch canvas/image locks; clearWriterPool waits 300 ms, then adopts busy threads (released on
