@@ -128,6 +128,10 @@ public:
     // Giga Sketch: round brush sizes to whole pixels (GigaBrushSize), added in code
     QCheckBox *m_chkGigaRoundBrushSize {nullptr};
 
+    // Giga Sketch: what the eraser toggle (E) does: erase with the selected
+    // brush, or swap to a separate eraser brush (config gigaSeparateEraser), added in code
+    QComboBox *m_cmbGigaEraserMode {nullptr};
+
     // Giga Sketch: sticky notes from every tool / fade while painting (GigaNoteInteraction), added in code
     QComboBox *m_cmbGigaNotesAnyTool {nullptr};
     QCheckBox *m_chkGigaNotesFade {nullptr};

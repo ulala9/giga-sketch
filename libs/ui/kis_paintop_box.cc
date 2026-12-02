@@ -1143,9 +1143,11 @@ void KisPaintopBox::slotColorSpaceChanged(const KoColorSpace* colorSpace)
 
 void KisPaintopBox::slotToggleEraseMode(bool checked)
 {
-    // Giga Sketch: eraser with its own brush (config gigaSeparateEraser).
+    // Giga Sketch: eraser with its own brush, only when chosen in Preferences >
+    // General > Tools > "Eraser (E)" (config gigaSeparateEraser, default off =
+    // Krita's toggle: the selected brush just erases).
     if (!m_gigaSwappingEraser && m_resourceProvider->eraserMode() != checked
-            && KisConfig(true).readEntry<bool>("gigaSeparateEraser", true)) {
+            && KisConfig(true).readEntry<bool>("gigaSeparateEraser", false)) {
         gigaSwapEraserBrush(checked);
         return;
     }
