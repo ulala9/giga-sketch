@@ -1276,3 +1276,47 @@ Judge text work by "no new failures": `ctest -R "[Tt]ext|[Ff]ont|[Ss]vg"`.
   dependent, the fixes are from reading the code.
 - Self-tests `timelapse`, `recorder`. Closing a *second* view in a self-test can segfault in
   KisShortcutMatcher::forceDeactivateAllActions (tool proxy null) — Krita, test-only path; the test leaves it open.
+
+## Photoshop UX batch (2026-12-02, pending hand test)
+Picked by the user from a suggestion list (1 smart guides, 2 selection bar, 3 brush HUD, 5 layers panel, 9 sampler
+ring). Item 9 already exists in Krita 6: Color Sampler preview style "Circle" (default) = new color top half, old
+bottom half (`libs/ui/tool/KisAsyncColorSamplerHelper.cpp`, Preferences > Cursor). Item 5's Ctrl+click thumbnail
+(select opaque), Shift+click eye (solo, Krita "stasis") and the thumbnail size slider (layer panel menu) also exist.
+- **Clipping** (`feature/layers-alt-clicks`): `libs/ui/GigaClipping.{h,cpp}`. Krita's Inherit Alpha
+  (`KisLayer::alphaChannelDisabled`) clips to everything below *in the group*, so over a background nothing happens.
+  Clip: base = first unclipped layer at/below the lower row; if something lies below the base, base..upper go into a
+  new group "<base> clip"; if the lower row is a clip group (unclipped bottom child, all others clipped) the upper
+  layer joins it. One KisProcessingApplicator (one undo step). Move commands record prev parent/above at
+  construction, so they're applied top layer first to index 0 (undo puts the base back first).
+  NodeView: `gigaClipTargetAt` (±max(3, row/6) px around a row edge, column 0, siblings only),
+  hover line in `paintEvent` (palette Highlight), cursor drawn in code. NodeDelegate: Alt+click eye → Shift
+  (both the eye column and a row's visibility icon). Headless the Layers list stays empty (no canvas observer), so
+  the self-test `clipping` calls GigaClipping directly.
+- **Brush HUD** (`feature/brush-hud`): `libs/ui/input/GigaCanvasHud.{h,cpp}`: input actions "Giga Brush Size and
+  Hardness" (Alt+right) and "Giga Color Picker HUD" (Alt+Shift+right), priority 2 (below Alternate Invocation's 9,
+  so Alt alone keeps the sampler cursor). Size axis forwards KisTool::AlternateChangeSize to the tool (same path
+  as Shift+drag: outline pinned, resize speed, rounding), y pinned to the start. Hardness = KoCanvasResource::Fade
+  (round auto tips only: `GigaBrushPopup::presetHasHardness`), 250 px of travel = 0..100%. `GigaHudOverlay` = a
+  transparent, input-less child of the canvas widget. Input profiles: user profiles in
+  `~/.local/share/gigasketch/input/` override the shipped ones; `loadProfiles` now fills in actions whose id starts
+  with "Giga" from the shipped copy when the local file lacks the group (side effect: removing all shortcuts of a
+  Giga action in Preferences doesn't stick — the default comes back). Self-test `brushhud` drives the actions
+  directly (synthetic events don't reach the input manager).
+- **Selection bar** (`feature/selection-bar`): `libs/ui/GigaSelectionBar.{h,cpp}`, made in KisView's constructor,
+  child of the KisView (survives canvas widget swaps), event filter on the canvas widget (press hides, release
+  shows after 200 ms). Updates: `undoAdapter()->selectionChanged`, `KisCanvas2::sigCanvasStateChanged`,
+  `KoToolManager::changedTool` (hidden with KisToolTransform). Bounds = `globalSelection()->selectedExactRect()`
+  read only when `image->isIdle(true)`; **don't use tryBarrierLock for reads like this**: lock/unlock is seen as
+  image activity by idle tasks (suspected timelapse interference). Buttons trigger actions by name
+  (`fill_selection_foreground_color`, `clear`, `copy_selection_to_new_layer`, `featherselection`,
+  `invert_selection`, `deselect`) or switch to the Transform tool. Config `gigaSelectionBar`. Self-test `selectionbar`.
+- **Smart guides** (`feature/smart-guides`): `libs/ui/tool/GigaSmartGuides.{h,cpp}` (collect / snap / paint).
+  Move tool: targets collected lazily on the first drag event once the moved layers are known — without a selection
+  the MoveStrokeStrategy picks layers itself and reports them via `sigLayersPicked` (slotStrokePickedLayers);
+  collecting earlier made a layer snap to its own old bounds. Snapping applied to `pos` after applyModifiers (Shift
+  axis lock: only the moving axis snaps), lines + "X/Y moved" label in `paint()`. Free transform: targets in
+  beginPrimaryAction (MOVE only, `transaction.transformedNodes()` excluded), snap the transformed bounds
+  (finalTransform of the convex hull/original rect) after setTransformedCenter; readouts for move / scale (W/H and
+  %) / rotate (degrees). Ctrl held (queryKeyboardModifiers) = no snap. Threshold 6 screen px. Config
+  `gigaSmartGuides`. Headless, a Move tool drag never moves the layer (even with guides off), so self-test
+  `smartguides` checks the math and preference only.

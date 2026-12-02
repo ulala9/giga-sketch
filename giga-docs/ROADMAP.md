@@ -4,7 +4,7 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-12-02 (Board F-to-focus merged; nothing pending; next: ask the user)
+Last updated: 2026-12-02 (Photoshop UX batch built, 4 branches pending the user's hand test)
 
 ## Resume here
 - **2026-12-02: everything that was waiting in giga-test is merged** (user: "I've tested it all. you can merge it"):
@@ -13,8 +13,12 @@ Last updated: 2026-12-02 (Board F-to-focus merged; nothing pending; next: ask th
   the 9 Phase 7 branches, `feature/giga-tool-icons` (batch 2). Nothing is pending; giga-test = giga-main.
 - **Phase 8** is done apart from item 6 (infinite canvas, postponed by the user). Items 4 (line cleanup) and 5 (pose
   mannequin) skipped by the user 2026-12-02.
-- **Next:** ask the user. Open options: the not-picked
-  list (perspective guide setup, sketchbook gallery home, stroke eraser, touch gestures), the infinite canvas.
+- **2026-12-02 later: Photoshop UX batch built** (user picked 1, 2, 3, 5, 9 from a suggestion list: "implement all
+  those"). Waiting in giga-test for the user's hand test: `feature/layers-alt-clicks`, `feature/brush-hud`,
+  `feature/selection-bar`, `feature/smart-guides` (see Phase 4 "Photoshop UX batch"). Item 9 (sampler ring) already
+  exists in Krita (Color Sampler preview "Circle"), nothing built.
+- **Next:** the user's test of the batch, then merge. Other open options: the not-picked list (perspective guide
+  setup, sketchbook gallery home, stroke eraser, touch gestures), the infinite canvas.
 - Repo state: everything merged and pushed (2026-12-02: refboard-focus-key, the 18 branches above; 2026-12-01: timelapse-button, check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
   refboard-scale, american-spelling; 2026-11-18: brush-size-rounding; 2026-11-17: background-memory-trim, brush-popup, tool-context-menus, layers-delete-right; 2026-11-16: annotations, blender-layer-transform, plus earlier
   transform-last-stroke, stroke-points(-proportional), refboard-image-search, refboard-delete-key; all hand-tested).
@@ -26,7 +30,7 @@ Last updated: 2026-12-02 (Board F-to-focus merged; nothing pending; next: ask th
   feature branch: `git switch giga-test && git merge --no-ff <branch>` → `ninja install`, so the user always tests
   everything at once. After a feature merges into `giga-main`: merge `giga-main` into `giga-test`. If `giga-test`
   gets messy, recreate it: `git branch -D giga-test`, start from `giga-main`, re-merge the pending branches.
-  Pending in `giga-test` now: nothing (2026-12-02). The old Blob *layer* is kept only as branch `archive/blob-layer`.
+  Pending in `giga-test` now (2026-12-02): layers-alt-clicks, brush-hud, selection-bar, smart-guides. The old Blob *layer* is kept only as branch `archive/blob-layer`.
   To avoid full rebuilds, merges into `giga-test` can be recorded without touching files (see NOTES.md "giga-test without rebuilds").
 - Edit ROADMAP/NOTES on `giga-main` in a side worktree (`git worktree add <scratch> giga-main`) to avoid branch
   switches in the build checkout (they touch file times → long rebuilds).
@@ -107,6 +111,26 @@ Last updated: 2026-12-02 (Board F-to-focus merged; nothing pending; next: ask th
     selection's bottom-right corner (right = softer), vector selections too; Preferences > General > Tools "Feather a
     selection". Self-test `selectfeather`.
   - E erases with the selected brush by default (`feature/eraser-mode-choice`). Self-test `eraser`.
+- [ ] **Photoshop UX batch** (built 2026-12-02, pending hand test; merge order doesn't matter, conflicts only in
+  GigaSelfTest.cpp / libs/ui/CMakeLists.txt / kis_dlg_preferences.{h,cc}, all additive):
+  - `feature/layers-alt-clicks`: Layers panel Alt+hover/click on the line between two layers = clipping mask
+    (groups base+clipped layers when other layers lie below, so it clips to just that layer), again = release;
+    Alt+click eye = solo (Krita's Shift+click). Self-test `clipping`. Check: hover line + cursor with Alt, clip over a
+    background, clip a second layer onto the same base (joins the group), release, undo/redo, groups, locked layers.
+  - `feature/brush-hud`: Alt+right-drag on the canvas: sideways = size (like Shift+drag), up/down = hardness (red
+    disc preview, up = harder); Alt+Shift+right-drag = color square + hue strip at the pointer, release keeps,
+    release outside = old color back. Giga Sketch input profile; old saved profiles get it automatically.
+    Self-test `brushhud`. Check: pen + mouse, KWin doesn't grab Alt+right (Plasma 6 uses Meta by default), hardness
+    on a picture brush (says it has none), color picker near canvas edges, right-click popup still works.
+  - `feature/selection-bar`: bar under the selection: Fill, Erase, Copy to Layer, Feather..., Invert, Transform,
+    Deselect, close; hides while drawing / with Transform. Preferences > General > Tools "Selection bar".
+    Self-test `selectionbar`. Check: position with small/large/off-screen selections, rotated canvas, lag while
+    painting inside a big selection, local selection masks (bar follows only the global selection).
+  - `feature/smart-guides`: Move tool + Transform (move) snap edges/centers to the canvas and other visible layers
+    (magenta line), Ctrl = free; readouts: X/Y moved, W/H % while scaling, angle while rotating. Preferences >
+    General > Tools "Smart guides". Self-test `smartguides` (math only: tool drags don't run headless). Check: snap
+    feel at several zooms, many layers (pause at drag start?), moving a selection's pixels, groups, Shift axis lock,
+    Ctrl, readouts.
 - [x] Canvas look: dark surround, finer checkerboard, blue grid, Grid "Draw on" (`feature/procreate-canvas-look`, merged 2026-11-15)
 - [x] User shortcut on Alt+<letter> beats a menu's Alt+letter (`fix/shortcut-beats-menu-letter`, merged 2026-11-15)
 - [x] Taskbar icon: WM_CLASS `gigasketch` set before the app starts (`fix/taskbar-icon`)
@@ -321,10 +345,18 @@ Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery hom
 - After a crash/power loss: a 0-byte `build/libs/ui/kritaui_autogen/include/moc_*.cpp` causes link errors
   (`undefined reference to vtable/staticMetaObject`). Delete it and `touch` its header, then rebuild (2026-11-15).
 - Pre-existing upstream test failures (not ours): TestSvgParser/Cloned/RoundTrip, SvgTextCursorTest RTL/vertical.
+- Flaky self-tests (2026-12-02): `timelapse` frames-after-canvas-resize fails ~1 run in 3; `brushstab`
+  brushstab-written-to-brush fails in the full run only (wait(700) timing), passes alone.
 
 ## Backlog / ideas (not scheduled)
 
 ## Decisions log
+- 2026-12-02: Photoshop UX batch (user: "implement all those" for 1, 2, 3, 5, 9). Clipping = Inherit Alpha plus an
+  automatic group when other layers lie below the base (Krita's Inherit Alpha alone clips to the whole group).
+  Brush HUD: the drag picks one axis (size or hardness) for its whole length instead of changing both like
+  Photoshop; up = harder. Color HUD: release outside the panel = cancel. Selection bar follows the global selection
+  only. Smart guides snap to canvas + other layers' bounds (not guides/grid, which Krita's own snapping covers),
+  Ctrl = off, magenta lines; on by default.
 - 2026-12-02: All giga-test branches merged at once after the user's test. Merged in the side worktree with
   additive conflict resolution, then the code was checked identical to giga-test (the build the user tested).
 - 2026-12-01: Timelapse records lines being drawn by default (user: Krita's recording "didn't just slap down the
