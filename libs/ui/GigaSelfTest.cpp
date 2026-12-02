@@ -150,6 +150,11 @@
 #include <QMouseEvent>
 #include <GigaBackgroundLayer.h>
 #include "GigaBackgroundLayerActions.h"
+#include <QTreeView>
+#include "GigaClipping.h"
+#include "kis_node_filter_proxy_model.h"
+#include "kis_node_model.h"
+#include "KisApplication.h"
 #include <QPainter>
 #include <QPointer>
 #include <QStatusBar>
@@ -6631,6 +6636,109 @@ void testBackgroundLayer(KisMainWindow *w)
     }
     layer->setNodeProperty(GigaBackgroundLayer::propertyId().id(), true);
 
+    // Layers panel, real clicks. The panel's rows come from synchronized events that
+    // KisApplication postpones while a test runs inside a timer callback: deliver them.
+    KisNodeSP other = new KisPaintLayer(image, QStringLiteral("Other"), OPACITY_OPAQUE_U8);
+    image->addNode(other, image->root());
+    image->waitForDone();
+    if (QDockWidget *layers = w->dockWidget(QStringLiteral("KisLayerBox"))) {
+        layers->show();
+        layers->raise();
+    }
+    QTreeView *list = w->findChild<QTreeView *>(QStringLiteral("listLayers"));
+    {
+        QElapsedTimer t;
+        t.start();
+        while (list && list->model() && list->model()->rowCount() < 3 && t.elapsed() < 3000) {
+            if (KisApplication *app = qobject_cast<KisApplication *>(qApp)) app->processPostponedSynchronizationEvents();
+            pump(2);
+        }
+    }
+    const int rows = list && list->model() ? list->model()->rowCount() : -1;
+    report(rows == 3, "bglayer-panel-rows", QString::number(rows));
+    if (rows == 3) {
+        list->setColumnWidth(0, qMax(list->columnWidth(0), 200));
+        pump(5);
+        KisNodeFilterProxyModel *proxy = qobject_cast<KisNodeFilterProxyModel *>(list->model());
+        auto nodeAt = [&](int row) { return proxy ? proxy->nodeFromIndex(list->model()->index(row, 0)) : KisNodeSP(); };
+        // Rows top to bottom: Other, Paint, Background
+        int rowOther = -1, rowPaint = -1;
+        for (int r = 0; r < 3; ++r) {
+            if (nodeAt(r) == other) rowOther = r;
+            if (nodeAt(r) == layer) rowPaint = r;
+        }
+        auto altClick = [&](const QPoint &at) {
+            QMouseEvent press(QEvent::MouseButtonPress, at, list->viewport()->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::AltModifier);
+            QCoreApplication::sendEvent(list->viewport(), &press);
+            QMouseEvent release(QEvent::MouseButtonRelease, at, list->viewport()->mapToGlobal(at), Qt::LeftButton, Qt::NoButton, Qt::AltModifier);
+            QCoreApplication::sendEvent(list->viewport(), &release);
+            if (KisApplication *app = qobject_cast<KisApplication *>(qApp)) app->processPostponedSynchronizationEvents();
+            pump(5);
+            image->waitForDone();
+            pump(5);
+        };
+        auto state = [&]() {
+            return QStringLiteral("other %1 paint %2 background %3 isolated %4").arg(other->visible()).arg(layer->visible())
+                .arg(bottom->visible()).arg(image->isIsolatingLayer() || image->isIsolatingGroup());
+        };
+        layer->setNodeProperty(GigaBackgroundLayer::propertyId().id(), false); // only Background is flagged here
+        {
+            const QRect eyeOther = list->visualRect(list->model()->index(rowOther, 1));
+            auto shiftClick = [&](const QPoint &at) {
+                QMouseEvent press(QEvent::MouseButtonPress, at, list->viewport()->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::ShiftModifier);
+                QCoreApplication::sendEvent(list->viewport(), &press);
+                QMouseEvent release(QEvent::MouseButtonRelease, at, list->viewport()->mapToGlobal(at), Qt::LeftButton, Qt::NoButton, Qt::ShiftModifier);
+                QCoreApplication::sendEvent(list->viewport(), &release);
+                if (KisApplication *app = qobject_cast<KisApplication *>(qApp)) app->processPostponedSynchronizationEvents();
+                pump(5);
+                image->waitForDone();
+                pump(5);
+            };
+            shiftClick(eyeOther.center());
+            report(other->visible() && !layer->visible() && bottom->visible(), "bglayer-shiftclick-eye-solo", state());
+            shiftClick(eyeOther.center());
+            report(other->visible() && layer->visible() && bottom->visible(), "bglayer-shiftclick-eye-restore", state());
+        }
+        // Alt+click on the "Other" row's name (Photoshop: show only this layer)
+        const QRect r = list->visualRect(list->model()->index(rowOther, 0));
+        altClick(QPoint(r.left() + r.width() / 2, r.center().y()));
+        report(other->visible() && !layer->visible() && bottom->visible() && !(image->isIsolatingLayer()),
+               "bglayer-altclick-row-solo", state());
+        altClick(QPoint(r.left() + r.width() / 2, r.center().y()));
+        report(other->visible() && layer->visible() && bottom->visible(), "bglayer-altclick-row-restore", state());
+        // Alt+click on the "Paint" row's eye
+        const QRect eye = list->visualRect(list->model()->index(rowPaint, 1 /* NodeView::VISIBILITY_COL */));
+        altClick(eye.center());
+        report(!other->visible() && layer->visible() && bottom->visible(), "bglayer-altclick-eye-solo", state());
+        altClick(eye.center());
+        report(other->visible() && layer->visible() && bottom->visible(), "bglayer-altclick-eye-restore", state());
+        // Solo moves to another layer, then back: the original states come back
+        const QRect rPaint = list->visualRect(list->model()->index(rowPaint, 0));
+        altClick(QPoint(r.left() + r.width() / 2, r.center().y()));
+        altClick(QPoint(rPaint.left() + rPaint.width() / 2, rPaint.center().y()));
+        report(!other->visible() && layer->visible() && bottom->visible(), "bglayer-solo-moves", state());
+        altClick(QPoint(rPaint.left() + rPaint.width() / 2, rPaint.center().y()));
+        report(other->visible() && layer->visible() && bottom->visible(), "bglayer-solo-moves-restore", state());
+        // A hidden background stays hidden through a solo and its restore
+        bottom->setVisible(false);
+        image->waitForDone();
+        pump(5);
+        altClick(QPoint(r.left() + r.width() / 2, r.center().y()));
+        report(other->visible() && !layer->visible() && !bottom->visible(), "bglayer-hidden-stays-hidden", state());
+        altClick(QPoint(r.left() + r.width() / 2, r.center().y()));
+        report(other->visible() && layer->visible() && !bottom->visible(), "bglayer-hidden-restore", state());
+        bottom->setVisible(true);
+        image->waitForDone();
+        pump(5);
+        // Krita's isolate mode as the preference
+        GigaClipping::setAltClickSolo(false);
+        altClick(QPoint(r.left() + r.width() / 2, r.center().y()));
+        report(image->isIsolatingLayer(), "bglayer-altclick-pref-isolate", state());
+        altClick(QPoint(r.left() + r.width() / 2, r.center().y()));
+        GigaClipping::setAltClickSolo(true);
+        report(!image->isIsolatingLayer(), "bglayer-altclick-pref-isolate-off", state());
+    }
+
     const QString kra = QDir::home().filePath(QStringLiteral("bglayer-test.kra"));
     const bool saved = doc->exportDocumentSync(kra, "application/x-krita");
     KisDocument *reopened = KisPart::instance()->createDocument();
@@ -6641,8 +6749,125 @@ void testBackgroundLayer(KisMainWindow *w)
             if (GigaBackgroundLayer::isBackground(node)) ++count;
         });
     }
-    report(opened && count == 2, "bglayer-kra-roundtrip", QStringLiteral("saved %1 opened %2 marked %3").arg(saved).arg(opened).arg(count));
+    report(opened && count == 1, "bglayer-kra-roundtrip", QStringLiteral("saved %1 opened %2 marked %3").arg(saved).arg(opened).arg(count));
     delete reopened;
+
+}
+
+// Giga Sketch: Alt+click between layers = clipping mask (GigaClipping), Alt+click eye = solo.
+void testClipping(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    if (!doc || !view) { report(false, "setup", QStringLiteral("no document/view")); return; }
+    w->setActiveView(view);
+    view->viewManager()->setCurrentView(view);
+    pump(10);
+
+    KisImageSP image = doc->image();
+    // background (white) | Base: black square | Color: red everywhere
+    KisNodeSP base = new KisPaintLayer(image, QStringLiteral("Base"), OPACITY_OPAQUE_U8);
+    KisNodeSP color = new KisPaintLayer(image, QStringLiteral("Color"), OPACITY_OPAQUE_U8);
+    image->addNode(base, image->root());
+    image->addNode(color, image->root());
+    const QRect square(900, 650, 200, 200);
+    const KoColorSpace *cs = base->paintDevice()->colorSpace();
+    base->paintDevice()->fill(square, KoColor(Qt::black, cs));
+    color->paintDevice()->fill(image->bounds(), KoColor(Qt::red, cs));
+    base->setDirty();
+    color->setDirty();
+    image->waitForDone();
+    pump(5);
+
+    auto pixel = [&](const QPoint &pt) {
+        image->waitForDone();
+        QColor c;
+        image->projection()->pixel(pt.x(), pt.y(), &c);
+        return c;
+    };
+    const QPoint inside = square.center();
+    const QPoint outside(100, 100);
+    report(pixel(outside).red() > 200 && pixel(outside).green() < 40, "clip-before-red-everywhere",
+           pixel(outside).name());
+
+    // Find the Layers panel's list and Alt+click the line between Color and Base.
+    if (QDockWidget *layers = w->dockWidget(QStringLiteral("KisLayerBox"))) {
+        layers->show();
+        layers->raise();
+        pump(10);
+    }
+    QTreeView *list = w->findChild<QTreeView *>(QStringLiteral("listLayers"));
+    {
+        QElapsedTimer t;
+        t.start();
+        while (list && list->model() && list->model()->rowCount() == 0 && t.elapsed() < 3000) pump(5);
+    }
+    info(QStringLiteral("layers list %1 visible %2 rows %3").arg(list != nullptr).arg(list && list->isVisible())
+             .arg(list && list->model() ? list->model()->rowCount() : -1));
+    bool clickedInPanel = false;
+    if (list && list->isVisible() && list->model()) {
+        list->expandAll();
+        pump(5);
+        // Rows top to bottom: Color, Base, Background
+        const QModelIndex top = list->model()->index(0, 0);
+        const QRect r = list->visualRect(top);
+        if (r.isValid()) {
+            const QPoint at(r.center().x(), r.bottom());
+            QMouseEvent move(QEvent::MouseMove, at, list->viewport()->mapToGlobal(at), Qt::NoButton, Qt::NoButton, Qt::AltModifier);
+            QCoreApplication::sendEvent(list->viewport(), &move);
+            pump(2);
+            report(list->viewport()->cursor().shape() == Qt::BitmapCursor, "clip-hover-cursor", QString());
+            QMouseEvent press(QEvent::MouseButtonPress, at, list->viewport()->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::AltModifier);
+            QCoreApplication::sendEvent(list->viewport(), &press);
+            QMouseEvent release(QEvent::MouseButtonRelease, at, list->viewport()->mapToGlobal(at), Qt::LeftButton, Qt::NoButton, Qt::AltModifier);
+            QCoreApplication::sendEvent(list->viewport(), &release);
+            clickedInPanel = true;
+        }
+    }
+    if (!clickedInPanel) {
+        info(QStringLiteral("Layers list empty (headless), calling GigaClipping directly"));
+        GigaClipping::toggle(color, base);
+    }
+    pump(10);
+    image->waitForDone();
+    pump(5);
+
+    KisLayer *colorLayer = qobject_cast<KisLayer *>(color.data());
+    report(colorLayer && colorLayer->alphaChannelDisabled(), "clip-inherit-alpha-on", QString());
+    report(color->parent() && color->parent() == base->parent() && color->parent() != image->root()
+               && GigaClipping::isClipGroup(color->parent()),
+           "clip-group-made", color->parent() ? color->parent()->name() : QStringLiteral("none"));
+    report(pixel(inside).red() > 200 && pixel(inside).green() < 40, "clip-inside-red", pixel(inside).name());
+    report(pixel(outside).lightness() > 240, "clip-outside-background", pixel(outside).name());
+    report(doc->undoStack()->undoText() == i18n("Create Clipping Mask"), "clip-one-undo-step", doc->undoStack()->undoText());
+
+    // A second layer clipped onto the clip group joins it.
+    KisNodeSP shade = new KisPaintLayer(image, QStringLiteral("Shade"), OPACITY_OPAQUE_U8);
+    image->addNode(shade, image->root());
+    image->waitForDone();
+    GigaClipping::toggle(shade, color->parent());
+    image->waitForDone();
+    pump(5);
+    report(shade->parent() == color->parent() && shade->parent()->lastChild() == shade, "clip-joins-group",
+           shade->parent() ? shade->parent()->name() : QString());
+    doc->undoStack()->undo();
+    image->waitForDone();
+    pump(5);
+
+    // Release: Inherit Alpha off again
+    GigaClipping::toggle(color, base);
+    image->waitForDone();
+    pump(5);
+    report(colorLayer && !colorLayer->alphaChannelDisabled(), "clip-release", doc->undoStack()->undoText());
+    for (int i = 0; i < 2; ++i) {
+        info(QStringLiteral("undo: %1").arg(doc->undoStack()->undoText()));
+        doc->undoStack()->undo();
+        image->waitForDone();
+        pump(10);
+    }
+    report(color->parent() == image->root() && base->parent() == image->root() && colorLayer
+               && !colorLayer->alphaChannelDisabled(),
+           "clip-undo-restores", color->parent() ? color->parent()->name() : QString());
 }
 
 void testSketchLayer(KisMainWindow *w)
@@ -7238,6 +7463,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("layerbuttons"), testLayerButtons},
         {QStringLiteral("sketchlayer"), testSketchLayer},
         {QStringLiteral("backgroundlayer"), testBackgroundLayer},
+        {QStringLiteral("clipping"), testClipping},
         {QStringLiteral("checkview"), testCheckView},
         {QStringLiteral("timelapse"), testTimelapse},
         {QStringLiteral("recorder"), testRecorder},
