@@ -1,0 +1,51 @@
+Giga Sketch: fix a crash when opening G'MIC-Qt (seen with 3.7.2.2, Qt 6.11).
+
+When a preview is aborted because a newer one starts, its "finished" signal
+may already be queued. The slot then runs with _filterThread == nullptr (or
+pointing at the newer thread) and crashes in QThread::isRunning(). Ignore
+finished messages that don't come from the current thread.
+
+--- a/src/GmicProcessor.cpp
++++ b/src/GmicProcessor.cpp
+@@ -353,7 +353,12 @@
+ 
+ void GmicProcessor::onGUIDynamismThreadFinished()
+ {
+-  Q_ASSERT_X(_filterThread, __PRETTY_FUNCTION__, "No filter thread");
++  // Giga Sketch: a "finished" message can still be queued from a thread that
++  // was aborted in the meantime (_filterThread is then null or a newer thread).
++  // Ignore it instead of crashing.
++  if (!_filterThread || (sender() && sender() != _filterThread)) {
++    return;
++  }
+   if (_filterThread->isRunning()) {
+     return;
+   }
+@@ -381,7 +386,12 @@
+ 
+ void GmicProcessor::onPreviewThreadFinished()
+ {
+-  Q_ASSERT_X(_filterThread, __PRETTY_FUNCTION__, "No filter thread");
++  // Giga Sketch: a "finished" message can still be queued from a thread that
++  // was aborted in the meantime (_filterThread is then null or a newer thread).
++  // Ignore it instead of crashing.
++  if (!_filterThread || (sender() && sender() != _filterThread)) {
++    return;
++  }
+   if (_filterThread->isRunning()) {
+     return;
+   }
+@@ -425,7 +435,12 @@
+ 
+ void GmicProcessor::onApplyThreadFinished()
+ {
+-  Q_ASSERT_X(_filterThread, __PRETTY_FUNCTION__, "No filter thread");
++  // Giga Sketch: a "finished" message can still be queued from a thread that
++  // was aborted in the meantime (_filterThread is then null or a newer thread).
++  // Ignore it instead of crashing.
++  if (!_filterThread || (sender() && sender() != _filterThread)) {
++    return;
++  }
+   Q_ASSERT_X(!_filterThread->aborted(), __PRETTY_FUNCTION__, "Aborted thread!");
+   if (_filterThread->isRunning()) {
+     return;
