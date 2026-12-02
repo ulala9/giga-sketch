@@ -392,6 +392,8 @@ protected Q_SLOTS:
     void slotPreferredSurfaceFormatChanged(int index);
 
 public:
+    // Giga Sketch: rounded, filled handles (GigaHandleLook), added in code
+    QCheckBox *m_chkGigaHandleLook {nullptr};
     // Giga Sketch: soft shadow around the image (added in code)
     QCheckBox *m_chkGigaCanvasShadow {nullptr};
 };

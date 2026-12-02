@@ -21,6 +21,7 @@
 #include "GigaSelectionBar.h"
 #include <GigaBranding.h>
 #include "GigaAccent.h"
+#include <GigaHandleLook.h>
 #include <QColorDialog>
 #include <QPainter>
 
@@ -2707,6 +2708,19 @@ DisplaySettingsTab::DisplaySettingsTab(QWidget *parent, const char *name)
     chkChannelsAsColor->setChecked(cfg.showSingleChannelAsColor());
     chkHidePopups->setChecked(cfg.hidePopups());
 
+    // Giga Sketch: rounded, filled handles (GigaHandleLook), under "Antialias curves".
+    m_chkGigaHandleLook = new QCheckBox(i18n("Rounded, filled handles with a colored frame"), this);
+    m_chkGigaHandleLook->setObjectName(QStringLiteral("GigaHandleLook"));
+    m_chkGigaHandleLook->setToolTip(i18n("Transform, Crop, shape and gradient handles are drawn as white rounded squares and dots "
+                                         "with an accent-colored edge. Turn off for Krita's thin square handles."));
+    m_chkGigaHandleLook->setChecked(cfg.readEntry<bool>("gigaHandleLook", true));
+    if (QFormLayout *form = qobject_cast<QFormLayout*>(chkCurveAntialiasing->parentWidget()->layout())) {
+        int row = -1;
+        QFormLayout::ItemRole role;
+        form->getWidgetPosition(chkCurveAntialiasing, &row, &role);
+        form->insertRow(row + 1, QString(), m_chkGigaHandleLook);
+    }
+
     connect(grpOpenGL, SIGNAL(toggled(bool)), SLOT(slotUseOpenGLToggled(bool)));
 
     KoColor gridColor(KoColorSpaceRegistry::instance()->rgb8());
@@ -2765,6 +2779,7 @@ void DisplaySettingsTab::setDefault()
     chkCurveAntialiasing->setChecked(cfg.antialiasCurves(true));
     if (m_chkGigaCanvasShadow) m_chkGigaCanvasShadow->setChecked(true);
     chkSelectionOutlineAntialiasing->setChecked(cfg.antialiasSelectionOutline(true));
+    if (m_chkGigaHandleLook) m_chkGigaHandleLook->setChecked(true); // Giga Sketch: rounded handles
     chkChannelsAsColor->setChecked(cfg.showSingleChannelAsColor(true));
     chkHidePopups->setChecked(cfg.hidePopups(true));
 
@@ -3535,6 +3550,10 @@ bool KisDlgPreferences::editPreferences(std::optional<PageDesc>page)
         cfg.setAntialiasSelectionOutline(m_displaySettings->chkSelectionOutlineAntialiasing->isChecked());
         cfg.setShowSingleChannelAsColor(m_displaySettings->chkChannelsAsColor->isChecked());
         cfg.setHidePopups(m_displaySettings->chkHidePopups->isChecked());
+        if (m_displaySettings->m_chkGigaHandleLook) { // Giga Sketch
+            cfg.writeEntry<bool>("gigaHandleLook", m_displaySettings->m_chkGigaHandleLook->isChecked());
+            GigaHandleLook::setEnabled(m_displaySettings->m_chkGigaHandleLook->isChecked());
+        }
 
         cfg.setHideDockersFullscreen(m_fullscreenSettings->chkDockers->checkState());
         cfg.setHideMenuFullscreen(m_fullscreenSettings->chkMenu->checkState());

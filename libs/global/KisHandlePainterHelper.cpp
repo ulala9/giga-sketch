@@ -10,8 +10,29 @@
 #include <QPainterPath>
 #include "kis_algebra_2d.h"
 #include "kis_painting_tweaks.h"
+#include "GigaHandleLook.h"
 
 using KisPaintingTweaks::PenBrushSaver;
+
+namespace {
+// Giga Sketch: a handle style whose fill isn't plain white (red hover,
+// blue selection, yellow gradient handles) is drawn as "active".
+bool gigaIsActive(const KisHandleStyle &style, const QPainter *painter)
+{
+    for (const KisHandleStyle::IterationStyle &it : style.handleIterations) {
+        const QBrush brush = it.isValid ? it.stylePair.second : painter->brush();
+        if (brush.style() != Qt::NoBrush && brush.color().alpha() > 0 && brush.color() != QColor(Qt::white)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+qreal gigaAngle(const QTransform &t)
+{
+    return std::atan2(t.m12(), t.m11());
+}
+} // namespace
 
 KisHandlePainterHelper::KisHandlePainterHelper(QPainter *_painter, qreal handleRadius, int decorationThickness)
     : m_painter(_painter),
@@ -78,6 +99,13 @@ void KisHandlePainterHelper::drawHandleRect(const QPointF &center, qreal radius,
 {
     KIS_SAFE_ASSERT_RECOVER_RETURN(m_painter);
 
+    if (GigaHandleLook::enabled()) { // Giga Sketch: rounded, filled handle
+        GigaHandleLook::paintHandle(m_painter,
+                                    GigaHandleLook::squareShape(m_painterTransform.map(center) + offset, radius, gigaAngle(m_handleTransform)),
+                                    gigaIsActive(m_handleStyle, m_painter));
+        return;
+    }
+
     QRectF handleRect(-radius, -radius, 2 * radius, 2 * radius);
     QPolygonF handlePolygon = m_handleTransform.map(QPolygonF(handleRect));
     handlePolygon.translate(m_painterTransform.map(center));
@@ -103,6 +131,12 @@ void KisHandlePainterHelper::drawHandleRect(const QPointF &center, qreal radius,
 
 void KisHandlePainterHelper::drawHandleCircle(const QPointF &center, qreal radius) {
     KIS_SAFE_ASSERT_RECOVER_RETURN(m_painter);
+
+    if (GigaHandleLook::enabled()) { // Giga Sketch: filled dot
+        GigaHandleLook::paintHandle(m_painter, GigaHandleLook::circleShape(m_painterTransform.map(center), radius),
+                                    gigaIsActive(m_handleStyle, m_painter));
+        return;
+    }
 
     QRectF handleRect(-radius, -radius, 2 * radius, 2 * radius);
     handleRect.translate(m_painterTransform.map(center));
@@ -151,6 +185,13 @@ void KisHandlePainterHelper::drawHandleLine(const QLineF &line, qreal width, QVe
 
 void KisHandlePainterHelper::drawHandleRect(const QPointF &center) {
     KIS_SAFE_ASSERT_RECOVER_RETURN(m_painter);
+
+    if (GigaHandleLook::enabled() && m_handleRadius > 0.0) { // Giga Sketch: rounded, filled handle
+        GigaHandleLook::paintHandle(m_painter,
+                                    GigaHandleLook::squareShape(m_painterTransform.map(center), m_handleRadius, gigaAngle(m_handleTransform)),
+                                    gigaIsActive(m_handleStyle, m_painter));
+        return;
+    }
     QPolygonF paintingPolygon = m_handlePolygon.translated(m_painterTransform.map(center));
 
     Q_FOREACH (KisHandleStyle::IterationStyle it, m_handleStyle.handleIterations) {
@@ -162,6 +203,14 @@ void KisHandlePainterHelper::drawHandleRect(const QPointF &center) {
 
 void KisHandlePainterHelper::drawGradientHandle(const QPointF &center, qreal radius) {
     KIS_SAFE_ASSERT_RECOVER_RETURN(m_painter);
+
+    if (GigaHandleLook::enabled()) { // Giga Sketch: rounded diamond
+        GigaHandleLook::paintHandle(m_painter,
+                                    GigaHandleLook::squareShape(m_painterTransform.map(center), radius / 1.41,
+                                                                gigaAngle(m_handleTransform) + M_PI / 4.0),
+                                    gigaIsActive(m_handleStyle, m_painter));
+        return;
+    }
 
     QPolygonF handlePolygon;
 
