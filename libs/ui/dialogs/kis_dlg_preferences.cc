@@ -17,6 +17,7 @@
 #include <kis_color_button.h>
 #include "tool/GigaSelectionEdge.h"
 #include "GigaClipping.h"
+#include "GigaSelectionBar.h"
 #include <GigaBranding.h>
 #include "GigaAccent.h"
 #include <QColorDialog>
@@ -619,6 +620,13 @@ GeneralTab::GeneralTab(QWidget *_parent, const char *_name)
                                                "Background Layer visible; Krita's isolate mode shows only that layer."));
         m_cmbGigaAltClickLayer->setCurrentIndex(GigaClipping::altClickSolo() ? 0 : 1);
         toolsForm->insertRow(row + 2, i18n("Alt+click a layer:"), m_cmbGigaAltClickLayer);
+        // Giga Sketch: the bar under a selection (GigaSelectionBar), right under it.
+        m_chkGigaSelectionBar = new QCheckBox(i18n("Show Fill, Erase, Transform... under a selection"), this);
+        m_chkGigaSelectionBar->setObjectName(QStringLiteral("GigaSelectionBar"));
+        m_chkGigaSelectionBar->setToolTip(i18n("A small bar of actions appears under the selection. It hides while you "
+                                               "draw and with the Transform tool; its close button hides it until the next selection."));
+        m_chkGigaSelectionBar->setChecked(GigaSelectionBar::enabled());
+        toolsForm->insertRow(row + 2, i18n("Selection bar:"), m_chkGigaSelectionBar);
     }
 
     // Giga Sketch: sticky notes (GigaNoteInteraction), right under "Switch Control/Alt selection modifiers".
@@ -1163,6 +1171,7 @@ void GeneralTab::setDefault()
     if (m_sldGigaResizeSpeed) m_sldGigaResizeSpeed->setValue(1.0); // Giga Sketch: Krita's resize speed
     if (m_cmbGigaSelectionFeather) m_cmbGigaSelectionFeather->setCurrentIndex(0); // Giga Sketch: handle only
     if (m_cmbGigaAltClickLayer) m_cmbGigaAltClickLayer->setCurrentIndex(0); // Giga Sketch: Alt+click = show only
+    if (m_chkGigaSelectionBar) m_chkGigaSelectionBar->setChecked(true); // Giga Sketch: selection bar on
     if (m_cmbGigaEraserMode) m_cmbGigaEraserMode->setCurrentIndex(0); // Giga Sketch: erase with the selected brush
     cmbTouchPainting->setCurrentIndex(int(cfg.touchPainting(true)));
     chkTouchPressureSensitivity->setChecked(true);
@@ -3374,6 +3383,8 @@ bool KisDlgPreferences::editPreferences(std::optional<PageDesc>page)
         }
         if (m_general->m_cmbGigaAltClickLayer) {
             GigaClipping::setAltClickSolo(m_general->m_cmbGigaAltClickLayer->currentData().toBool());
+        if (m_general->m_chkGigaSelectionBar) {
+            GigaSelectionBar::setEnabled(m_general->m_chkGigaSelectionBar->isChecked());
         }
         if (m_general->m_cmbGigaEraserMode) {
             cfg.writeEntry("gigaSeparateEraser", m_general->m_cmbGigaEraserMode->currentData().toBool());

@@ -162,6 +162,7 @@
 #include "input/kis_shortcut_configuration.h"
 #include <KoResourcePaths.h>
 #include <QRegularExpression>
+#include "GigaSelectionBar.h"
 #include <QPainter>
 #include <QPointer>
 #include <QStatusBar>
@@ -4179,6 +4180,8 @@ void testBlobBrush(KisMainWindow *w)
 // (GigaCanvasHud). Synthetic events don't get through the input manager in a test run,
 // so the actions are driven directly, like the shortcut matcher does.
 void testBrushHud(KisMainWindow *w)
+// Giga Sketch: bar of actions under the selection (GigaSelectionBar).
+void testSelectionBar(KisMainWindow *w)
 {
     KisDocument *doc = openTestDocument(w);
     KisView *view = w->activeView();
@@ -4343,6 +4346,118 @@ void testBrushHud(KisMainWindow *w)
     dragWith(colorHud, c, {c + QPoint(-20, 20), c + QPoint(-600, 400)});
     const QColor back = canvas->displayColorConverter()->toQColor(res->foregroundColor());
     report(back == QColor(255, 0, 0), "colorhud-outside-cancels", back.name());
+    KisImageSP image = doc->image();
+    KisNodeSP layer = new KisPaintLayer(image, QStringLiteral("Paint"), OPACITY_OPAQUE_U8);
+    image->addNode(layer, image->root());
+    image->waitForDone();
+    view->viewManager()->nodeManager()->slotNonUiActivatedNode(layer);
+    if (view->viewManager()->nodeManager()->activeNode() != layer) {
+        view->setCurrentNode(layer);
+        canvas->resourceManager()->setResource(KoCanvasResource::CurrentKritaNode, QVariant::fromValue(KisNodeWSP(layer)));
+    }
+    KoToolManager::instance()->switchToolRequested(QStringLiteral("KritaShape/KisToolBrush"));
+    pump(20);
+
+    GigaSelectionBar *bar = view->findChild<GigaSelectionBar *>(QStringLiteral("GigaSelectionBar"));
+    report(bar != nullptr, "selbar-exists", QString());
+    if (!bar) return;
+    bar->refreshNow();
+    pump(5);
+    report(!bar->isVisible(), "selbar-hidden-without-selection", QString());
+
+    const QRect rect(500, 400, 600, 400);
+    auto select = [&]() {
+        KisPixelSelectionSP ps = new KisPixelSelection();
+        ps->select(rect);
+        KisSelectionToolHelper helper(canvas, kundo2_noi18n("test select"));
+        helper.selectPixelSelection(ps, SELECTION_REPLACE);
+        image->waitForDone();
+        QElapsedTimer t;
+        t.start();
+        while (!bar->isVisible() && t.elapsed() < 1500) pump(2);
+        const bool bySignal = bar->isVisible();
+        bar->refreshNow();
+        pump(5);
+        return bySignal;
+    };
+    report(select(), "selbar-shows-on-selection-change", QString());
+    QWidget *cw = canvas->canvasWidget();
+    const QRectF selW = canvas->coordinatesConverter()->imageToWidget(QRectF(rect));
+    const QRect barInCanvas(cw->mapFrom(view, bar->geometry().topLeft()), bar->size());
+    report(bar->isVisible() && bar->selectionBoundsInImage() == rect, "selbar-shown",
+           QStringLiteral("bounds %1").arg(rectText(bar->selectionBoundsInImage())));
+    report(barInCanvas.top() > selW.bottom() && qAbs(barInCanvas.center().x() - selW.center().x()) < 3,
+           "selbar-under-selection",
+           QStringLiteral("bar %1, selection %2").arg(rectText(barInCanvas)).arg(rectText(selW.toRect())));
+
+    // Pan: the bar follows
+    const QPoint before = bar->pos();
+    view->canvasController()->pan(QPoint(40, 30));
+    pump(10);
+    report(bar->pos() != before, "selbar-follows-pan",
+           QStringLiteral("%1,%2 -> %3,%4").arg(before.x()).arg(before.y()).arg(bar->pos().x()).arg(bar->pos().y()));
+
+    // Hidden while the pointer is down on the canvas, back after release
+    {
+        const QPoint p = cw->rect().center();
+        QMouseEvent press(QEvent::MouseButtonPress, p, cw->mapToGlobal(p), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        bar->eventFilter(cw, &press);
+        pump(2);
+        report(!bar->isVisible(), "selbar-hides-while-drawing", QString());
+        QMouseEvent release(QEvent::MouseButtonRelease, p, cw->mapToGlobal(p), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        bar->eventFilter(cw, &release);
+        QElapsedTimer t;
+        t.start();
+        while (!bar->isVisible() && t.elapsed() < 1000) pump(2);
+        report(bar->isVisible(), "selbar-back-after-release", QString::number(t.elapsed()));
+    }
+
+    // Fill with the foreground color
+    canvas->resourceManager()->setForegroundColor(KoColor(Qt::red, image->colorSpace()));
+    QToolButton *fill = bar->button(QStringLiteral("fill_selection_foreground_color"));
+    if (fill) fill->click();
+    image->waitForDone();
+    pump(10);
+    QColor c;
+    layer->paintDevice()->pixel(rect.center().x(), rect.center().y(), &c);
+    QColor outside;
+    layer->paintDevice()->pixel(rect.left() - 20, rect.top() - 20, &outside);
+    report(fill && c == QColor(Qt::red) && outside.alpha() == 0, "selbar-fill",
+           QStringLiteral("inside %1 outside %2").arg(c.name(QColor::HexArgb)).arg(outside.name(QColor::HexArgb)));
+
+    // Transform tool: hidden; back to the brush: shown
+    QToolButton *transform = bar->button(QStringLiteral("KisToolTransform"));
+    if (transform) transform->click();
+    pump(20);
+    report(KoToolManager::instance()->activeToolId() == QLatin1String("KisToolTransform") && !bar->isVisible(),
+           "selbar-transform", KoToolManager::instance()->activeToolId());
+    KoToolManager::instance()->switchToolRequested(QStringLiteral("KritaShape/KisToolBrush"));
+    pump(20);
+    image->waitForDone();
+    bar->refreshNow();
+    pump(5);
+    report(bar->isVisible(), "selbar-back-after-transform", KoToolManager::instance()->activeToolId());
+
+    // × hides it until the next selection
+    if (QToolButton *close = bar->button(QStringLiteral("close"))) close->click();
+    pump(5);
+    report(!bar->isVisible(), "selbar-close", QString());
+    select();
+    report(bar->isVisible(), "selbar-new-selection-shows", QString());
+
+    // Deselect
+    if (QToolButton *deselect = bar->button(QStringLiteral("deselect"))) deselect->click();
+    image->waitForDone();
+    pump(10);
+    bar->refreshNow();
+    pump(5);
+    report(!image->globalSelection() && !bar->isVisible(), "selbar-deselect", QString());
+
+    // Preference off: never shown
+    GigaSelectionBar::setEnabled(false);
+    select();
+    report(!bar->isVisible(), "selbar-preference-off", QString());
+    GigaSelectionBar::setEnabled(true);
 }
 
 // Giga Sketch: "Brush resize speed" (GigaBrushSize::resizeSpeed). The same Shift+drag should change
@@ -7666,6 +7781,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("brushpopup"), testBrushPopup},
         {QStringLiteral("resizespeed"), testResizeSpeed},
         {QStringLiteral("brushhud"), testBrushHud},
+        {QStringLiteral("selectionbar"), testSelectionBar},
         {QStringLiteral("blobbrush"), testBlobBrush},
         {QStringLiteral("rightclick"), testRightClickMenus},
         {QStringLiteral("memtrim"), testMemoryTrim},

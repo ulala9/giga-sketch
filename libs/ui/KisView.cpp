@@ -52,6 +52,7 @@
 #include "KisMimeDatabase.h"
 #include "KisPart.h"
 #include "GigaNotesDecoration.h"
+#include "GigaSelectionBar.h"
 #include "GigaNoteInteraction.h"
 #include "KisReferenceImagesDecoration.h"
 #include "KisRemoteFileFetcher.h"
@@ -250,6 +251,8 @@ KisView::KisView(KisDocument *document, KisViewManager *viewManager, QWidget *pa
         // ...and usable from every tool (attached while this view is current).
         new GigaNoteInteraction(this);
     }
+    // Giga Sketch: Fill / Erase / Transform / ... bar under the selection.
+    new GigaSelectionBar(this);
 
     d->showFloatingMessage = cfg.showCanvasMessages();
     slotScreenOrResolutionChanged();
