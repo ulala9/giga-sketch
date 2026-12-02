@@ -160,14 +160,15 @@ void GigaSelectionBar::slotRecomputeBounds()
     if (!m_view) return;
     KisImageSP image = m_view->image();
     if (!image) return;
-    // Read the selection only while no stroke runs (never wait for one).
-    if (!image->tryBarrierLock(true)) {
+    // Read the selection only while no stroke runs, and never wait for one. A plain idle
+    // check, not a lock: locking the image (even briefly) counts as image activity for
+    // other watchers, e.g. the timelapse's "settled" detection.
+    if (!image->isIdle(true)) {
         m_boundsTimer.start();
         return;
     }
     KisSelectionSP selection = image->globalSelection();
     m_imageBounds = selection ? selection->selectedExactRect() : QRect();
-    image->unlock();
     slotReposition();
 }
 
