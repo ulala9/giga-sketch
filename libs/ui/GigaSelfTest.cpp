@@ -57,6 +57,7 @@
 #include "GigaSketchLayer.h"
 #include "GigaSketchLayerActions.h"
 #include "GigaGrayscaleView.h"
+#include "GigaUndoToast.h"
 #include "opengl/kis_opengl_canvas2.h"
 #include <kxmlguifactory.h>
 #include <commands_new/KisMergeLabeledLayersCommand.h>
@@ -4350,6 +4351,70 @@ void testBrushHud(KisMainWindow *w)
     report(back == QColor(255, 0, 0), "colorhud-outside-cancels", back.name());
 }
 
+
+// Giga Sketch: "Undo: <name>" pill after Undo / Redo (GigaUndoToast).
+void testUndoToast(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    if (!doc || !view) { report(false, "setup", QStringLiteral("no document")); return; }
+    pump(20);
+    GigaUndoToast *toast = GigaUndoToast::of(view);
+    report(toast != nullptr, "undotoast-exists", QString());
+    if (!toast) return;
+    QAction *undo = w->actionCollection()->action(QStringLiteral("edit_undo"));
+    QAction *redo = w->actionCollection()->action(QStringLiteral("edit_redo"));
+    if (!undo || !redo) { report(false, "undotoast-actions", QString()); return; }
+
+    struct Step : public KUndo2Command {
+        Step() : KUndo2Command(kundo2_noi18n("Test Step")) {}
+        void redo() override {}
+        void undo() override {}
+    };
+    // Empty history first.
+    while (doc->undoStack()->canUndo()) doc->undoStack()->undo();
+    doc->undoStack()->clear();
+    pump(5);
+    undo->setEnabled(true);
+    undo->trigger();
+    pump(5);
+    report(toast->isVisible() && toast->text() == QStringLiteral("Nothing to undo"), "undotoast-nothing", toast->text());
+
+    doc->undoStack()->push(new Step());
+    pump(5);
+    toast->hide();
+    undo->setEnabled(true);
+    undo->trigger();
+    QElapsedTimer t;
+    t.start();
+    while (!toast->isVisible() && t.elapsed() < 1500) pump(2);
+    report(toast->isVisible() && toast->text() == QStringLiteral("Undo: Test Step"), "undotoast-undo", toast->text());
+    QWidget *cw = view->canvasBase()->canvasWidget();
+    const QPoint c = cw->mapFrom(view, toast->geometry().center());
+    report(qAbs(c.x() - cw->width() / 2) < 3 && c.y() < 60, "undotoast-top-center", QStringLiteral("%1,%2").arg(c.x()).arg(c.y()));
+    report(toast->testAttribute(Qt::WA_TransparentForMouseEvents), "undotoast-mouse-transparent", QString());
+
+    toast->hide();
+    redo->setEnabled(true);
+    redo->trigger();
+    t.start();
+    while (!toast->isVisible() && t.elapsed() < 1500) pump(2);
+    report(toast->isVisible() && toast->text() == QStringLiteral("Redo: Test Step"), "undotoast-redo", toast->text());
+
+    // Fades away by itself.
+    t.start();
+    while (toast->isVisible() && t.elapsed() < 3000) pump(5);
+    report(!toast->isVisible(), "undotoast-goes-away", QString::number(t.elapsed()));
+
+    // Off in Preferences = no message.
+    GigaUndoToast::setEnabled(false);
+    undo->setEnabled(true);
+    undo->trigger();
+    pump(20);
+    report(!toast->isVisible(), "undotoast-pref-off", QString());
+    GigaUndoToast::setEnabled(true);
+}
+
 // Giga Sketch: bar of actions under the selection (GigaSelectionBar).
 void testSelectionBar(KisMainWindow *w)
 {
@@ -8018,6 +8083,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
 {
     const QList<QPair<QString, std::function<void(KisMainWindow *)>>> tests = {
         {QStringLiteral("panels"), testPanels},
+        {QStringLiteral("undotoast"), testUndoToast},
         {QStringLiteral("tabswitch"), testTabSwitch},
         {QStringLiteral("panelmove"), testPanelMove},
         {QStringLiteral("panelsnap"), testPanelSnap},

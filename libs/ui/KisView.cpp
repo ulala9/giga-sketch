@@ -56,6 +56,7 @@
 #include "GigaCanvasTags.h"
 #include "GigaNoteInteraction.h"
 #include "KisReferenceImagesDecoration.h"
+#include "GigaUndoToast.h"
 #include "KisRemoteFileFetcher.h"
 #include "KisSynchronizedConnection.h"
 #include "KisViewManager.h"
@@ -252,6 +253,8 @@ KisView::KisView(KisDocument *document, KisViewManager *viewManager, QWidget *pa
         // ...and usable from every tool (attached while this view is current).
         new GigaNoteInteraction(this);
     }
+    // Giga Sketch: "Undo: Brush Stroke" pill after Ctrl+Z / Ctrl+Shift+Z.
+    new GigaUndoToast(this);
     // Giga Sketch: Fill / Erase / Transform / ... bar under the selection.
     new GigaSelectionBar(this);
     // Giga Sketch: "Mirrored" / rotation / "Soft Proof" / "Grayscale" tags in the canvas corner.

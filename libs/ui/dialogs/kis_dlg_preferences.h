@@ -149,6 +149,8 @@ public:
     QCheckBox *m_chkGigaSmartGuides {nullptr};
     // Giga Sketch: Fill/Erase/... bar under a selection (GigaSelectionBar), added in code
     QCheckBox *m_chkGigaSelectionBar {nullptr};
+    // Giga Sketch: "Undo: Brush Stroke" message (GigaUndoToast), added in code
+    QCheckBox *m_chkGigaUndoToast {nullptr};
 
     // Giga Sketch: what the eraser toggle (E) does: erase with the selected
     // brush, or swap to a separate eraser brush (config gigaSeparateEraser), added in code
