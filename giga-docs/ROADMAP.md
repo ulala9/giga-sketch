@@ -4,7 +4,7 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-12-02 (aesthetic/UX batch built, 8 branches waiting for the hand test)
+Last updated: 2026-12-03 (selection menu handle merged; 8 batch-2 branches still waiting for the hand test)
 
 ## Resume here
 - **2026-12-02: everything that was waiting in giga-test is merged** (user: "I've tested it all. you can merge it"):
@@ -21,13 +21,13 @@ Last updated: 2026-12-02 (aesthetic/UX batch built, 8 branches waiting for the h
 - **2026-12-02 evening: aesthetic/UX batch built** (user: "Implement all that" for my 8 suggestions), one branch
   each, all in giga-test and installed, **waiting for the user's hand test** (Phase 4, "Aesthetic/UX batch 2"):
   `feature/canvas-tags`, `feature/hide-side-panels`, `feature/undo-toast`, `feature/popup-sample-strokes`,
-  `feature/handle-look`, `feature/document-tabs`, `feature/smooth-view`, `feature/color-drop`, plus the user's
-  follow-up `feature/selection-menu-handle`.
+  `feature/handle-look`, `feature/document-tabs`, `feature/smooth-view`, `feature/color-drop`. The user's
+  follow-up `feature/selection-menu-handle` was merged 2026-12-03 (user: "it's good merge"); the 8 are still pending.
   After the OK: merge them `--no-ff` into giga-main (side worktree; conflicts are additive, mostly GigaSelfTest.cpp,
   libs/ui/CMakeLists.txt, kis_dlg_preferences.*, KisView.cpp, KisMainWindow.cpp), check the merged tree builds, push.
 - **Next (after that):** ask the user. Open options: the not-picked list (perspective guide
   setup, sketchbook gallery home, stroke eraser, touch gestures), the infinite canvas.
-- Repo state: everything merged and pushed (2026-12-02: refboard-focus-key, the 18 branches above; 2026-12-01: timelapse-button, check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
+- Repo state: everything merged and pushed (2026-12-03: selection-menu-handle; 2026-12-02: refboard-focus-key, the 18 branches above; 2026-12-01: timelapse-button, check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
   refboard-scale, american-spelling; 2026-11-18: brush-size-rounding; 2026-11-17: background-memory-trim, brush-popup, tool-context-menus, layers-delete-right; 2026-11-16: annotations, blender-layer-transform, plus earlier
   transform-last-stroke, stroke-points(-proportional), refboard-image-search, refboard-delete-key; all hand-tested).
   Text tools are "okish"; don't push more text work.
@@ -178,7 +178,7 @@ Last updated: 2026-12-02 (aesthetic/UX batch built, 8 branches waiting for the h
     "Color drop: Drag a color onto the canvas to fill". Self-test `colordrop`. Check: on a sketch with line art (gaps, close-gap setting), selections,
     big canvas refill speed, a floating Color panel (Wayland: may not reach the canvas from a separate window),
     clicks on swatches still pick colors, the Color panel's drag-to-scrub patches.
-  - [ ] `feature/selection-menu-handle` (user idea 2026-12-02): a third "⋯" handle with the move/feather handles,
+  - [x] `feature/selection-menu-handle` (user idea 2026-12-02, merged 2026-12-03, hand-tested): a third "⋯" handle with the move/feather handles,
     order left to right menu, feather, move (user's choice); click = the selection right-click menu below it.
     Selection tools only. Self-test `selectmenu`. Check: click vs. tiny drag, menu position near view edges,
     the handles near the left edge of the view (menu goes to the right then), feather/move still work.
