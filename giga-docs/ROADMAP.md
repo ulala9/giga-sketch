@@ -4,7 +4,7 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-12-03 (aesthetic/UX batch 2 merged; nothing pending)
+Last updated: 2026-12-03 (Mochi workspace built, waiting for the hand test)
 
 ## Resume here
 - **2026-12-02: everything that was waiting in giga-test is merged** (user: "I've tested it all. you can merge it"):
@@ -22,6 +22,8 @@ Last updated: 2026-12-03 (aesthetic/UX batch 2 merged; nothing pending)
   `feature/hide-side-panels`, `feature/undo-toast`, `feature/popup-sample-strokes`, `feature/handle-look`,
   `feature/document-tabs`, `feature/smooth-view`, `feature/color-drop` (+ `feature/selection-menu-handle` earlier).
   Nothing pending; giga-test = giga-main.
+- **2026-12-03: Mochi workspace built** (user: "Yes, build it"): `feature/mochi-workspace` in giga-test and
+  installed, **waiting for the user's look**. After the OK: merge `--no-ff` into giga-main, push.
 - **Next:** ask the user. Top of the to-do list: **Drawing timer** (Backlog, plan written, not OK'd yet). Other open options: the not-picked list (perspective guide
   setup, sketchbook gallery home, stroke eraser, touch gestures), the infinite canvas.
 - Repo state: everything merged and pushed (2026-12-03: aesthetic/UX batch 2 (8 branches), selection-menu-handle; 2026-12-02: refboard-focus-key, the 18 branches above; 2026-12-01: timelapse-button, check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
@@ -35,7 +37,7 @@ Last updated: 2026-12-03 (aesthetic/UX batch 2 merged; nothing pending)
   feature branch: `git switch giga-test && git merge --no-ff <branch>` → `ninja install`, so the user always tests
   everything at once. After a feature merges into `giga-main`: merge `giga-main` into `giga-test`. If `giga-test`
   gets messy, recreate it: `git branch -D giga-test`, start from `giga-main`, re-merge the pending branches.
-  Pending in `giga-test` now (2026-12-03): nothing. The old Blob *layer* is kept only as branch `archive/blob-layer`.
+  Pending in `giga-test` now (2026-12-03): `feature/mochi-workspace`. The old Blob *layer* is kept only as branch `archive/blob-layer`.
   To avoid full rebuilds, merges into `giga-test` can be recorded without touching files (see NOTES.md "giga-test without rebuilds").
 - Edit ROADMAP/NOTES on `giga-main` in a side worktree (`git worktree add <scratch> giga-main`) to avoid branch
   switches in the build checkout (they touch file times → long rebuilds).
@@ -179,6 +181,11 @@ Last updated: 2026-12-03 (aesthetic/UX batch 2 merged; nothing pending)
     order left to right menu, feather, move (user's choice); click = the selection right-click menu below it.
     Selection tools only. Self-test `selectmenu`. Check: click vs. tiny drag, menu position near view edges,
     the handles near the left edge of the view (menu goes to the right then), feather/move still work.
+- [ ] **Mochi workspace** (`feature/mochi-workspace`, user asked 2026-12-03 for "the most aesthetic workspace" with a cute
+  name; it's only a panel arrangement, no theme): Window > Workspace > Mochi = toolbox alone on the left, one 270 px
+  right column: Color (Wide Gamut, ~240 px) over Layers with Brushes + History as tabs behind it; nothing else open.
+  Generated file (see NOTES "Workspaces"); existing resource folders get it on the next start. Self-test `workspace`.
+  Check: pick it in each interface mode, window sizes (small laptop / big monitor), switching back to your own layout.
 - [x] Canvas look: dark surround, finer checkerboard, blue grid, Grid "Draw on" (`feature/procreate-canvas-look`, merged 2026-11-15)
 - [x] User shortcut on Alt+<letter> beats a menu's Alt+letter (`fix/shortcut-beats-menu-letter`, merged 2026-11-15)
 - [x] Taskbar icon: WM_CLASS `gigasketch` set before the app starts (`fix/taskbar-icon`)
