@@ -1394,3 +1394,15 @@ bottom half (`libs/ui/tool/KisAsyncColorSamplerHelper.cpp`, Preferences > Cursor
   ("⋯") in `renderHandleImage`; `KisToolSelectBase` remembers a press on it (`m_gigaMenuPressed`) and calls
   `GigaSelectionEdge::openMenu()` on release (popup of `KisSelectionToolHelper::getSelectionContextMenu`, a new
   parentless menu → WA_DeleteOnClose).
+
+## Workspaces (feature/mochi-workspace, 2026-12-03)
+- Window > Workspace entries are `.kws` resources: `<state>` = base64 `QMainWindow::saveState()` (binary, can't be
+  hand-written; includes toolbars), `<settings>` (palettes/mixer colors added by notifySavingWorkspace; ours is
+  empty), `<image>` = `layoutThumbnail()`. Bundled ones: `krita/data/workspaces/` + its CMakeLists.
+- Mochi.kws is generated: `GIGA_WORKSPACE_OUT=<path> giga-tools/selftest.sh makeworkspace` (GigaSelfTest
+  `makeMochiWorkspace`, not part of "all") arranges docks with addDockWidget/splitDockWidget/tabifyDockWidget/
+  resizeDocks in a 1600×1000 window and saves. Self-test `workspace` restores it and checks the panels.
+- Krita copies bundled resources into ~/.local/share/gigasketch only on first run / version update
+  (KisResourceLocator::firstTimeInstallation). `KisResourceLocator::initialize` now copies a list of Giga-shipped
+  files (`gigaShipped`) when missing — add new shipped resources there.
+- Self-test gotcha: tabs behind the front one are still `isVisible()`; use `!visibleRegion().isEmpty()`.
