@@ -543,7 +543,8 @@ void GigaFloatingPanelManager::raiseAllFrames()
 void GigaFloatingPanelManager::syncVisibility(GigaFloatingPanel *panel)
 {
     if (!panel || !panel->dock()) return;
-    const bool show = !panel->dock()->isHidden() && !m_allHidden;
+    const bool show = !panel->dock()->isHidden()
+        && (!m_allHidden || m_keepWhenHidden.contains(panel->dock()->objectName()));
     if (show == panel->isVisible()) return;
     panel->setVisible(show);
     if (show) {
@@ -555,6 +556,14 @@ void GigaFloatingPanelManager::syncVisibility(GigaFloatingPanel *panel)
 void GigaFloatingPanelManager::setAllHidden(bool hidden)
 {
     m_allHidden = hidden;
+    m_keepWhenHidden.clear();
+    for (const QPointer<GigaFloatingPanel> &panel : m_panels) syncVisibility(panel);
+}
+
+void GigaFloatingPanelManager::setAllHiddenExcept(const QStringList &keepDockNames)
+{
+    m_allHidden = true;
+    m_keepWhenHidden = keepDockNames;
     for (const QPointer<GigaFloatingPanel> &panel : m_panels) syncVisibility(panel);
 }
 

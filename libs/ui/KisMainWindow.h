@@ -452,6 +452,10 @@ public:
     /// Giga Sketch: the Welcome page is showing (no document). Krita hides
     /// the panels then, so the on-screen layout must not be saved.
     bool gigaShowingWelcomePage() const;
+    /// Giga Sketch: Shift+Tab (Photoshop habit) hides every panel except the
+    /// toolbox; the options bar and menus stay. Showing restores the layout.
+    void gigaSetSidePanelsHidden(bool hidden);
+    bool gigaSidePanelsHidden() const;
     void gigaSetTheme(const QString &name);
     /// Giga Sketch: re-applies menu/status/tool bar settings and the saved
     /// layout, like Krita, except while gigaLoadMenuFile rebuilds the menus

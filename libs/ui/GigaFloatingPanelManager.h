@@ -68,6 +68,9 @@ public:
     /// Hide every floating panel temporarily (Welcome page, Tab), or bring
     /// back the ones that were open.
     void setAllHidden(bool hidden);
+    /// Like setAllHidden(true), but panels whose dock's objectName is listed
+    /// stay (Shift+Tab keeps the toolbox). setAllHidden(false) clears the list.
+    void setAllHiddenExcept(const QStringList &keepDockNames);
     /// Around Krita's workspace restore, which hides every panel first.
     void beginRestore();
     void endRestore();
@@ -131,6 +134,7 @@ private:
     QPointer<KisMainWindow> m_mainWindow;
     bool m_enabled {true};
     bool m_allHidden {false};
+    QStringList m_keepWhenHidden; ///< dock objectNames setAllHiddenExcept() keeps
     QList<QPointer<GigaFloatingPanel>> m_panels; ///< bottom to top
     QHash<const QDockWidget *, HomeInfo> m_home;
     QSet<QDockWidget *> m_watched;

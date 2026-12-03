@@ -113,6 +113,7 @@ format_textcolor=none
 format_underline=Ctrl+U
 fullscreen=Ctrl+Shift+F
 giga_grayscale_view=Ctrl+Y
+giga_toggle_side_panels=Shift+Tab
 gmic=none
 gradients=none
 growselection=none

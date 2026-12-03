@@ -7940,6 +7940,77 @@ void testCanvasTags(KisMainWindow *w)
         report(!GigaGrayscaleView::isOn(canvas), "tags-grayscale-click-off", QString());
         view->canvasController()->resetCanvasRotation();
         settle();
+// Giga Sketch: Shift+Tab hides the panels but keeps the toolbox (KisMainWindow::gigaSetSidePanelsHidden).
+void testSidePanels(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    if (!doc || !w->activeView()) { report(false, "setup", QStringLiteral("no document")); return; }
+    pump(30);
+    QAction *action = w->actionCollection()->action(QStringLiteral("giga_toggle_side_panels"));
+    report(action != nullptr, "sidepanels-action", QString());
+    if (!action) return;
+    report(action->shortcut() == QKeySequence(QStringLiteral("Shift+Tab")), "sidepanels-shortcut", action->shortcut().toString());
+    // Nothing else may share the key (Qt would then fire neither).
+    QStringList clash;
+    for (QAction *a : w->actionCollection()->actions()) {
+        if (a != action && a->shortcuts().contains(QKeySequence(QStringLiteral("Shift+Tab")))) clash << a->objectName();
+    }
+    report(clash.isEmpty(), "sidepanels-no-clash", clash.join(QLatin1Char(',')));
+    QMenu *viewMenu = qobject_cast<QMenu *>(w->guiFactory()->container(QStringLiteral("view"), w));
+    report(viewMenu && viewMenu->actions().contains(action), "sidepanels-in-view-menu", QString());
+
+    QDockWidget *layers = w->dockWidget(QStringLiteral("KisLayerBox"));
+    QDockWidget *toolbox = w->dockWidget(QStringLiteral("ToolBox"));
+    if (layers) { layers->show(); layers->raise(); }
+    if (toolbox) toolbox->show();
+    pump(20);
+    auto visibleDocks = [&]() {
+        QStringList out;
+        for (QDockWidget *d : w->dockWidgets()) if (d->isVisible()) out << d->objectName();
+        out.sort();
+        return out;
+    };
+    const QStringList before = visibleDocks();
+    info(QStringLiteral("visible before: %1").arg(before.join(QLatin1Char(','))));
+    QToolBar *strip = w->findChild<QToolBar *>(QStringLiteral("GigaPanelStrip"));
+    const bool stripBefore = strip && strip->isVisible();
+
+    action->trigger();
+    pump(20);
+    const QStringList hidden = visibleDocks();
+    report(hidden == QStringList{QStringLiteral("ToolBox")} || (hidden.isEmpty() && !toolbox),
+           "sidepanels-only-toolbox", hidden.join(QLatin1Char(',')));
+    report(!strip || !strip->isVisible(), "sidepanels-strip-hidden", QString());
+    report(action->isChecked() && w->gigaSidePanelsHidden(), "sidepanels-checked", QString());
+    report(w->menuBar()->isVisible(), "sidepanels-menu-stays", QString());
+
+    action->trigger();
+    pump(20);
+    report(visibleDocks() == before, "sidepanels-restored", visibleDocks().join(QLatin1Char(',')));
+    report(!strip || strip->isVisible() == stripBefore, "sidepanels-strip-back", QString());
+    report(!action->isChecked() && !w->gigaSidePanelsHidden(), "sidepanels-unchecked", QString());
+
+    // A floating panel hides and comes back too.
+    if (GigaFloatingPanelManager *fm = w->gigaFloatingPanels()) {
+        QDockWidget *history = w->dockWidget(QStringLiteral("History"));
+        if (history) {
+            history->show();
+            fm->floatPanel(history, QRect(300, 300, 260, 300));
+            pump(20);
+            QWidget *frame = history->parentWidget();
+            const bool floated = frame && frame->isVisible() && fm->isFloating(history);
+            info(QStringLiteral("history floated: %1").arg(floated));
+            if (floated) {
+                action->trigger();
+                pump(20);
+                report(!frame->isVisible(), "sidepanels-floating-hidden", QString());
+                action->trigger();
+                pump(20);
+                report(frame->isVisible(), "sidepanels-floating-back", QString());
+                fm->dockPanel(history);
+                pump(10);
+            }
+        }
     }
 }
 
@@ -7967,6 +8038,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("clipping"), testClipping},
         {QStringLiteral("checkview"), testCheckView},
         {QStringLiteral("canvastags"), testCanvasTags},
+        {QStringLiteral("sidepanels"), testSidePanels},
         {QStringLiteral("timelapse"), testTimelapse},
         {QStringLiteral("recorder"), testRecorder},
         {QStringLiteral("lassofill"), testLassoFill},
