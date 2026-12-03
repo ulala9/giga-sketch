@@ -186,6 +186,8 @@ public:
     KisCumulativeUndoData m_cumulativeUndoData;
     // Giga Sketch: softer slider look (GigaSliderStyle), added in code
     QCheckBox *m_chkGigaSliderStyle {nullptr};
+    // Giga Sketch: document tab look (GigaDocumentTabs), added in code
+    QCheckBox *m_chkGigaDocumentTabs {nullptr};
 
 private:
     // Giga Sketch: added in code (not in the .ui) under "Show on-canvas popup messages"

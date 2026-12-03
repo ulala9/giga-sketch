@@ -28,6 +28,9 @@
 #include <kis_paint_layer.h>
 #include "kis_tool_utils.h"
 #include "GigaBrushPopup.h"
+#include "GigaDocumentTabs.h"
+#include <QMdiArea>
+#include <QMdiSubWindow>
 #include "GigaQuickBar.h"
 #include <KoResourceServerProvider.h>
 #include <kundo2stack.h>
@@ -4467,6 +4470,72 @@ void testHandleLook(KisMainWindow *w)
     }
     KoToolManager::instance()->switchToolRequested(QStringLiteral("KritaShape/KisToolBrush"));
     pump(10);
+// Giga Sketch: document tabs (GigaDocumentTabs): our close buttons, unsaved dot, hover picture.
+void testDocumentTabs(KisMainWindow *w)
+{
+    KisDocument *doc1 = openTestDocument(w);
+    pump(10);
+    KisDocument *doc2 = openTestDocument(w);
+    pump(20);
+    if (!doc1 || !doc2) { report(false, "setup", QStringLiteral("no documents")); return; }
+    w->gigaSyncDocumentTabs();
+    pump(10);
+    GigaDocumentTabs *tabs = w->gigaDocumentTabs();
+    QTabBar *bar = tabs ? tabs->tabBar() : nullptr;
+    report(bar && bar->count() >= 2, "doctabs-tab-bar", bar ? QString::number(bar->count()) : QStringLiteral("none"));
+    if (!bar || bar->count() < 2) return;
+    bool allOurs = true;
+    for (int i = 0; i < bar->count(); ++i) {
+        QWidget *b = tabs->closeButton(i);
+        if (!b || b->objectName() != QStringLiteral("GigaTabCloseButton")) allOurs = false;
+    }
+    report(allOurs, "doctabs-own-close-buttons", QString());
+
+    doc2->setModified(true);
+    pump(10);
+    QStringList texts;
+    for (int i = 0; i < bar->count(); ++i) texts << bar->tabText(i);
+    report(!texts.join(QLatin1Char('|')).contains(QLatin1Char('*')), "doctabs-no-star", texts.join(QLatin1Char('|')));
+    // The modified document's button paints a dot: grab it and look for ink in its middle.
+    int modifiedIndex = -1;
+    for (int i = 0; i < bar->count(); ++i) {
+        QMdiSubWindow *sub = w->findChildren<QMdiArea *>().value(0)->subWindowList(QMdiArea::CreationOrder).value(i);
+        KisView *v = sub ? qobject_cast<KisView *>(sub->widget()) : nullptr;
+        if (v && v->document() == doc2) modifiedIndex = i;
+    }
+    report(modifiedIndex >= 0, "doctabs-find-modified-tab", QString::number(modifiedIndex));
+    if (modifiedIndex >= 0) {
+        // Make the other tab current, so the modified one isn't "hot".
+        bar->setCurrentIndex(modifiedIndex == 0 ? 1 : 0);
+        pump(10);
+        QWidget *b = tabs->closeButton(modifiedIndex);
+        const QImage img = b ? b->grab().toImage() : QImage();
+        const QColor bg = img.isNull() ? QColor() : img.pixelColor(0, 0);
+        const QColor mid = img.isNull() ? QColor() : img.pixelColor(img.width() / 2, img.height() / 2);
+        report(!img.isNull() && mid != bg, "doctabs-unsaved-dot", QStringLiteral("mid %1 corner %2").arg(mid.name(), bg.name()));
+        const QColor midEdge = img.isNull() ? QColor() : img.pixelColor(img.width() / 2 - 5, img.height() / 2 - 5);
+        report(!img.isNull() && midEdge == bg, "doctabs-dot-not-cross", midEdge.name());
+    }
+
+    tabs->showPreview(0);
+    pump(10);
+    QFrame *preview = tabs->previewPopup();
+    QLabel *picture = preview ? preview->findChild<QLabel *>() : nullptr;
+    report(preview && preview->isVisible(), "doctabs-preview-shows", QString());
+    report(picture && !picture->pixmap().isNull() && picture->pixmap().width() > 20, "doctabs-preview-picture",
+           picture ? QStringLiteral("%1x%2").arg(picture->pixmap().width()).arg(picture->pixmap().height()) : QString());
+    tabs->hidePreview();
+    report(!preview || !preview->isVisible(), "doctabs-preview-hides", QString());
+
+    GigaDocumentTabs::setEnabled(false);
+    w->gigaSyncDocumentTabs();
+    pump(10);
+    report(tabs->closeButton(0) && tabs->closeButton(0)->objectName() != QStringLiteral("GigaTabCloseButton"),
+           "doctabs-off-restores-qt-buttons", tabs->closeButton(0) ? tabs->closeButton(0)->metaObject()->className() : QString());
+    GigaDocumentTabs::setEnabled(true);
+    w->gigaSyncDocumentTabs();
+    pump(5);
+    doc2->setModified(false);
 }
 
 // Giga Sketch: bar of actions under the selection (GigaSelectionBar).
@@ -8219,6 +8288,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("refsearch"), testReferenceBoardSearch},
         {QStringLiteral("icons"), testToolIcons},
         {QStringLiteral("blender"), testBlenderBridge},
+        {QStringLiteral("doctabs"), testDocumentTabs},
         {QStringLiteral("canvaslook"), testCanvasLook},
         {QStringLiteral("handlelook"), testHandleLook},
         {QStringLiteral("layerbuttons"), testLayerButtons},

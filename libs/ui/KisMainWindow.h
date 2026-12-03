@@ -30,6 +30,7 @@ class KoCanvasResourceProvider;
 class KisDocument;
 class KoDockFactoryBase;
 class GigaFloatingPanelManager;
+class GigaDocumentTabs;
 class QDockWidget;
 class KisView;
 class KisViewManager;
@@ -125,6 +126,9 @@ public:
     QList<QDockWidget*> dockWidgets() const;
     /// Giga Sketch: panels floating inside this window (see GigaFloatingPanelManager).
     GigaFloatingPanelManager *gigaFloatingPanels() const;
+    /// Giga Sketch: document tab look (unsaved dot, hover close, hover picture).
+    GigaDocumentTabs *gigaDocumentTabs() const;
+    void gigaSyncDocumentTabs();
 
     QDockWidget* dockWidget(const QString &id);
 
