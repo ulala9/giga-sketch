@@ -21,7 +21,8 @@ Last updated: 2026-12-02 (aesthetic/UX batch built, 8 branches waiting for the h
 - **2026-12-02 evening: aesthetic/UX batch built** (user: "Implement all that" for my 8 suggestions), one branch
   each, all in giga-test and installed, **waiting for the user's hand test** (Phase 4, "Aesthetic/UX batch 2"):
   `feature/canvas-tags`, `feature/hide-side-panels`, `feature/undo-toast`, `feature/popup-sample-strokes`,
-  `feature/handle-look`, `feature/document-tabs`, `feature/smooth-view`, `feature/color-drop`.
+  `feature/handle-look`, `feature/document-tabs`, `feature/smooth-view`, `feature/color-drop`, plus the user's
+  follow-up `feature/selection-menu-handle`.
   After the OK: merge them `--no-ff` into giga-main (side worktree; conflicts are additive, mostly GigaSelfTest.cpp,
   libs/ui/CMakeLists.txt, kis_dlg_preferences.*, KisView.cpp, KisMainWindow.cpp), check the merged tree builds, push.
 - **Next (after that):** ask the user. Open options: the not-picked list (perspective guide
@@ -177,6 +178,10 @@ Last updated: 2026-12-02 (aesthetic/UX batch built, 8 branches waiting for the h
     "Color drop: Drag a color onto the canvas to fill". Self-test `colordrop`. Check: on a sketch with line art (gaps, close-gap setting), selections,
     big canvas refill speed, a floating Color panel (Wayland: may not reach the canvas from a separate window),
     clicks on swatches still pick colors, the Color panel's drag-to-scrub patches.
+  - [ ] `feature/selection-menu-handle` (user idea 2026-12-02): a third "⋯" handle with the move/feather handles,
+    order left to right menu, feather, move (user's choice); click = the selection right-click menu below it.
+    Selection tools only. Self-test `selectmenu`. Check: click vs. tiny drag, menu position near view edges,
+    the handles near the left edge of the view (menu goes to the right then), feather/move still work.
 - [x] Canvas look: dark surround, finer checkerboard, blue grid, Grid "Draw on" (`feature/procreate-canvas-look`, merged 2026-11-15)
 - [x] User shortcut on Alt+<letter> beats a menu's Alt+letter (`fix/shortcut-beats-menu-letter`, merged 2026-11-15)
 - [x] Taskbar icon: WM_CLASS `gigasketch` set before the app starts (`fix/taskbar-icon`)

@@ -1389,3 +1389,8 @@ bottom half (`libs/ui/tool/KisAsyncColorSamplerHelper.cpp`, Preferences > Cursor
   insertions (CMake source lists, includes, self-test table rows, test function placement, preference rows) on
   giga-main lines that no other pending feature inserts next to; otherwise `git apply -3` on giga-main conflicts.
   The scratch `tobranch.sh` + `resolve.py` (keep only this patch's added-line runs in a conflict) handle the rest.
+- **Selection menu handle** (`feature/selection-menu-handle`): `GigaSelectionEdge` Hit `HitMenuHandle`,
+  `menuHandleCenter()` = two gaps left of the move handle (or further right when there's no room), drawn as kind 2
+  ("⋯") in `renderHandleImage`; `KisToolSelectBase` remembers a press on it (`m_gigaMenuPressed`) and calls
+  `GigaSelectionEdge::openMenu()` on release (popup of `KisSelectionToolHelper::getSelectionContextMenu`, a new
+  parentless menu → WA_DeleteOnClose).
