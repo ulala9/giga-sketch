@@ -24,6 +24,14 @@ public:
     
     void updateViewSettings();
     void setResponsiveness(bool value);
+
+    /// Giga Sketch: for the right-click brush popup. Adds "Sample Strokes"
+    /// to the Display menu and keeps this list's display choice in its own
+    /// setting (configKey), so the Brush Presets panel keeps its own.
+    /// Mode: 0 = Thumbnails, 1 = Details, 2 = Sample Strokes (default).
+    void gigaUseOwnDisplay(const QString &configKey);
+    int gigaDisplayMode() const;
+    void gigaSetDisplayMode(int mode);
 public Q_SLOTS:
     void canvasResourceChanged(KisPaintOpPresetSP  preset);
     void slotThemeChanged();

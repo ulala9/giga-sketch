@@ -211,6 +211,8 @@ GigaBrushPopup::GigaBrushPopup(KisCanvas2 *canvas, QWidget *parent)
     layout->addWidget(m_recentRow);
 
     m_presets = new KisPaintOpPresetsChooserPopup(this);
+    // Thumbnails / Details / Sample Strokes (default), apart from the Brush Presets panel.
+    m_presets->gigaUseOwnDisplay(QStringLiteral("gigaBrushPopupDisplay"));
     m_presets->setMinimumHeight(300);
     layout->addWidget(m_presets, 1);
 

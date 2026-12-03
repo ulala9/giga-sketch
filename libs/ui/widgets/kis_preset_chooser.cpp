@@ -67,9 +67,18 @@ public:
         m_useDirtyPresets = value;
     }
 
+    // Giga Sketch: name on top, sample stroke under it (brush popup)
+    void gigaSetStrokeRows(bool on) {
+        m_gigaStrokeRows = on;
+    }
+    bool gigaStrokeRows() const {
+        return m_gigaStrokeRows;
+    }
+
 private:
     bool m_showText;
     bool m_useDirtyPresets;
+    bool m_gigaStrokeRows {false};
 };
 
 void KisPresetDelegate::paint(QPainter * painter, const QStyleOptionViewItem & option, const QModelIndex & index) const
@@ -137,6 +146,37 @@ void KisPresetDelegate::paint(QPainter * painter, const QStyleOptionViewItem & o
 
         QString presetDisplayName = index.data(Qt::UserRole + KisAbstractResourceModel::Name).toString().replace("_", " "); // don't need underscores that might be part of the file name
 
+        // Giga Sketch (brush popup): the name in a small line at the top, the
+        // sample stroke under it across the rest of the row. Until the stroke
+        // is painted (in the background) the name sits in the middle.
+        if (m_gigaStrokeRows) {
+            const QString name = presetDisplayName.append(dirtyPresetIndicator);
+            const int left = paintRect.x() + pixSize.width() + 8;
+            const int width = qMax(10, paintRect.right() - left - 4);
+            const QImage stroke = GigaPresetStrokeThumbnails::instance()->thumbnail(
+                index.data(Qt::UserRole + KisAbstractResourceModel::Id).toInt(),
+                index.data(Qt::UserRole + KisAbstractResourceModel::MD5).toString());
+            QFont small = painter->font();
+            small.setPointSizeF(qMax(7.0, small.pointSizeF() * 0.9));
+            painter->setFont(small);
+            const QFontMetrics fm(small);
+            if (stroke.isNull()) {
+                const QRect textRect(left, paintRect.y(), width, paintRect.height());
+                painter->drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter, fm.elidedText(name, Qt::ElideRight, width));
+            } else {
+                const QRect textRect(left, paintRect.y() + 1, width, fm.height());
+                painter->drawText(textRect, Qt::AlignLeft | Qt::AlignTop, fm.elidedText(name, Qt::ElideRight, width));
+                const QRect area(left, textRect.bottom() + 1, width, paintRect.bottom() - textRect.bottom() - 2);
+                if (area.height() > 6) {
+                    // Fit the stroke into the area, keeping its shape, from the left.
+                    const QSizeF ls = stroke.size() / stroke.devicePixelRatio();
+                    const qreal fit = qMin(qreal(area.width()) / ls.width(), qreal(area.height()) / ls.height());
+                    const QSizeF drawn(ls.width() * fit, ls.height() * fit);
+                    painter->setRenderHint(QPainter::SmoothPixmapTransform);
+                    painter->drawImage(QRectF(QPointF(area.x(), area.center().y() - drawn.height() / 2.0), drawn), stroke);
+                }
+            }
+        } else {
         // Giga Sketch: a sample stroke on the right side of the row (painted in
         // the background; until it's ready the row looks as before)
         int textRight = paintRect.right();
@@ -157,6 +197,7 @@ void KisPresetDelegate::paint(QPainter * painter, const QStyleOptionViewItem & o
         const QRect textRect(pixSize.width() + 10, option.rect.y(), qMax(10, textRight - pixSize.width() - 10), option.rect.height() - 10);
         painter->drawText(textRect, Qt::AlignLeft | Qt::AlignBottom,
                           painter->fontMetrics().elidedText(presetDisplayName.append(dirtyPresetIndicator), Qt::ElideRight, textRect.width()));
+        }
 
     }
 
@@ -321,6 +362,17 @@ void KisPresetChooser::setPresetFilter(const QString& paintOpId)
     }
     m_chooser->tagFilterModel()->setMetaDataFilter(metaDataFilter);
     updateViewSettings();
+}
+
+void KisPresetChooser::gigaSetStrokeRows(bool on)
+{
+    m_delegate->gigaSetStrokeRows(on);
+    if (m_chooser->itemView()) m_chooser->itemView()->viewport()->update();
+}
+
+bool KisPresetChooser::gigaStrokeRows() const
+{
+    return m_delegate->gigaStrokeRows();
 }
 
 void KisPresetChooser::setIconSize(int newSize)

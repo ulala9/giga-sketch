@@ -61,6 +61,11 @@ public:
     /// get the base size for the icons. Used by the slider in the view options
     int iconSize();
 
+    /// Giga Sketch: in Details view, rows show the name on top and a sample
+    /// stroke under it (used by the right-click brush popup).
+    void gigaSetStrokeRows(bool on);
+    bool gigaStrokeRows() const;
+
 Q_SIGNALS:
     void resourceSelected(KoResourceSP resource);
     void resourceClicked(KoResourceSP resource);
