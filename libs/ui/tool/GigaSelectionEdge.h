@@ -20,8 +20,10 @@ class KisCanvas2;
  * Giga Sketch: feather a selection by dragging its edge, move it with a handle.
  *
  * Used by every selection tool (KisToolSelectBase):
- *  - Two small handles fade in near the bottom-right corner of the selection
- *    when the pointer comes close: move (right) and feather (left of it).
+ *  - Three small handles fade in near the bottom-right corner of the selection
+ *    when the pointer comes close, left to right: menu (⋯), feather, move.
+ *  - Clicking the menu handle opens the selection menu (the same one as a
+ *    right-click with a selection tool, KisSelectionToolHelper).
  *  - Dragging the move handle moves the selection (Krita's normal move, done
  *    by the tool).
  *  - Dragging the feather handle to the right softens the edge, to the left
@@ -50,6 +52,7 @@ public:
         HitHandle,        ///< the move handle
         HitEdge,          ///< the marching ants (feather)
         HitFeatherHandle, ///< the feather handle
+        HitMenuHandle,    ///< Giga Sketch: the "⋯" handle (click = selection menu)
     };
 
     /// Whether dragging the marching ants feathers (Preferences > General > Tools).
@@ -88,6 +91,9 @@ public:
 
     static QCursor featherCursor();
 
+    /// Opens the selection menu under the menu handle (non-blocking).
+    void openMenu();
+
     /// Preference (Preferences > General > Tools), config key gigaSelectionFeatherEdge.
     static EdgeMode edgeMode();
     static void setEdgeMode(EdgeMode mode);
@@ -100,6 +106,7 @@ public:
     qreal handleOpacity() const;
     QPointF handleCenterInWidget() const;
     QPointF featherHandleCenterInWidget() const;
+    QPointF menuHandleCenterInWidget() const;
 
 protected:
     void drawDecoration(QPainter &gc, const QRectF &updateArea, const KisCoordinatesConverter *converter,
