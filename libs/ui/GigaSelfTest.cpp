@@ -5090,6 +5090,7 @@ void testRightClickMenus(KisMainWindow *w)
         report(menu && hundred, QStringLiteral("zoom-menu-%1").arg(id).toLatin1().constData(), menuNames(menu).join(QStringLiteral(" | ")));
         if (hundred) {
             hundred->trigger();
+            GigaViewAnimator::finish(view->canvasController()); // the step glides (smooth view)
             pump(10);
             report(qAbs(canvas->coordinatesConverter()->zoom() - 1.0) < 0.01,
                    QStringLiteral("zoom-menu-100-%1").arg(id).toLatin1().constData(), QString::number(canvas->coordinatesConverter()->zoom()));
