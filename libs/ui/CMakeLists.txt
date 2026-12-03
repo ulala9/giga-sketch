@@ -94,6 +94,7 @@ set(kritaui_LIB_SRCS
     GigaBackgroundLayerActions.cpp
     GigaClipping.cpp
     GigaSelectionBar.cpp
+    GigaCanvasTags.cpp
     GigaGrayscaleView.cpp
     GigaLastStrokeTransform.cpp
     GigaBlenderBridge.cpp

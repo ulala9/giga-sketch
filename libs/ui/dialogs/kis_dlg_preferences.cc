@@ -19,6 +19,7 @@
 #include "GigaClipping.h"
 #include "tool/GigaSmartGuides.h"
 #include "GigaSelectionBar.h"
+#include "GigaCanvasTags.h"
 #include <GigaBranding.h>
 #include "GigaAccent.h"
 #include <QColorDialog>
@@ -2703,6 +2704,13 @@ DisplaySettingsTab::DisplaySettingsTab(QWidget *parent, const char *name)
         QFormLayout::ItemRole role;
         form->getWidgetPosition(hideScrollbars, &row, &role);
         form->insertRow(row + 1, QString(), m_chkGigaCanvasShadow);
+        // Giga Sketch: "Mirrored" / rotation / "Soft Proof" tags in the canvas corner (GigaCanvasTags).
+        m_chkGigaCanvasTags = new QCheckBox(i18n("Show tags for a mirrored, rotated or soft-proofed view"), this);
+        m_chkGigaCanvasTags->setObjectName(QStringLiteral("GigaCanvasTags"));
+        m_chkGigaCanvasTags->setToolTip(i18n("Small tags in the canvas's top-left corner say when the view is mirrored, "
+                                             "rotated (with the angle) or soft-proofed. Click a tag to turn that off."));
+        m_chkGigaCanvasTags->setChecked(GigaCanvasTags::enabled());
+        form->insertRow(row + 2, QString(), m_chkGigaCanvasTags);
     }
     chkChannelsAsColor->setChecked(cfg.showSingleChannelAsColor());
     chkHidePopups->setChecked(cfg.hidePopups());
@@ -2764,6 +2772,7 @@ void DisplaySettingsTab::setDefault()
     hideScrollbars->setChecked(cfg.hideScrollbars(true));
     chkCurveAntialiasing->setChecked(cfg.antialiasCurves(true));
     if (m_chkGigaCanvasShadow) m_chkGigaCanvasShadow->setChecked(true);
+    if (m_chkGigaCanvasTags) m_chkGigaCanvasTags->setChecked(true);
     chkSelectionOutlineAntialiasing->setChecked(cfg.antialiasSelectionOutline(true));
     chkChannelsAsColor->setChecked(cfg.showSingleChannelAsColor(true));
     chkHidePopups->setChecked(cfg.hidePopups(true));
@@ -3532,6 +3541,9 @@ bool KisDlgPreferences::editPreferences(std::optional<PageDesc>page)
         cfgImage.setSelectionOutlineOpacity(m_displaySettings->sldSelectionOutlineOpacity->value());
         cfg.setAntialiasCurves(m_displaySettings->chkCurveAntialiasing->isChecked());
         cfg.writeEntry<bool>("gigaCanvasShadow", m_displaySettings->m_chkGigaCanvasShadow->isChecked());
+        if (m_displaySettings->m_chkGigaCanvasTags) {
+            GigaCanvasTags::setEnabled(m_displaySettings->m_chkGigaCanvasTags->isChecked());
+        }
         cfg.setAntialiasSelectionOutline(m_displaySettings->chkSelectionOutlineAntialiasing->isChecked());
         cfg.setShowSingleChannelAsColor(m_displaySettings->chkChannelsAsColor->isChecked());
         cfg.setHidePopups(m_displaySettings->chkHidePopups->isChecked());

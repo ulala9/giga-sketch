@@ -161,6 +161,7 @@
 #include "input/GigaCanvasHud.h"
 #include "kis_display_color_converter.h"
 #include "GigaSelectionBar.h"
+#include "GigaCanvasTags.h"
 #include "input/kis_input_profile.h"
 #include "input/kis_input_profile_manager.h"
 #include "input/kis_shortcut_configuration.h"
@@ -6896,8 +6897,9 @@ void testCheckView(KisMainWindow *w)
         pump(10);
         report(GigaGrayscaleView::isOn(canvas), "gray-on", QString());
         report(action->isChecked(), "gray-action-checked", QString());
-        QLabel *tag = glw->findChild<QLabel *>(QStringLiteral("gigaGrayscaleTag"));
-        report(tag && tag->isVisible(), "gray-corner-tag", QString());
+        pump(5);
+        GigaCanvasTags *tags = GigaCanvasTags::of(view);
+        report(tags && tags->tag(QStringLiteral("grayscale")), "gray-corner-tag", QString());
         const QColor after = screenPixel();
         const bool grayish = after.isValid() && qAbs(after.red() - after.green()) < 6 && qAbs(after.green() - after.blue()) < 6;
         // Red's perceived brightness ~ 49% (sRGB/2.2 approx.) => ~126
@@ -6922,7 +6924,9 @@ void testCheckView(KisMainWindow *w)
         pump(10);
         report(!GigaGrayscaleView::isOn(canvas) && !action->isChecked(), "gray-off", QString());
         pump(5);
-        report(!glw->findChild<QLabel *>(QStringLiteral("gigaGrayscaleTag")), "gray-tag-gone", QString());
+        report(!glw->findChild<QLabel *>(QStringLiteral("gigaGrayscaleTag"))
+                   && !(GigaCanvasTags::of(view) && GigaCanvasTags::of(view)->tag(QStringLiteral("grayscale"))),
+               "gray-tag-gone", QString());
         const QColor back = screenPixel();
         report(back.isValid() && back.red() > 200 && back.green() < 60, "gray-canvas-back-to-color", back.name());
     }
@@ -7861,6 +7865,84 @@ void testTimelapse(KisMainWindow *w)
     }
 }
 
+
+// Giga Sketch: "Mirrored" / rotation / "Soft Proof" / "Grayscale" tags (GigaCanvasTags).
+void testCanvasTags(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    KisCanvas2 *canvas = view ? view->canvasBase() : nullptr;
+    if (!doc || !canvas) { report(false, "setup", QStringLiteral("no document/canvas")); return; }
+    w->setActiveView(view);
+    view->viewManager()->setCurrentView(view);
+    pump(20);
+    GigaCanvasTags *tags = GigaCanvasTags::of(view);
+    report(tags != nullptr, "tags-exist", QString());
+    if (!tags) return;
+    auto settle = [&]() { pump(10); tags->refresh(); pump(5); };
+    settle();
+    report(tags->shownTags().isEmpty() && !tags->isVisible(), "tags-none-at-start", tags->shownTags().join(QLatin1Char(',')));
+
+    KisActionManager *am = view->viewManager()->actionManager();
+    QAction *mirror = am->actionByName(QStringLiteral("mirror_canvas"));
+    if (!mirror) mirror = w->actionCollection()->action(QStringLiteral("mirror_canvas"));
+    report(mirror != nullptr, "tags-mirror-action", QString());
+    if (mirror) {
+        mirror->trigger();
+        settle();
+        report(tags->tag(QStringLiteral("mirror")) != nullptr, "tags-mirrored-shows", tags->shownTags().join(QLatin1Char(',')));
+        QWidget *cw = canvas->canvasWidget();
+        const QPoint inCanvas = cw->mapFrom(view, tags->geometry().topLeft());
+        report(tags->isVisible() && inCanvas.x() >= 0 && inCanvas.x() < 40 && inCanvas.y() >= 0 && inCanvas.y() < 40,
+               "tags-top-left", QStringLiteral("%1,%2").arg(inCanvas.x()).arg(inCanvas.y()));
+        QToolButton *b = tags->tag(QStringLiteral("mirror"));
+        if (b) b->click();
+        settle();
+        const KisCoordinatesConverter *conv = canvas->coordinatesConverter();
+        report(!conv->xAxisMirrored() && !conv->yAxisMirrored() && !tags->tag(QStringLiteral("mirror"))
+                   && !mirror->isChecked(),
+               "tags-mirror-click-unmirrors", QString());
+    }
+
+    view->canvasController()->rotateCanvas(30.0);
+    settle();
+    QToolButton *rot = tags->tag(QStringLiteral("rotation"));
+    report(rot && rot->text().startsWith(QStringLiteral("30")), "tags-rotation-shows", rot ? rot->text() : QString());
+    if (rot) rot->click();
+    settle();
+    report(qAbs(canvas->coordinatesConverter()->rotationAngle()) < 0.01 && !tags->tag(QStringLiteral("rotation")),
+           "tags-rotation-click-resets", QString::number(canvas->coordinatesConverter()->rotationAngle()));
+
+    QAction *softProof = am->actionByName(QStringLiteral("softProof"));
+    if (softProof) {
+        softProof->trigger();
+        settle();
+        report(view->softProofing() && tags->tag(QStringLiteral("softproof")), "tags-softproof-shows", QString());
+        if (QToolButton *b = tags->tag(QStringLiteral("softproof"))) b->click();
+        settle();
+        report(!view->softProofing() && !softProof->isChecked() && !tags->tag(QStringLiteral("softproof")),
+               "tags-softproof-click-off", QString());
+    }
+
+    if (GigaGrayscaleView::isSupported(canvas)) {
+        view->canvasController()->rotateCanvas(-45.0);
+        GigaGrayscaleView::setOn(canvas, true);
+        settle();
+        report(tags->shownTags().size() == 2 && tags->shownTags().first() == QStringLiteral("Grayscale"),
+               "tags-grayscale-in-row", tags->shownTags().join(QLatin1Char(',')));
+        GigaCanvasTags::setEnabled(false);
+        settle();
+        report(tags->shownTags() == QStringList{QStringLiteral("Grayscale")}, "tags-pref-off-keeps-grayscale",
+               tags->shownTags().join(QLatin1Char(',')));
+        GigaCanvasTags::setEnabled(true);
+        if (QToolButton *b = tags->tag(QStringLiteral("grayscale"))) b->click();
+        settle();
+        report(!GigaGrayscaleView::isOn(canvas), "tags-grayscale-click-off", QString());
+        view->canvasController()->resetCanvasRotation();
+        settle();
+    }
+}
+
 bool runNamed(const QString &name, KisMainWindow *w)
 {
     const QList<QPair<QString, std::function<void(KisMainWindow *)>>> tests = {
@@ -7884,6 +7966,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("backgroundlayer"), testBackgroundLayer},
         {QStringLiteral("clipping"), testClipping},
         {QStringLiteral("checkview"), testCheckView},
+        {QStringLiteral("canvastags"), testCanvasTags},
         {QStringLiteral("timelapse"), testTimelapse},
         {QStringLiteral("recorder"), testRecorder},
         {QStringLiteral("lassofill"), testLassoFill},

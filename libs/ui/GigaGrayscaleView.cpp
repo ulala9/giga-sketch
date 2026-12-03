@@ -4,6 +4,7 @@
  *  SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "GigaGrayscaleView.h"
+#include "GigaCanvasTags.h"
 
 #include <QAction>
 #include <QImage>
@@ -13,6 +14,7 @@
 #include <klocalizedstring.h>
 #include <kis_icon_utils.h>
 
+#include "KisView.h"
 #include "KisViewManager.h"
 #include "canvas/kis_canvas2.h"
 #include "opengl/kis_opengl_canvas2.h"
@@ -66,7 +68,14 @@ void GigaGrayscaleView::setOn(KisCanvas2 *canvas, bool on)
     KisOpenGLCanvas2 *gl = glCanvas(canvas);
     if (!gl) return;
     gl->gigaSetGrayscale(on);
-    showTag(gl, on);
+    // The tag lives in the view's row of canvas tags (GigaCanvasTags) when
+    // there is one, next to Mirrored / rotation / Soft Proof.
+    if (GigaCanvasTags *tags = GigaCanvasTags::of(canvas->imageView())) {
+        showTag(gl, false);
+        tags->refresh();
+    } else {
+        showTag(gl, on);
+    }
 }
 
 void GigaGrayscaleView::toggle(KisViewManager *viewManager)

@@ -394,6 +394,8 @@ protected Q_SLOTS:
 public:
     // Giga Sketch: soft shadow around the image (added in code)
     QCheckBox *m_chkGigaCanvasShadow {nullptr};
+    // Giga Sketch: canvas state tags (GigaCanvasTags)
+    QCheckBox *m_chkGigaCanvasTags {nullptr};
 };
 
 //=======================
