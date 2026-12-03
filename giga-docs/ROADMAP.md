@@ -22,7 +22,7 @@ Last updated: 2026-12-03 (aesthetic/UX batch 2 merged; nothing pending)
   `feature/hide-side-panels`, `feature/undo-toast`, `feature/popup-sample-strokes`, `feature/handle-look`,
   `feature/document-tabs`, `feature/smooth-view`, `feature/color-drop` (+ `feature/selection-menu-handle` earlier).
   Nothing pending; giga-test = giga-main.
-- **Next:** ask the user. Open options: the not-picked list (perspective guide
+- **Next:** ask the user. Top of the to-do list: **Drawing timer** (Backlog, plan written, not OK'd yet). Other open options: the not-picked list (perspective guide
   setup, sketchbook gallery home, stroke eraser, touch gestures), the infinite canvas.
 - Repo state: everything merged and pushed (2026-12-03: aesthetic/UX batch 2 (8 branches), selection-menu-handle; 2026-12-02: refboard-focus-key, the 18 branches above; 2026-12-01: timelapse-button, check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
   refboard-scale, american-spelling; 2026-11-18: brush-size-rounding; 2026-11-17: background-memory-trim, brush-popup, tool-context-menus, layers-delete-right; 2026-11-16: annotations, blender-layer-transform, plus earlier
@@ -399,6 +399,19 @@ Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery hom
   brushstab-written-to-brush fails in the full run only (wait(700) timing), passes alone.
 
 ## Backlog / ideas (not scheduled)
+- [ ] **Drawing timer** (user request 2026-12-03, **first on the to-do list**; "just add it to the to-do list", so not
+  built and the plan isn't OK'd yet; confirm before building). Branch `feature/drawing-timer`.
+  - Counts time spent drawing: pen/mouse contact on the canvas (incl. pan/zoom/rotate, proposed). Pauses ≤ 10 s count;
+    past 10 s the clock stops and takes those 10 s back off. App loses focus → stops right away.
+  - **Not per document** (user disliked it). One app-wide clock; the user **chooses the type** (right-click/Preferences):
+    Today (proposed default) / This session / All time / Stopwatch (click to start, runs until reset). Switching type
+    loses nothing; tooltip lists all + last 7 days. Totals in Giga Sketch's config (saved every minute + on quit).
+  - Readout in the top bar next to the timelapse button (Photoshop/Procreate layouts; Studio open question), dimmed
+    while paused. Preferences > General > Tools "Drawing timer" (on/off, pause 3–60 s). GUI thread only (event filter +
+    1 s tick), no paint-thread work. Krita's own coarse `editing-time` (KisDocument::updateEditingTime) left alone.
+  - Files: new `libs/ui/GigaDrawingTimer.{h,cpp}`, `GigaDrawingTimerButton.{h,cpp}`; `KisMainWindow.cpp`,
+    `krita/gigasketch.xmlgui`, `kis_config.{h,cc}`, `kis_dlg_preferences.cc`, `libs/ui/CMakeLists.txt`,
+    GigaSelfTest (`drawtimer`).
 
 ## Decisions log
 - 2026-12-03: Batch 2 merged after the hand test. Union-merge of GigaSelfTest.cpp / KisMainWindow.cpp /
