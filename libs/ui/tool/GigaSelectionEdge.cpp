@@ -34,6 +34,9 @@
 #include "kis_selection.h"
 #include "kis_selection_filters.h"
 #include "kis_transaction.h"
+#include "kis_selection_tool_helper.h"
+
+#include <QMenu>
 
 namespace {
 
@@ -152,7 +155,8 @@ QColor accentColor()
  * so the handles are drawn here once and the canvas only blits the image.
  * `dpr` = the screen's device pixel ratio, so the image is pixel-exact.
  */
-QImage renderHandleImage(bool feather, bool hot, const QColor &accent, qreal dpr)
+/// kind: 0 move, 1 feather, 2 menu (⋯)
+QImage renderHandleImage(int kind, bool hot, const QColor &accent, qreal dpr)
 {
     const qreal side = 2 * (kHandleRadius + 2); // a little room for the ring's pen
     QImage img(QSize(qCeil(side * dpr), qCeil(side * dpr)), QImage::Format_ARGB32_Premultiplied);
@@ -168,7 +172,12 @@ QImage renderHandleImage(bool feather, bool hot, const QColor &accent, qreal dpr
     p.drawEllipse(c, kHandleRadius, kHandleRadius);
     const QColor ink = hot ? GigaAccent::textOn(accent) : QColor(235, 235, 235);
 
-    if (!feather) {
+    if (kind == 2) {
+        // Menu: three dots in a row.
+        p.setPen(Qt::NoPen);
+        p.setBrush(ink);
+        for (int i = -1; i <= 1; ++i) p.drawEllipse(c + QPointF(i * 5.0, 0), 1.8, 1.8);
+    } else if (kind == 0) {
         // Move: four-way arrow, drawn as lines (no icon file).
         p.setPen(QPen(ink, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         p.setBrush(Qt::NoBrush);
@@ -210,19 +219,19 @@ struct GigaSelectionEdge::Private {
     bool featherFromHandle = false; // the running feather drag started on the feather handle
 
     // Handle images [feather][hot], remade when the accent color or screen scale changes.
-    QImage handleImages[2][2];
+    QImage handleImages[3][2];
     QColor handleImagesAccent;
     qreal handleImagesDpr = 0.0;
 
-    const QImage &handleImage(bool feather, bool hot, const QColor &accent, qreal dpr)
+    const QImage &handleImage(int kind, bool hot, const QColor &accent, qreal dpr)
     {
         if (accent != handleImagesAccent || !qFuzzyCompare(dpr, handleImagesDpr)) {
             for (auto &row : handleImages) for (QImage &img : row) img = QImage();
             handleImagesAccent = accent;
             handleImagesDpr = dpr;
         }
-        QImage &img = handleImages[feather ? 1 : 0][hot ? 1 : 0];
-        if (img.isNull()) img = renderHandleImage(feather, hot, accent, dpr);
+        QImage &img = handleImages[qBound(0, kind, 2)][hot ? 1 : 0];
+        if (img.isNull()) img = renderHandleImage(kind, hot, accent, dpr);
         return img;
     }
 
@@ -282,6 +291,19 @@ struct GigaSelectionEdge::Private {
         // left side of the view, go right of it instead.
         const qreal minX = kHandleRadius + 6;
         return c.x() - kHandleGap >= minX ? c - QPointF(kHandleGap, 0) : c + QPointF(kHandleGap, 0);
+    }
+
+    QPointF menuHandleCenter() const
+    {
+        const QPointF c = handleCenter();
+        if (c.isNull()) return c;
+        // One more step in the feather handle's direction: menu, feather, move
+        // from left to right; if there's no room on the left, go further right
+        // (menu, then, ends up last).
+        const qreal minX = kHandleRadius + 6;
+        if (c.x() - 2 * kHandleGap >= minX) return c - QPointF(2 * kHandleGap, 0);
+        const QPointF f = featherHandleCenter();
+        return f.x() < c.x() ? c + QPointF(kHandleGap, 0) : c + QPointF(2 * kHandleGap, 0);
     }
 
     void setHandleTarget(qreal target)
@@ -485,6 +507,9 @@ GigaSelectionEdge::Hit GigaSelectionEdge::hitTest(const QPointF &imagePos, Qt::K
         if (QLineF(widgetPos, d->featherHandleCenter()).length() <= kHandleRadius + 3) {
             return HitFeatherHandle;
         }
+        if (QLineF(widgetPos, d->menuHandleCenter()).length() <= kHandleRadius + 3) {
+            return HitMenuHandle;
+        }
     }
     const EdgeMode mode = edgeMode();
     if (mode == EdgeOff) return HitNone;
@@ -512,9 +537,10 @@ GigaSelectionEdge::Hit GigaSelectionEdge::hover(const QPointF &imagePos, Qt::Key
     if (!handle.isNull() && modifiers == Qt::NoModifier) {
         const QPointF widgetPos = d->canvas->coordinatesConverter()->imageToWidget(imagePos);
         near = QLineF(widgetPos, handle).length() <= kRevealDistance
-               || QLineF(widgetPos, d->featherHandleCenter()).length() <= kRevealDistance;
+               || QLineF(widgetPos, d->featherHandleCenter()).length() <= kRevealDistance
+               || QLineF(widgetPos, d->menuHandleCenter()).length() <= kRevealDistance;
     }
-    const Hit hot = (hit == HitHandle || hit == HitFeatherHandle) ? hit : HitNone;
+    const Hit hot = (hit == HitHandle || hit == HitFeatherHandle || hit == HitMenuHandle) ? hit : HitNone;
     if (d->hot != hot) {
         d->hot = hot;
         d->canvas->updateCanvasDecorations();
@@ -661,6 +687,24 @@ QPointF GigaSelectionEdge::featherHandleCenterInWidget() const
     return d->featherHandleCenter();
 }
 
+QPointF GigaSelectionEdge::menuHandleCenterInWidget() const
+{
+    return d->menuHandleCenter();
+}
+
+void GigaSelectionEdge::openMenu()
+{
+    QWidget *widget = d->canvas ? d->canvas->canvasWidget() : nullptr;
+    const QPointF center = d->menuHandleCenter();
+    if (!widget || center.isNull()) return;
+    QMenu *menu = KisSelectionToolHelper::getSelectionContextMenu(d->canvas);
+    if (!menu) return;
+    menu->setObjectName(QStringLiteral("GigaSelectionMenu"));
+    menu->setAttribute(Qt::WA_DeleteOnClose); // the helper gives us a new, parentless menu
+    // Just below the handle, its left edge at the handle's left edge.
+    menu->popup(widget->mapToGlobal((center + QPointF(-kHandleRadius, kHandleRadius + 4)).toPoint()));
+}
+
 GigaSelectionEdge::EdgeMode GigaSelectionEdge::edgeMode()
 {
     if (s_edgeMode < 0) s_edgeMode = qBound(0, KisConfig(true).readEntry<int>(kEdgeModeKey, int(EdgeOff)), 2);
@@ -752,16 +796,18 @@ void GigaSelectionEdge::drawDecoration(QPainter &gc, const QRectF &updateArea, c
         gc.resetTransform();
         gc.setOpacity(d->handleOpacity);
         const qreal dpr = d->canvas->canvasWidget() ? d->canvas->canvasWidget()->devicePixelRatioF() : 1.0;
-        auto blit = [&](const QPointF &at, bool feather, bool hot) {
-            const QImage &img = d->handleImage(feather, hot, accent, dpr);
+        auto blit = [&](const QPointF &at, int kind, bool hot) {
+            const QImage &img = d->handleImage(kind, hot, accent, dpr);
             const QSizeF size = QSizeF(img.size()) / dpr;
             // Top-left on a whole screen pixel, so the image is not resampled (blurry).
             const QPointF topLeft(qRound((at.x() - 0.5 * size.width()) * dpr) / dpr,
                                   qRound((at.y() - 0.5 * size.height()) * dpr) / dpr);
             gc.drawImage(topLeft, img);
         };
-        blit(c, false, d->hot == HitHandle);
-        blit(f, true, d->hot == HitFeatherHandle);
+        blit(c, 0, d->hot == HitHandle);
+        blit(f, 1, d->hot == HitFeatherHandle);
+        // The menu handle only when the pointer is near, not during a feather drag.
+        if (!d->feathering && !d->moving) blit(d->menuHandleCenter(), 2, d->hot == HitMenuHandle);
         gc.restore();
     }
 }

@@ -434,6 +434,11 @@ public:
                 return;
             }
         }
+        // Giga Sketch: the "⋯" handle opens the selection menu on release.
+        if (hit == GigaSelectionEdge::HitMenuHandle) {
+            m_gigaMenuPressed = true;
+            return;
+        }
         if ((hit == GigaSelectionEdge::HitEdge || hit == GigaSelectionEdge::HitFeatherHandle)
             && beginFeatherInteraction()) {
             if (edge->beginFeather(pos, hit == GigaSelectionEdge::HitFeatherHandle)) {
@@ -450,6 +455,7 @@ public:
 
     void continuePrimaryAction(KoPointerEvent *event) override
     {
+        if (m_gigaMenuPressed) return; // a click on the menu handle; drags do nothing
         if (isFeathering()) {
             if (GigaSelectionEdge *edge = gigaEdge()) edge->continueFeather(this->convertToPixelCoord(event->point));
             return;
@@ -467,6 +473,11 @@ public:
 
     void endPrimaryAction(KoPointerEvent *event) override
     {
+        if (m_gigaMenuPressed) {
+            m_gigaMenuPressed = false;
+            if (GigaSelectionEdge *edge = gigaEdge()) edge->openMenu();
+            return;
+        }
         if (isFeathering()) {
             if (GigaSelectionEdge *edge = gigaEdge()) edge->endFeather();
             endFeatherInteraction();
@@ -587,6 +598,10 @@ public:
             this->useCursor(GigaSelectionEdge::featherCursor());
             return true;
         }
+        if (hit == GigaSelectionEdge::HitMenuHandle) {
+            this->useCursor(QCursor(Qt::PointingHandCursor));
+            return true;
+        }
         if (hit == GigaSelectionEdge::HitFeatherHandle) {
             // Left/right drag: sharper/softer.
             this->useCursor(QCursor(Qt::SizeHorCursor));
@@ -641,6 +656,7 @@ private:
     QPointF m_currentPos;
     KisStrokeId m_moveStrokeId;
     bool m_didMove = false;
+    bool m_gigaMenuPressed = false; ///< Giga Sketch: press on the "⋯" handle, menu opens on release
 
     KisSignalAutoConnectionsStore m_modeConnections;
 };

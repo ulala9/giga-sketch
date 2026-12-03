@@ -5131,6 +5131,88 @@ void testEraserToggle(KisMainWindow *w)
 
 }
 
+// Giga Sketch: the "⋯" handle left of the feather handle opens the selection menu.
+void testSelectionMenuHandle(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    KisCanvas2 *canvas = view ? view->canvasBase() : nullptr;
+    if (!doc || !canvas) { report(false, "selectmenu-setup", QStringLiteral("no document/canvas")); return; }
+    KisImageSP image = doc->image();
+    w->setActiveView(view);
+    view->viewManager()->setCurrentView(view);
+    pump(10);
+    view->viewManager()->nodeManager()->slotNonUiActivatedNode(image->root()->lastChild());
+    pump(5);
+    {
+        KisPixelSelectionSP ps = new KisPixelSelection();
+        ps->select(QRect(500, 400, 600, 400));
+        KisSelectionToolHelper helper(canvas, kundo2_noi18n("test select"));
+        helper.selectPixelSelection(ps, SELECTION_REPLACE);
+    }
+    image->waitForDone();
+    pump(30);
+    KisSelectionSP sel = view->viewManager()->selection();
+    for (int i = 0; sel && i < 50 && !sel->outlineCacheValid(); ++i) { QThread::msleep(20); pump(2); }
+    if (!sel || !sel->outlineCacheValid()) { report(false, "selectmenu-setup", QStringLiteral("no selection outline")); return; }
+    KoToolManager::instance()->switchToolRequested(QStringLiteral("KisToolSelectRectangular"));
+    pump(20);
+    KoToolBase *tool = KoToolManager::instance()->toolById(canvas, QStringLiteral("KisToolSelectRectangular"));
+    GigaSelectionEdge *edge = GigaSelectionEdge::forCanvas(canvas);
+    if (!tool || !edge) { report(false, "selectmenu-setup", QStringLiteral("no tool/helper")); return; }
+    tool->optionWidgets();
+    pump(5);
+    KisTool *kt = static_cast<KisTool *>(tool);
+    const KisCoordinatesConverter *conv = canvas->coordinatesConverter();
+    QWidget *cw = canvas->canvasWidget();
+
+    const QPointF move = edge->handleCenterInWidget();
+    const QPointF feather = edge->featherHandleCenterInWidget();
+    const QPointF menuAt = edge->menuHandleCenterInWidget();
+    report(!menuAt.isNull() && menuAt.x() < feather.x() && feather.x() < move.x() && qFuzzyCompare(menuAt.y(), move.y()),
+           "selectmenu-order",
+           QStringLiteral("menu %1, feather %2, move %3").arg(menuAt.x()).arg(feather.x()).arg(move.x()));
+    report(edge->hitTest(conv->widgetToImage(menuAt), Qt::NoModifier, 4) == GigaSelectionEdge::HitMenuHandle,
+           "selectmenu-hit", QString());
+    report(edge->hitTest(conv->widgetToImage(feather), Qt::NoModifier, 4) == GigaSelectionEdge::HitFeatherHandle,
+           "selectmenu-feather-still-hit", QString());
+
+    auto send = [&](int phase, const QPointF &widgetPos) {
+        const QEvent::Type type = phase == 0 ? QEvent::MouseButtonPress : phase == 1 ? QEvent::MouseMove : QEvent::MouseButtonRelease;
+        QMouseEvent e(type, widgetPos, cw->mapToGlobal(widgetPos), Qt::LeftButton,
+                      phase == 2 ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+        KoPointerEvent ev(&e, conv->widgetToDocument(widgetPos));
+        if (phase == 0) kt->beginPrimaryAction(&ev);
+        else if (phase == 1) kt->continuePrimaryAction(&ev);
+        else kt->endPrimaryAction(&ev);
+    };
+    const int undoBefore = doc->undoStack()->index();
+    send(0, menuAt);
+    send(1, menuAt + QPointF(3, 1));
+    send(2, menuAt + QPointF(3, 1));
+    pump(10);
+    QMenu *menu = nullptr;
+    for (QWidget *top : QApplication::topLevelWidgets()) {
+        if (top->objectName() == QLatin1String("GigaSelectionMenu") && top->isVisible()) menu = qobject_cast<QMenu *>(top);
+    }
+    report(menu != nullptr, "selectmenu-opens", QString());
+    int entries = 0;
+    bool hasDeselect = false;
+    if (menu) {
+        for (QAction *a : menu->actions()) {
+            if (!a->isSeparator()) ++entries;
+            if (a->objectName() == QLatin1String("deselect")) hasDeselect = true;
+        }
+        menu->close();
+        pump(5);
+    }
+    report(entries > 8 && hasDeselect, "selectmenu-entries", QStringLiteral("%1 entries").arg(entries));
+    image->waitForDone();
+    pump(5);
+    report(doc->undoStack()->index() == undoBefore && view->viewManager()->selection(), "selectmenu-click-changes-nothing",
+           QStringLiteral("%1 -> %2").arg(undoBefore).arg(doc->undoStack()->index()));
+}
+
 /// Selection edge (feature/selection-edge-feather): dragging the marching ants
 /// with a selection tool feathers the selection on release (one undo step),
 /// dragging again starts from the hard edge (pull back to 0 = hard again),
@@ -7834,6 +7916,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("harmony"), testHarmonyWheel},
         {QStringLiteral("eraser"), testEraserToggle},
         {QStringLiteral("selectfeather"), testSelectionEdge},
+        {QStringLiteral("selectmenu"), testSelectionMenuHandle},
         {QStringLiteral("lassostab"), testLassoStabilizer},
         {QStringLiteral("quickbar"), testQuickBar},
     };
