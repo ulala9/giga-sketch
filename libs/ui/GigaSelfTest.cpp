@@ -82,6 +82,7 @@
 #include <KoShapeManager.h>
 #include "GigaZoomOption.h"
 #include "canvas/kis_canvas_controller.h"
+#include "canvas/GigaViewAnimator.h"
 #include "KisReferenceImage.h"
 #include "KisReferenceImagesLayer.h"
 #include "KisView.h"
@@ -4536,6 +4537,68 @@ void testDocumentTabs(KisMainWindow *w)
     w->gigaSyncDocumentTabs();
     pump(5);
     doc2->setModified(false);
+// Giga Sketch: zoom / rotation steps glide (GigaViewAnimator).
+void testSmoothView(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    KisCanvas2 *canvas = view ? view->canvasBase() : nullptr;
+    if (!doc || !canvas) { report(false, "setup", QStringLiteral("no document/canvas")); return; }
+    w->setActiveView(view);
+    view->viewManager()->setCurrentView(view);
+    pump(20);
+    KisCanvasController *controller = view->canvasController();
+    const KisCoordinatesConverter *conv = canvas->coordinatesConverter();
+    KisActionManager *am = view->viewManager()->actionManager();
+    auto settle = [&]() { QElapsedTimer t; t.start(); while (GigaViewAnimator::isRunning(controller) && t.elapsed() < 2000) pump(2); pump(3); };
+    auto act = [&](const char *name) { QAction *a = am->actionByName(QLatin1String(name)); if (a) a->trigger(); return a != nullptr; };
+
+    controller->setZoom(KoZoomMode::ZOOM_CONSTANT, 0.25);
+    pump(5);
+    report(act("zoom_to_100pct"), "smoothview-action", QString());
+    const bool running = GigaViewAnimator::isRunning(controller);
+    report(running, "smoothview-glides", QString());
+    // Somewhere in between after a few frames
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < 50) pump(1);
+    const qreal mid = conv->zoom();
+    report(!running || (mid > 0.26 && mid < 0.99), "smoothview-in-between", QString::number(mid));
+    settle();
+    report(qAbs(conv->zoom() - 1.0) < 1e-6 && conv->zoomMode() == KoZoomMode::ZOOM_CONSTANT, "smoothview-ends-at-100",
+           QString::number(conv->zoom()));
+
+    // The picture point at the widget center stays there for a 100% step (the step's own still point).
+    act("zoom_to_fit");
+    settle();
+    report(conv->zoomMode() == KoZoomMode::ZOOM_PAGE, "smoothview-fit-mode-kept", QString::number(int(conv->zoomMode())));
+    const QPointF imageCenter = conv->imageCenterInWidgetPixel();
+    const QPointF widgetCenter = conv->widgetCenterPoint();
+    report(QLineF(imageCenter, widgetCenter).length() < 2.0, "smoothview-fit-centered",
+           QStringLiteral("%1,%2 vs %3,%4").arg(imageCenter.x()).arg(imageCenter.y()).arg(widgetCenter.x()).arg(widgetCenter.y()));
+
+    act("rotate_canvas_right");
+    t.start();
+    while (t.elapsed() < 60) pump(1);
+    const qreal midAngle = conv->rotationAngle();
+    report(midAngle > 0.5 && midAngle < 14.5, "smoothview-rotation-in-between", QString::number(midAngle));
+    settle();
+    report(qAbs(conv->rotationAngle() - 15.0) < 0.01, "smoothview-rotation-ends", QString::number(conv->rotationAngle()));
+    // A second step while gliding finishes the first one first.
+    act("rotate_canvas_right");
+    act("rotate_canvas_right");
+    settle();
+    report(qAbs(conv->rotationAngle() - 45.0) < 0.01, "smoothview-two-quick-steps", QString::number(conv->rotationAngle()));
+    act("reset_canvas_rotation");
+    settle();
+    report(qAbs(conv->rotationAngle()) < 0.01, "smoothview-reset-rotation", QString::number(conv->rotationAngle()));
+
+    GigaViewAnimator::setEnabled(false);
+    controller->setZoom(KoZoomMode::ZOOM_CONSTANT, 0.5);
+    act("zoom_to_100pct");
+    report(!GigaViewAnimator::isRunning(controller) && qAbs(conv->zoom() - 1.0) < 1e-6, "smoothview-off-jumps",
+           QString::number(conv->zoom()));
+    GigaViewAnimator::setEnabled(true);
 }
 
 // Giga Sketch: bar of actions under the selection (GigaSelectionBar).
@@ -5214,6 +5277,7 @@ void testRightClickMenus(KisMainWindow *w)
         report(menu && hundred, QStringLiteral("zoom-menu-%1").arg(id).toLatin1().constData(), menuNames(menu).join(QStringLiteral(" | ")));
         if (hundred) {
             hundred->trigger();
+            GigaViewAnimator::finish(view->canvasController()); // the step glides (smooth view)
             pump(10);
             report(qAbs(canvas->coordinatesConverter()->zoom() - 1.0) < 0.01,
                    QStringLiteral("zoom-menu-100-%1").arg(id).toLatin1().constData(), QString::number(canvas->coordinatesConverter()->zoom()));
@@ -8280,6 +8344,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("panelsnap"), testPanelSnap},
         {QStringLiteral("modecrash"), testModeSwitchTabDrag},
         {QStringLiteral("modeswitch"), testModeSwitchRestore},
+        {QStringLiteral("smoothview"), testSmoothView},
         {QStringLiteral("modefloat"), testModeFloating},
         {QStringLiteral("motion"), testMotion},
         {QStringLiteral("autosave"), testAutosaveName},

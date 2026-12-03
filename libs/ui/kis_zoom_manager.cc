@@ -6,6 +6,8 @@
  */
 
 #include "kis_zoom_manager.h"
+#include "canvas/GigaViewAnimator.h"
+#include "canvas/kis_canvas_controller.h"
 
 
 #include <QGridLayout>
@@ -292,38 +294,54 @@ void KisZoomManager::slotUpdateGuiAfterDocumentRectChanged()
     m_cachedRulersRect = alignedWidgetRect;
 }
 
+// Giga Sketch: these steps glide (GigaViewAnimator) instead of jumping.
+static KisCanvasController *gigaKritaController(KoCanvasController *c)
+{
+    return dynamic_cast<KisCanvasController *>(c);
+}
+
 void KisZoomManager::zoomTo100()
 {
-    m_canvasController->setZoom(KoZoomMode::ZOOM_CONSTANT, 1.0);
+    GigaViewAnimator::animate(gigaKritaController(m_canvasController), [this]() {
+        m_canvasController->setZoom(KoZoomMode::ZOOM_CONSTANT, 1.0);
+    });
 }
 
 void KisZoomManager::slotZoomIn()
 {
-    m_canvasController->zoomIn();
+    GigaViewAnimator::animate(gigaKritaController(m_canvasController), [this]() { m_canvasController->zoomIn(); });
 }
 
 void KisZoomManager::slotZoomOut()
 {
-    m_canvasController->zoomOut();
+    GigaViewAnimator::animate(gigaKritaController(m_canvasController), [this]() { m_canvasController->zoomOut(); });
 }
 
 void KisZoomManager::slotZoomToFit()
 {
-    m_canvasController->setZoom(KoZoomMode::ZOOM_PAGE, 0);
+    GigaViewAnimator::animate(gigaKritaController(m_canvasController), [this]() {
+        m_canvasController->setZoom(KoZoomMode::ZOOM_PAGE, 0);
+    });
 }
 
 void KisZoomManager::slotZoomToFitWidth()
 {
-    m_canvasController->setZoom(KoZoomMode::ZOOM_WIDTH, 0);
+    GigaViewAnimator::animate(gigaKritaController(m_canvasController), [this]() {
+        m_canvasController->setZoom(KoZoomMode::ZOOM_WIDTH, 0);
+    });
 }
 void KisZoomManager::slotZoomToFitHeight()
 {
-    m_canvasController->setZoom(KoZoomMode::ZOOM_HEIGHT, 0);
+    GigaViewAnimator::animate(gigaKritaController(m_canvasController), [this]() {
+        m_canvasController->setZoom(KoZoomMode::ZOOM_HEIGHT, 0);
+    });
 }
 
 void KisZoomManager::slotToggleZoomToFit()
 {
+    GigaViewAnimator::finish(gigaKritaController(m_canvasController));
     KoZoomMode::Mode currentZoomMode = m_zoomHandler->zoomMode();
+    GigaViewAnimator::animate(gigaKritaController(m_canvasController), [&]() {
     if (currentZoomMode == KoZoomMode::ZOOM_CONSTANT) {
         m_previousZoomLevel = m_zoomHandler->zoom();
         m_previousZoomPoint = m_canvasController->preferredCenter();
@@ -334,6 +352,7 @@ void KisZoomManager::slotToggleZoomToFit()
         m_canvasController->setZoom(KoZoomMode::ZOOM_CONSTANT, m_previousZoomLevel);
         m_canvasController->setPreferredCenter(m_previousZoomPoint);
     }
+    });
 }
 
 void KisZoomManager::slotConfigChanged()

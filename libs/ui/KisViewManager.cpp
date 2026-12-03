@@ -15,6 +15,8 @@
 
 
 #include "KisViewManager.h"
+#include "canvas/GigaViewAnimator.h"
+#include "canvas/KisCanvasState.h"
 #include <QPrinter>
 
 #include <QAction>
@@ -485,9 +487,16 @@ void KisViewManager::setCurrentView(KisView *view)
         KIS_ASSERT(canvasController);
 
         d->viewConnections.addUniqueConnection(&d->nodeManager, SIGNAL(sigNodeActivated(KisNodeSP)), doc->image(), SLOT(requestStrokeEndActiveNode()));
-        d->viewConnections.addUniqueConnection(d->rotateCanvasRight, SIGNAL(triggered()), canvasController, SLOT(rotateCanvasRight15()));
-        d->viewConnections.addUniqueConnection(d->rotateCanvasLeft, SIGNAL(triggered()),canvasController, SLOT(rotateCanvasLeft15()));
-        d->viewConnections.addUniqueConnection(d->resetCanvasRotation, SIGNAL(triggered()),canvasController, SLOT(resetCanvasRotation()));
+        // Giga Sketch: rotation steps glide (GigaViewAnimator).
+        d->viewConnections.addConnection(d->rotateCanvasRight, &QAction::triggered, canvasController, [canvasController]() {
+            GigaViewAnimator::animate(canvasController, [canvasController]() { canvasController->rotateCanvasRight15(); });
+        });
+        d->viewConnections.addConnection(d->rotateCanvasLeft, &QAction::triggered, canvasController, [canvasController]() {
+            GigaViewAnimator::animate(canvasController, [canvasController]() { canvasController->rotateCanvasLeft15(); });
+        });
+        d->viewConnections.addConnection(d->resetCanvasRotation, &QAction::triggered, canvasController, [canvasController]() {
+            GigaViewAnimator::animate(canvasController, [canvasController]() { canvasController->resetCanvasRotation(); });
+        });
 
         d->viewConnections.addUniqueConnection(d->wrapAroundAction, SIGNAL(toggled(bool)), canvasController, SLOT(slotToggleWrapAroundMode(bool)));
         d->wrapAroundAction->setChecked(canvasController->wrapAroundMode());
@@ -1775,9 +1784,13 @@ void KisViewManager::slotResetRotation()
 void KisViewManager::slotResetDisplay()
 {
     KisCanvasController *canvasController = d->currentImageView->canvasController();
-    canvasController->resetCanvasRotation();
-    canvasController->mirrorCanvas(false);
-    zoomManager()->slotZoomToFit();
+    // Giga Sketch: one glide for rotation + fit (a mirror flip still jumps).
+    if (canvasController->canvasState().mirrorHorizontally) canvasController->mirrorCanvas(false);
+    GigaViewAnimator::animate(canvasController, [canvasController]() {
+        canvasController->resetCanvasRotation();
+        canvasController->mirrorCanvas(false);
+        canvasController->setZoom(KoZoomMode::ZOOM_PAGE, 0);
+    });
 }
 
 void KisViewManager::slotCreateOpacityResource(bool isOpacityPresetMode, KoToolBase *tool)

@@ -302,6 +302,21 @@ void KisCanvasController::rotateCanvas(qreal angle, const std::optional<KoViewTr
     m_d->showRotationValueOnCanvas();
 }
 
+void KisCanvasController::gigaSetViewState(KoZoomMode::Mode mode, qreal zoom, qreal rotationDegrees,
+                                           const KoViewTransformStillPoint &stillPoint)
+{
+    const KisCanvasState oldCanvasState = canvasState();
+    qreal delta = std::fmod(rotationDegrees - m_d->coordinatesConverter->rotationAngle(), 360.0);
+    if (delta > 180.0) delta -= 360.0;
+    if (delta <= -180.0) delta += 360.0;
+    if (qAbs(delta) > 1e-9) {
+        m_d->coordinatesConverter->rotate(stillPoint, delta);
+    }
+    m_d->coordinatesConverter->setZoom(mode, zoom, effectiveCanvasResolutionX(), effectiveCanvasResolutionY(), stillPoint);
+    const KisCanvasState newCanvasState = canvasState();
+    emitSignals(oldCanvasState, newCanvasState);
+}
+
 void KisCanvasController::rotateCanvas(qreal angle)
 {
     rotateCanvas(angle, std::nullopt);
