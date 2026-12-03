@@ -76,6 +76,7 @@
 #include "GigaBackgroundLayerActions.h"
 #include "GigaGrayscaleView.h"
 #include "GigaUndoToast.h"
+#include <GigaHandleLook.h>
 #include "GigaTimelapse.h"
 #include "GigaTimelapseButton.h"
 #include <QWidgetAction>
@@ -775,6 +776,9 @@ KisMainWindow::KisMainWindow(QUuid uuid)
     // Giga Sketch: give memory back while the app sits in the background.
     GigaBackgroundMemoryTrimmer::instance()->watchWindow(this);
     GigaSelfTest::maybeRun(this); // dev only: does nothing unless GIGA_SELFTEST is set
+    // Giga Sketch: rounded, filled canvas handles (Preferences > Display "Handle look").
+    GigaHandleLook::setEnabled(KisConfig(true).readEntry<bool>("gigaHandleLook", true));
+
     static bool gigaFloatHandlerSet = false;
     if (!gigaFloatHandlerSet) {
         gigaFloatHandlerSet = true;

@@ -61,6 +61,8 @@
 #include "GigaSketchLayerActions.h"
 #include "GigaGrayscaleView.h"
 #include "GigaUndoToast.h"
+#include <GigaHandleLook.h>
+#include <KisHandlePainterHelper.h>
 #include "opengl/kis_opengl_canvas2.h"
 #include <kxmlguifactory.h>
 #include <commands_new/KisMergeLabeledLayersCommand.h>
@@ -4416,6 +4418,55 @@ void testUndoToast(KisMainWindow *w)
     pump(20);
     report(!toast->isVisible(), "undotoast-pref-off", QString());
     GigaUndoToast::setEnabled(true);
+// Giga Sketch: rounded, filled handles (GigaHandleLook) drawn through Krita's handle helper,
+// plus the Transform and Crop tools painting with it on a real canvas.
+void testHandleLook(KisMainWindow *w)
+{
+    auto drawOne = [](bool giga) {
+        GigaHandleLook::setEnabled(giga);
+        QImage img(40, 40, QImage::Format_ARGB32);
+        img.fill(Qt::black);
+        QPainter p(&img);
+        KisHandlePainterHelper helper(&p, 6.0, 1);
+        helper.setHandleStyle(KisHandleStyle::primarySelection());
+        helper.drawHandleRect(QPointF(20, 20));
+        return img;
+    };
+    const QImage giga = drawOne(true);
+    const QImage krita = drawOne(false);
+    const QColor center = giga.pixelColor(20, 20);
+    report(center.red() > 240 && center.green() > 240 && center.blue() > 240, "handlelook-white-fill", center.name());
+    // The edge (radius 6) carries the accent color, not gray
+    const QColor edge = giga.pixelColor(26, 20);
+    report(edge.saturation() > 60, "handlelook-accent-edge", edge.name());
+    report(giga != krita, "handlelook-off-is-krita", QString());
+    GigaHandleLook::setEnabled(false);
+    const QImage again = drawOne(false);
+    report(again == krita, "handlelook-off-stable", QString());
+    GigaHandleLook::setEnabled(true);
+
+    // Transform + Crop tools paint without trouble.
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    KisCanvas2 *canvas = view ? view->canvasBase() : nullptr;
+    if (!doc || !canvas) { report(false, "setup", QStringLiteral("no document/canvas")); return; }
+    KisImageSP image = doc->image();
+    KisNodeSP layer = new KisPaintLayer(image, QStringLiteral("Paint"), OPACITY_OPAQUE_U8);
+    image->addNode(layer, image->root());
+    layer->paintDevice()->fill(QRect(300, 300, 400, 300), KoColor(Qt::red, layer->paintDevice()->colorSpace()));
+    layer->setDirty();
+    image->waitForDone();
+    view->viewManager()->nodeManager()->slotNonUiActivatedNode(layer);
+    pump(10);
+    for (const QString &tool : {QStringLiteral("KisToolTransform"), QStringLiteral("KisToolCrop")}) {
+        KoToolManager::instance()->switchToolRequested(tool);
+        pump(30);
+        canvas->canvasWidget()->update();
+        pump(20);
+        report(KoToolManager::instance()->activeToolId() == tool, "handlelook-tool-active", tool);
+    }
+    KoToolManager::instance()->switchToolRequested(QStringLiteral("KritaShape/KisToolBrush"));
+    pump(10);
 }
 
 // Giga Sketch: bar of actions under the selection (GigaSelectionBar).
@@ -8169,6 +8220,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("icons"), testToolIcons},
         {QStringLiteral("blender"), testBlenderBridge},
         {QStringLiteral("canvaslook"), testCanvasLook},
+        {QStringLiteral("handlelook"), testHandleLook},
         {QStringLiteral("layerbuttons"), testLayerButtons},
         {QStringLiteral("popupstrokes"), testPopupStrokes},
         {QStringLiteral("sketchlayer"), testSketchLayer},

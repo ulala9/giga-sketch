@@ -10,6 +10,7 @@
  */
 
 #include "kis_tool_crop.h"
+#include "GigaHandleLook.h"
 
 
 #include <QCheckBox>
@@ -436,6 +437,19 @@ void KisToolCrop::paintOutlineWithHandles(QPainter& gc)
         gc.drawPath(path);
 
         // Handles
+        if (GigaHandleLook::enabled()) {
+            // Giga Sketch: two-tone frame + rounded filled handles.
+            QPainterPath frame;
+            frame.addRect(borderRect);
+            GigaHandleLook::paintFrame(&gc, frame, decorationThickness());
+            const QRectF handles[] = {lowerRightHandleRect(borderRect), upperRightHandleRect(borderRect),
+                                      lowerLeftHandleRect(borderRect), upperLeftHandleRect(borderRect),
+                                      lowerHandleRect(borderRect), rightHandleRect(borderRect),
+                                      upperHandleRect(borderRect), leftHandleRect(borderRect)};
+            for (const QRectF &h : handles) {
+                GigaHandleLook::paintHandle(&gc, GigaHandleLook::squareShape(h.center(), 0.5 * m_handleSize - 1.0));
+            }
+        } else {
         QPen pen(Qt::SolidLine);
         pen.setWidth(HANDLE_BORDER_LINE_WIDTH * decorationThickness());
         pen.setColor(Qt::black);
@@ -443,6 +457,7 @@ void KisToolCrop::paintOutlineWithHandles(QPainter& gc)
         gc.setPen(pen);
         gc.setBrush(QColor(200, 200, 200, OUTSIDE_CROP_ALPHA));
         gc.drawPath(handlesPath());
+        }
 
         gc.setClipRect(borderRect, Qt::IntersectClip);
 

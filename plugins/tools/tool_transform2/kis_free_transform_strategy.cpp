@@ -5,6 +5,7 @@
  */
 
 #include "kis_free_transform_strategy.h"
+#include "GigaHandleLook.h"
 #include "GigaSmartGuides.h"
 #include <klocalizedstring.h>
 #include "kis_image.h"
@@ -417,6 +418,35 @@ void KisFreeTransformStrategy::paint(QPainter &gc)
         gc.setOpacity(0.1);
     }
 
+    // Giga Sketch: two-tone frame, rounded filled handles, round center dot.
+    if (GigaHandleLook::enabled()) {
+        const QTransform &t = m_d->handlesTransform;
+        QPainterPath frame;
+        frame.moveTo(t.map(m_d->bounds.topLeft()));
+        frame.lineTo(t.map(m_d->bounds.topRight()));
+        frame.lineTo(t.map(m_d->bounds.bottomRight()));
+        frame.lineTo(t.map(m_d->bounds.bottomLeft()));
+        frame.closeSubpath();
+        GigaHandleLook::paintFrame(&gc, frame, decorationThickness());
+        const QPointF edge = t.map(m_d->bounds.topRight()) - t.map(m_d->bounds.topLeft());
+        const qreal angle = std::atan2(edge.y(), edge.x());
+        const qreal half = 0.5 * KisTransformUtils::handleVisualRadius - 0.5;
+        const QPointF points[] = {m_d->bounds.topLeft(), m_d->bounds.topRight(), m_d->bounds.bottomLeft(),
+                                  m_d->bounds.bottomRight(), middleLeft(m_d->bounds), middleRight(m_d->bounds),
+                                  topMiddle(m_d->bounds), bottomMiddle(m_d->bounds)};
+        for (const QPointF &p : points) {
+            GigaHandleLook::paintHandle(&gc, GigaHandleLook::squareShape(t.map(p), half, angle));
+        }
+        const QPointF c = t.map(rotationCenter);
+        QPainterPath cross;
+        cross.moveTo(c - QPointF(9, 0));
+        cross.lineTo(c + QPointF(9, 0));
+        cross.moveTo(c - QPointF(0, 9));
+        cross.lineTo(c + QPointF(0, 9));
+        GigaHandleLook::paintFrame(&gc, cross, decorationThickness());
+        GigaHandleLook::paintHandle(&gc, GigaHandleLook::circleShape(c, 4.0));
+        gc.restore();
+    } else {
     //gc.setTransform(m_d->handlesTransform, true); <-- don't do like this!
     QPainterPath mappedHandles = m_d->handlesTransform.map(handles);
 
@@ -433,6 +463,7 @@ void KisFreeTransformStrategy::paint(QPainter &gc)
     }
 
     gc.restore();
+    }
 
     // Giga Sketch: smart guide lines and a readout next to the pointer while dragging.
     if (m_d->isTransforming) {
