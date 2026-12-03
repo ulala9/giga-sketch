@@ -75,9 +75,9 @@
 #include "GigaSketchLayerActions.h"
 #include "GigaBackgroundLayerActions.h"
 #include "GigaGrayscaleView.h"
-#include "GigaUndoToast.h"
-#include <GigaHandleLook.h>
 #include "GigaDocumentTabs.h"
+#include <GigaHandleLook.h>
+#include "GigaUndoToast.h"
 #include "GigaTimelapse.h"
 #include "GigaTimelapseButton.h"
 #include <QWidgetAction>
@@ -360,11 +360,11 @@ public:
     QPointer<QMenu> gigaModesMenu;
     QHash<QWidget *, QMargins> gigaOriginalMargins; ///< panel margins before compact mode
     QByteArray dockerStateBeforeHiding;
+    QPointer<GigaDocumentTabs> gigaDocumentTabs; ///< Giga Sketch: document tab look
     // Giga Sketch: Shift+Tab ("Hide Panels, Keep Toolbox")
     QPointer<KisAction> gigaSidePanelsAction;
     bool gigaSidePanelsHidden {false};
     QByteArray gigaSidePanelsState; ///< layout before Shift+Tab hid the panels
-    QPointer<GigaDocumentTabs> gigaDocumentTabs; ///< Giga Sketch: document tab look
     KoToolDocker *toolOptionsDocker {nullptr};
 
     QCloseEvent *deferredClosingEvent {nullptr};
@@ -3574,6 +3574,8 @@ void KisMainWindow::gigaSetSidePanelsHidden(bool hidden)
         d->gigaSidePanelsAction->setChecked(hidden);
         d->gigaSidePanelsAction->blockSignals(blocked);
     }
+}
+
 void KisMainWindow::gigaSyncDocumentTabs()
 {
     if (d->gigaDocumentTabs) d->gigaDocumentTabs->sync();

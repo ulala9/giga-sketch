@@ -4,6 +4,7 @@
  *  SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "GigaQuickBar.h"
+#include "GigaColorDrop.h"
 
 #include <functional>
 
@@ -380,6 +381,17 @@ GigaQuickBar::GigaQuickBar(KisViewManager *viewManager, KisCanvasResourceProvide
         pickPaletteSwatch(i, mods & Qt::ShiftModifier);
     };
     m_paletteStrip->onMenu = [this](int i, const QPoint &pos) { showPaletteMenu(i, pos); };
+    // Giga Sketch: drag a swatch onto the canvas to fill there (GigaColorDrop).
+    GigaColorDrop::watch(m_paletteStrip, [this](const QPoint &p) -> std::optional<KoColor> {
+        const int i = m_paletteStrip->cellAt(p);
+        if (i < 0 || i >= m_swatches.size() || !m_swatches[i].isValid()) return std::nullopt;
+        return m_model->getSwatch(m_swatches[i]).color();
+    });
+    GigaColorDrop::watch(m_recentStrip, [this](const QPoint &p) -> std::optional<KoColor> {
+        const int i = m_recentStrip->cellAt(p);
+        if (i < 0 || i >= m_recentColors.size()) return std::nullopt;
+        return m_recentColors[i];
+    });
     paletteLayout->addWidget(m_paletteStrip, 1);
 
     m_addButton = new QToolButton(m_paletteSection);

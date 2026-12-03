@@ -392,6 +392,13 @@ QSize WGColorPatches::sizeHint() const
     }
 }
 
+std::optional<KoColor> WGColorPatches::gigaColorAt(const QPoint &widgetPos) const
+{
+    const int index = indexAt(widgetPos);
+    if (!m_colors || index < 0 || index >= m_colors->size()) return std::nullopt;
+    return m_colors->color(index);
+}
+
 int WGColorPatches::indexAt(const QPoint &widgetPos) const
 {
     if(!m_colors || !m_contentWidget->rect().contains(widgetPos))

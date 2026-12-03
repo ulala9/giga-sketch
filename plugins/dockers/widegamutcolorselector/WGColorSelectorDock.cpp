@@ -6,6 +6,8 @@
 
 #include "WGColorSelectorDock.h"
 
+#include <GigaColorDrop.h>
+
 #include "WGActionManager.h"
 #include "WGColorSelectorSettings.h"
 #include "WGColorPatches.h"
@@ -70,6 +72,11 @@ WGColorSelectorDock::WGColorSelectorDock()
     m_toggle = new KisColorSourceToggle(mainWidget);
     connect(m_toggle, SIGNAL(toggled(bool)), SLOT(slotColorSourceToggled(bool)));
     headerLayout->addWidget(m_toggle);
+    // Giga Sketch: drag the foreground/background square onto the canvas to fill (GigaColorDrop).
+    GigaColorDrop::watch(m_toggle, [this](const QPoint &p) -> std::optional<KoColor> {
+        const int length = qMin(m_toggle->width(), m_toggle->height());
+        return (p.x() + p.y() < length) ? m_colorModelFG->currentColor() : m_colorModelBG->currentColor();
+    });
     m_gamutToolbar = new KisGamutMaskToolbar(this);
     m_gamutToolbar->setContentsMargins(0, 0, 0, 5);
     m_gamutToolbar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
@@ -107,6 +114,7 @@ WGColorSelectorDock::WGColorSelectorDock()
 
     m_history = new WGColorPatches(m_displayConfig, m_colorHistory, mainWidget);
     m_history->setPreset(WGColorPatches::History);
+    GigaColorDrop::watch(m_history, [this](const QPoint &p) { return m_history->gigaColorAt(p); });
     connect(m_history, SIGNAL(sigColorChanged(KoColor)), SLOT(slotColorSelected(KoColor)));
     connect(m_history, SIGNAL(sigColorInteraction(bool)), SLOT(slotColorInteraction(bool)));
 
@@ -115,6 +123,7 @@ WGColorSelectorDock::WGColorSelectorDock()
 
     m_commonColors = new WGColorPatches(m_displayConfig, m_commonColorSet, mainWidget);
     m_commonColors->setPreset(WGColorPatches::CommonColors);
+    GigaColorDrop::watch(m_commonColors, [this](const QPoint &p) { return m_commonColors->gigaColorAt(p); });
     connect(m_commonColors, SIGNAL(sigColorChanged(KoColor)), SLOT(slotColorSelected(KoColor)));
     connect(m_commonColors, SIGNAL(sigColorInteraction(bool)), SLOT(slotColorInteraction(bool)));
 

@@ -8,6 +8,7 @@
  */
 
 #include "kis_dlg_preferences.h"
+#include "GigaColorDrop.h"
 #include "GigaBackgroundMemoryTrimmer.h"
 #include "GigaBrushPopup.h"
 #include "GigaBrushSize.h"
@@ -20,9 +21,9 @@
 #include "GigaClipping.h"
 #include "tool/GigaSmartGuides.h"
 #include "GigaSelectionBar.h"
-#include "GigaCanvasTags.h"
 #include "GigaDocumentTabs.h"
 #include "KisView.h"
+#include "GigaCanvasTags.h"
 #include <GigaBranding.h>
 #include "GigaAccent.h"
 #include <GigaHandleLook.h>
@@ -700,6 +701,20 @@ GeneralTab::GeneralTab(QWidget *_parent, const char *_name)
         toolsForm->insertRow(row + 2, QString(), m_chkGigaNotesFade);
     }
 
+    // Giga Sketch: drag a swatch onto the canvas to fill (GigaColorDrop), first in the Tools section.
+    m_chkGigaColorDrop = new QCheckBox(i18n("Drag a color onto the canvas to fill"), this);
+    m_chkGigaColorDrop->setObjectName(QStringLiteral("GigaColorDrop"));
+    m_chkGigaColorDrop->setToolTip(i18n("Drag a swatch (quick bar, Color panel) onto the canvas: the area under the pointer "
+                                        "is filled like the Fill tool does. Keep still before letting go, then move "
+                                        "left/right to change the threshold."));
+    m_chkGigaColorDrop->setChecked(GigaColorDrop::enabled());
+    if (QFormLayout *dropForm = qobject_cast<QFormLayout*>(m_chkSwitchSelectionCtrlAlt->parentWidget()->layout())) {
+        int row = -1;
+        QFormLayout::ItemRole role;
+        dropForm->getWidgetPosition(m_chkSwitchSelectionCtrlAlt, &row, &role);
+        dropForm->insertRow(row, i18n("Color drop:"), m_chkGigaColorDrop);
+    }
+
     // Giga Sketch: sketch layers (Layer > Sketch Layer), right under the sticky notes rows.
     {
         const GigaSketchLayer::Settings sketch = GigaSketchLayer::settings();
@@ -1212,6 +1227,7 @@ void GeneralTab::setDefault()
     intZoomMarginSize->setValue(cfg.zoomMarginSize(true));
     m_chkSwitchSelectionCtrlAlt->setChecked(cfg.switchSelectionCtrlAlt(true));
     if (m_cmbGigaNotesAnyTool) m_cmbGigaNotesAnyTool->setCurrentIndex(0); // Giga Sketch: notes work with every tool
+    if (m_chkGigaColorDrop) m_chkGigaColorDrop->setChecked(true); // Giga Sketch: color drop on
     if (m_chkGigaNotesFade) m_chkGigaNotesFade->setChecked(false); // notes stay solid by default
     if (m_gigaSketchTint) { // Giga Sketch: sketch layer defaults
         const GigaSketchLayer::Settings d = GigaSketchLayer::defaultSettings();
@@ -3443,6 +3459,7 @@ bool KisDlgPreferences::editPreferences(std::optional<PageDesc>page)
         cfg.setZoomMarginSize(m_general->zoomMarginSize());
 
         cfg.setSwitchSelectionCtrlAlt(m_general->switchSelectionCtrlAlt());
+        if (m_general->m_chkGigaColorDrop) GigaColorDrop::setEnabled(m_general->m_chkGigaColorDrop->isChecked());
         if (m_general->m_cmbGigaNotesAnyTool) {
             GigaNoteInteraction::setAnyToolEnabled(m_general->m_cmbGigaNotesAnyTool->currentData().toBool());
         }
