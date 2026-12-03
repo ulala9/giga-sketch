@@ -405,6 +405,12 @@ Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery hom
 - Flaky self-tests (2026-12-02): `timelapse` frames-after-canvas-resize fails ~1 run in 3; `brushstab`
   brushstab-written-to-brush fails in the full run only (wait(700) timing), passes alone.
 
+## Bugs to fix later
+- [ ] **Reference Board: scaled/flipped images draw under the background grid** (user report 2026-12-03). After
+  scaling or flipping, a reference image renders below the board background's grid lines instead of on top.
+- [ ] **Reference Board: flip a single image** (user request 2026-12-03). Today flipping goes with the canvas/board
+  (`feature/refboard-flip`); add a per-image flip (horizontal, maybe vertical) for the selected image(s).
+
 ## Backlog / ideas (not scheduled)
 - [ ] **Drawing timer** (user request 2026-12-03, **first on the to-do list**; "just add it to the to-do list", so not
   built and the plan isn't OK'd yet; confirm before building). Branch `feature/drawing-timer`.
