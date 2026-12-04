@@ -121,7 +121,9 @@ KisGridDecoration::KisGridDecoration(KisView* parent)
     : KisCanvasDecoration("grid", parent),
       m_d(new Private)
 {
-    setPriority(0);
+    // Giga Sketch: below everything else (was 0, the same as reference images,
+    // which made the grid draw over them since it is added later).
+    setPriority(-1);
 }
 
 KisGridDecoration::~KisGridDecoration()

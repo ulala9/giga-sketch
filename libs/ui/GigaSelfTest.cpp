@@ -110,6 +110,7 @@
 #include <kis_tool_paint.h>
 #include "kis_grid_config.h"
 #include "kis_grid_manager.h"
+#include "canvas/kis_abstract_canvas_widget.h"
 #include "kis_canvas_decoration.h"
 #include "kis_zoom_manager.h"
 #include "kis_config_notifier.h"
@@ -1132,6 +1133,30 @@ void testReferenceBoard(KisMainWindow *w)
     KisSharedPtr<KisReferenceImagesLayer> layer = doc->referenceImagesLayer();
     if (!layer || layer->referenceImages().size() != 3) { report(false, "setup", QStringLiteral("references not added")); return; }
     const QVector<KisReferenceImage *> refs = layer->referenceImages();
+
+    // fix/refs-over-grid: reference images draw above the grid (the grid
+    // used to share their rank and, added later, drew over them).
+    {
+        KisGridConfig grid = doc->gridConfig();
+        const bool wasShown = grid.showGrid();
+        grid.setShowGrid(true);
+        w->viewManager()->gridManager()->setGridConfig(grid);
+        pump(3);
+        int gridAt = -1, refsAt = -1, guidesAt = -1;
+        if (KisAbstractCanvasWidget *cw = dynamic_cast<KisAbstractCanvasWidget *>(canvas->canvasWidget())) {
+            const QList<KisCanvasDecorationSP> decos = cw->decorations();
+            for (int i = 0; i < decos.size(); ++i) {
+                if (decos[i]->id() == QLatin1String("grid")) gridAt = i;
+                if (decos[i]->id() == QLatin1String("referenceImagesDecoration")) refsAt = i;
+                if (decos[i]->id() == QLatin1String("guides-decoration")) guidesAt = i;
+            }
+        }
+        report(gridAt >= 0 && refsAt > gridAt && (guidesAt < 0 || guidesAt > refsAt), "refs-over-grid",
+               QStringLiteral("draw order: grid %1, references %2, guides %3").arg(gridAt).arg(refsAt).arg(guidesAt));
+        grid.setShowGrid(wasShown);
+        w->viewManager()->gridManager()->setGridConfig(grid);
+        pump(3);
+    }
 
     QDockWidget *dock = w->dockWidget(QStringLiteral("GigaReferenceBoard"));
     report(dock != nullptr, "board-dock", dock ? QStringLiteral("registered") : QStringLiteral("missing"));
