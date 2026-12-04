@@ -140,6 +140,23 @@ KisResourceLocator::LocatorError KisResourceLocator::initialize(const QString &i
         initializationStatus = InitializationStatus::Initialized;
     }
 
+    // Giga Sketch: resources we ship after a user's first run (Krita copies
+    // bundled resources only then). Copied once if the file isn't there yet;
+    // a resource the user deleted stays deleted (its file is kept, inactive).
+    {
+        const QStringList gigaShipped = {QStringLiteral("workspaces/Mochi.kws")};
+        Q_FOREACH (const QString &relative, gigaShipped) {
+            const QString target = d->resourceLocation + '/' + relative;
+            const QString source = installationResourcesLocation + '/' + relative;
+            if (!QFileInfo::exists(target) && QFileInfo::exists(source)) {
+                QDir().mkpath(QFileInfo(target).absolutePath());
+                if (QFile::copy(source, target)) {
+                    QFile::setPermissions(target, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadGroup | QFile::ReadOther);
+                }
+            }
+        }
+    }
+
     if (!synchronizeDb()) {
         return LocatorError::CannotSynchronizeDb;
     }

@@ -41,6 +41,7 @@
 #include "kis_popup_palette.h"
 #include "kis_paintop_box.h"
 #include "KisResourceServerProvider.h"
+#include "kis_workspace_resource.h"
 #include "kis_canvas_resource_provider.h"
 #include <KisResourceModel.h>
 #include "widgets/kis_paintop_presets_chooser_popup.h"
@@ -6164,6 +6165,125 @@ void testLassoStabilizer(KisMainWindow *w)
 
 // Giga Sketch: quick bar on the right of the top bar (recent brushes, recent
 // colors, palette swatches).
+// Giga Sketch: the "Mochi" workspace (krita/data/workspaces/Mochi.kws).
+// Toolbox alone on the left; one narrow column on the right: Color on top,
+// Layers below with Brushes and History as tabs behind it.
+const QStringList &mochiVisibleDocks()
+{
+    static const QStringList ids = {
+        QStringLiteral("ToolBox"), QStringLiteral("WideGamutColorSelector"), QStringLiteral("KisLayerBox"),
+        QStringLiteral("PresetDocker"), QStringLiteral("History")};
+    return ids;
+}
+
+/// Builds the Mochi arrangement in the window (same Qt calls as
+/// KisMainWindow::applyGigaLayout) and writes it as a workspace file.
+/// Run by hand only (not part of "all"):
+///   GIGA_WORKSPACE_OUT=/path/Mochi.kws giga-tools/selftest.sh makeworkspace
+void makeMochiWorkspace(KisMainWindow *w)
+{
+    const QString out = qEnvironmentVariable("GIGA_WORKSPACE_OUT");
+    if (out.isEmpty()) { report(false, "makeworkspace-out", QStringLiteral("set GIGA_WORKSPACE_OUT")); return; }
+    openTestDocument(w);
+    w->showNormal();
+    w->resize(1600, 1000);
+    pump(20);
+
+    Q_FOREACH (QDockWidget *dock, w->dockWidgets()) {
+        dock->setFloating(false);
+        dock->hide();
+    }
+    QDockWidget *toolBox = w->dockWidget(QStringLiteral("ToolBox"));
+    QDockWidget *color = w->dockWidget(QStringLiteral("WideGamutColorSelector"));
+    QDockWidget *layers = w->dockWidget(QStringLiteral("KisLayerBox"));
+    QDockWidget *brushes = w->dockWidget(QStringLiteral("PresetDocker"));
+    QDockWidget *history = w->dockWidget(QStringLiteral("History"));
+    if (!toolBox || !color || !layers || !brushes || !history) {
+        report(false, "makeworkspace-docks", QStringLiteral("a panel is missing"));
+        return;
+    }
+    w->addDockWidget(Qt::LeftDockWidgetArea, toolBox);
+    toolBox->show();
+    w->addDockWidget(Qt::RightDockWidgetArea, color);
+    color->show();
+    w->addDockWidget(Qt::RightDockWidgetArea, layers);
+    w->splitDockWidget(color, layers, Qt::Vertical);
+    layers->show();
+    w->tabifyDockWidget(layers, brushes);
+    w->tabifyDockWidget(layers, history);
+    brushes->show();
+    history->show();
+    layers->raise();
+    pump(10);
+    w->resizeDocks({toolBox}, {56}, Qt::Horizontal);
+    w->resizeDocks({color}, {270}, Qt::Horizontal);
+    w->resizeDocks({color, layers}, {240, 640}, Qt::Vertical);
+    pump(20);
+
+    KisWorkspaceResourceSP ws(new KisWorkspaceResource(QStringLiteral("Mochi")));
+    ws->setName(QStringLiteral("Mochi"));
+    ws->setDockerState(w->saveState());
+    ws->setImage(w->layoutThumbnail());
+    ws->setValid(true);
+    QFile file(out);
+    const bool ok = file.open(QIODevice::WriteOnly) && ws->saveToDevice(&file);
+    file.close();
+    report(ok, "makeworkspace-written", out);
+}
+
+/// Picks Mochi like Window > Workspace does and checks the arrangement.
+void testMochiWorkspace(KisMainWindow *w)
+{
+    openTestDocument(w);
+    KoResourceServer<KisWorkspaceResource> *server = KisResourceServerProvider::instance()->workspaceServer();
+    KisWorkspaceResourceSP ws = server->resource(QString(), QString(), QStringLiteral("Mochi"));
+    report(ws && ws->valid(), "mochi-installed", QString());
+    if (!ws) return;
+    report(w->restoreWorkspace(ws), "mochi-restores", QString());
+    pump(30);
+
+    QStringList shown;
+    Q_FOREACH (QDockWidget *dock, w->dockWidgets()) {
+        if (dock->isVisible() || (!dock->isHidden() && !w->tabifiedDockWidgets(dock).isEmpty())) {
+            shown << dock->objectName();
+        }
+    }
+    QStringList expected = mochiVisibleDocks();
+    std::sort(shown.begin(), shown.end());
+    std::sort(expected.begin(), expected.end());
+    report(shown == expected, "mochi-only-these-panels", shown.join(QLatin1Char(',')));
+
+    QDockWidget *toolBox = w->dockWidget(QStringLiteral("ToolBox"));
+    QDockWidget *color = w->dockWidget(QStringLiteral("WideGamutColorSelector"));
+    QDockWidget *layers = w->dockWidget(QStringLiteral("KisLayerBox"));
+    if (!toolBox || !color || !layers) return;
+    report(w->dockWidgetArea(toolBox) == Qt::LeftDockWidgetArea && !toolBox->isFloating(), "mochi-toolbox-left", QString());
+    report(w->dockWidgetArea(color) == Qt::RightDockWidgetArea && w->dockWidgetArea(layers) == Qt::RightDockWidgetArea
+               && !color->isFloating() && !layers->isFloating(),
+           "mochi-column-right", QString());
+    report(color->isVisible() && layers->isVisible() && color->geometry().bottom() < layers->geometry().top(),
+           "mochi-color-above-layers",
+           QStringLiteral("%1 / %2").arg(color->geometry().bottom()).arg(layers->geometry().top()));
+    const QStringList tabs = [&]() {
+        QStringList t;
+        Q_FOREACH (QDockWidget *d, w->tabifiedDockWidgets(layers)) t << d->objectName();
+        std::sort(t.begin(), t.end());
+        return t;
+    }();
+    report(tabs == QStringList({QStringLiteral("History"), QStringLiteral("PresetDocker")}), "mochi-tabs-behind-layers",
+           tabs.join(QLatin1Char(',')));
+    // Tabs behind stay "visible" to Qt; what's on screen is what has a visible region.
+    auto onScreen = [&](const char *id) {
+        QDockWidget *d = w->dockWidget(QLatin1String(id));
+        return d && !d->visibleRegion().isEmpty();
+    };
+    report(onScreen("KisLayerBox") && !onScreen("PresetDocker") && !onScreen("History"), "mochi-layers-in-front",
+           QStringLiteral("layers %1 brushes %2 history %3").arg(onScreen("KisLayerBox"))
+               .arg(onScreen("PresetDocker")).arg(onScreen("History")));
+    info(QStringLiteral("mochi column width %1, color height %2, layers height %3")
+             .arg(color->width()).arg(color->height()).arg(layers->height()));
+}
+
 void testQuickBar(KisMainWindow *w)
 {
     KisDocument *doc = openTestDocument(w);
@@ -8601,7 +8721,12 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("selectmenu"), testSelectionMenuHandle},
         {QStringLiteral("lassostab"), testLassoStabilizer},
         {QStringLiteral("quickbar"), testQuickBar},
+        {QStringLiteral("workspace"), testMochiWorkspace},
     };
+    if (name == QLatin1String("makeworkspace")) { // writes a file: never part of "all"
+        makeMochiWorkspace(w);
+        return true;
+    }
     bool found = false;
     for (const auto &test : tests) {
         if (name == test.first || name == QLatin1String("all")) {
