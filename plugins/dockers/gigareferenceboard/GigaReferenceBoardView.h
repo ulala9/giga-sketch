@@ -74,6 +74,8 @@ public:
     /// 2 bottom-right, 3 bottom-left of the selection), (-1,-1) if none shown.
     Q_INVOKABLE QPointF scaleHandleCenter(int corner) const;
     Q_INVOKABLE QSizeF imageBoardSize(int index) const;
+    /// Self-tests: 1 = shown flipped horizontally, 2 = vertically (z order).
+    Q_INVOKABLE int imageFlips(int index) const;
 
 public Q_SLOTS:
     void fitAll(); ///< overview of the whole Board (Home / Esc)
@@ -92,6 +94,9 @@ public Q_SLOTS:
     void selectAll();
     void clearSelection();
     void arrangeSelected();
+    /// Flip Horizontal / Vertical (Shift+H / Shift+V): the selection, else
+    /// the focused image, else the last clicked one.
+    void flipCurrent(Qt::Orientation orientation);
     void focusStep(int direction); ///< -1 previous, +1 next (arrangement order)
     void resetRotation(); ///< back to upright, animated (F1 / the canvas reset key)
     /**
@@ -155,6 +160,7 @@ private:
     /// True if @p event is one of the shortcuts of the window action @p name.
     bool matchesActionShortcut(QKeyEvent *event, const QString &name) const;
     bool isFocusKey(QKeyEvent *event) const;  ///< plain F (focus the selection)
+    int flipKey(QKeyEvent *event) const;      ///< Shift+H = Qt::Horizontal, Shift+V = Qt::Vertical, else 0
     bool isDeleteKey(QKeyEvent *event) const; ///< Delete, Backspace, or the "clear" shortcut
     void deleteImage(KisReferenceImage *image);
     void deleteImages(const QVector<KisReferenceImage *> &images);
@@ -221,6 +227,9 @@ private:
 
     // Board rectangles animate (~200 ms) when they change (arrange, undo...).
     QHash<KisReferenceImage *, QRectF> m_shownRects;
+    // Flips turn over like a card on the same animation (m_rectT).
+    QHash<KisReferenceImage *, GigaReferenceBoard::BoardFlips> m_shownFlips;
+    QHash<KisReferenceImage *, GigaReferenceBoard::BoardFlips> m_flipFrom;
     QHash<KisReferenceImage *, QRectF> m_animFrom;
     QVariantAnimation *m_rectAnimation {nullptr};
     qreal m_rectT = 1.0;

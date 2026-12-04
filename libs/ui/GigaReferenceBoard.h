@@ -177,6 +177,21 @@ KRITAUI_EXPORT GeometryCommand *moveOnBoard(const QVector<KisReferenceImage *> &
 /// Same, named "Scale on Reference Board" in the undo history (corner handles).
 KRITAUI_EXPORT GeometryCommand *scaleOnBoard(const QVector<KisReferenceImage *> &images, const QVector<QRectF> &newRects);
 
+/// How an image is mirrored on the Board. The flip lives in the image's
+/// canvas transform (the Reference Images tool's Mirror Horizontally /
+/// Vertically, or Flip on the Board), so canvas and Board always agree. The
+/// Board shows images upright, so the rotation is taken out and only the
+/// mirroring (a half turn counts as both flips) is left.
+struct BoardFlips {
+    bool horizontal = false;
+    bool vertical = false;
+    bool operator==(const BoardFlips &o) const { return horizontal == o.horizontal && vertical == o.vertical; }
+    bool operator!=(const BoardFlips &o) const { return !(*this == o); }
+};
+KRITAUI_EXPORT BoardFlips boardFlips(const KisReferenceImage *image);
+/// Mirrors each image along its own axis, in place (one undo step,
+/// "Flip on Reference Board"). Sticky notes are left alone.
+KRITAUI_EXPORT GeometryCommand *flipImages(const QVector<KisReferenceImage *> &images, Qt::Orientation orientation);
 /// Where the next new Board images go: a group laid out with the Board
 /// style, under what is already there.
 KRITAUI_EXPORT QVector<QRectF> placeNewOnBoard(const QVector<QSizeF> &sizes,

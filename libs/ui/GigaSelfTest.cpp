@@ -1133,6 +1133,33 @@ void testReferenceBoard(KisMainWindow *w)
     if (!layer || layer->referenceImages().size() != 3) { report(false, "setup", QStringLiteral("references not added")); return; }
     const QVector<KisReferenceImage *> refs = layer->referenceImages();
 
+    // feature/refboard-flip-image: the Board reads an image's flip from its
+    // canvas transform, with the rotation taken out.
+    {
+        KisReferenceImage *r = refs[0];
+        const QTransform saved = r->transformation();
+        const QSizeF s = r->size();
+        const QTransform mirrorH(-1, 0, 0, 1, s.width(), 0), mirrorV(1, 0, 0, -1, 0, s.height());
+        QTransform r90;
+        r90.rotate(90);
+        QTransform r180;
+        r180.rotate(180);
+        const QList<QPair<QTransform, int>> cases = {
+            {QTransform(), 0}, {mirrorH, 1}, {mirrorV, 2}, {mirrorH * mirrorV, 3}, {r180, 3}, {r90, 0},
+            {mirrorH * r90, 1}, {mirrorV * r90, 2}, {mirrorH * mirrorV * r90, 3}, {QTransform::fromScale(0.1, 0.1) * mirrorH, 1}};
+        QString got;
+        bool allRight = true;
+        for (const auto &c : cases) {
+            r->setTransformation(c.first);
+            const BoardFlips f = boardFlips(r);
+            const int v = (f.horizontal ? 1 : 0) | (f.vertical ? 2 : 0);
+            got += QString::number(v);
+            allRight &= v == c.second;
+        }
+        r->setTransformation(saved);
+        report(allRight, "board-flip-read", QStringLiteral("got %1, want 0123301231").arg(got));
+    }
+
     QDockWidget *dock = w->dockWidget(QStringLiteral("GigaReferenceBoard"));
     report(dock != nullptr, "board-dock", dock ? QStringLiteral("registered") : QStringLiteral("missing"));
     if (!dock) return;
@@ -1601,6 +1628,46 @@ void testReferenceBoard(KisMainWindow *w)
             key(Qt::Key_Escape);
             QMetaObject::invokeMethod(boardView, "scaleHandleCenter", Qt::DirectConnection, Q_RETURN_ARG(QPointF, none), Q_ARG(int, 0));
             report(none == QPointF(-1, -1), "board-no-handles-without-selection", QString());
+        }
+
+        // Flip (feature/refboard-flip-image): Shift+H / Shift+V flip the
+        // selection in place, one undo step each; plain H stays the window's.
+        {
+            key(Qt::Key_Escape);
+            shiftClick(centerOf(0));
+            QVector<QPointF> centers;
+            for (int i = 0; i < count; ++i) centers.append(centerOf(i));
+            auto flipsOf = [boardView](int index) {
+                int f = -1;
+                QMetaObject::invokeMethod(boardView, "imageFlips", Qt::DirectConnection, Q_RETURN_ARG(int, f), Q_ARG(int, index));
+                return f;
+            };
+            const int otherBefore = flipsOf(1);
+            const bool claimedH = key(Qt::Key_H, Qt::ShiftModifier);
+            wait(300);
+            const int afterH = flipsOf(0);
+            key(Qt::Key_V, Qt::ShiftModifier);
+            wait(300);
+            const int afterV = flipsOf(0);
+            report(claimedH && afterH == 1 && afterV == 3 && flipsOf(1) == otherBefore, "board-flip-keys",
+                   QStringLiteral("claimed %1, H -> %2, then V -> %3, other image %4 -> %5")
+                       .arg(claimedH).arg(afterH).arg(afterV).arg(otherBefore).arg(flipsOf(1)));
+            bool inPlace = true;
+            for (int i = 0; i < count; ++i) inPlace &= QLineF(centerOf(i), centers[i]).length() < 1.0;
+            report(inPlace, "board-flip-in-place", QString());
+            doc->undoStack()->undo();
+            pump(5);
+            const int afterUndo1 = flipsOf(0);
+            doc->undoStack()->undo();
+            pump(5);
+            wait(300);
+            report(afterUndo1 == 1 && flipsOf(0) == 0, "board-flip-undo",
+                   QStringLiteral("%1 then %2").arg(afterUndo1).arg(flipsOf(0)));
+            QKeyEvent over(QEvent::ShortcutOverride, Qt::Key_H, Qt::NoModifier);
+            over.ignore();
+            QCoreApplication::sendEvent(boardView, &over);
+            report(!over.isAccepted(), "board-plain-h-not-claimed", QString());
+            key(Qt::Key_Escape);
         }
 
         // Ctrl+A selects all; Delete removes all of them in one undo step.
