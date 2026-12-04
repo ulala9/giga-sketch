@@ -4,7 +4,7 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-12-03 (Mochi workspace built, waiting for the hand test)
+Last updated: 2026-12-04 (board flip + references over the grid merged; Mochi still waiting for the hand test)
 
 ## Resume here
 - **2026-12-02: everything that was waiting in giga-test is merged** (user: "I've tested it all. you can merge it"):
@@ -24,6 +24,8 @@ Last updated: 2026-12-03 (Mochi workspace built, waiting for the hand test)
   Nothing pending; giga-test = giga-main.
 - **2026-12-03: Mochi workspace built** (user: "Yes, build it"): `feature/mochi-workspace` in giga-test and
   installed, **waiting for the user's look**. After the OK: merge `--no-ff` into giga-main, push.
+- **2026-12-04: bug list done and merged** (user: "get to it and then merge", so merged after the self-tests, without
+  a hand test): `fix/refs-over-grid`, `feature/refboard-flip-image`. Worth a look next time the user uses the Board.
 - **Next:** ask the user. Top of the to-do list: **Drawing timer** (Backlog, plan written, not OK'd yet). Other open options: the not-picked list (perspective guide
   setup, sketchbook gallery home, stroke eraser, touch gestures), the infinite canvas.
 - Repo state: everything merged and pushed (2026-12-03: aesthetic/UX batch 2 (8 branches), selection-menu-handle; 2026-12-02: refboard-focus-key, the 18 branches above; 2026-12-01: timelapse-button, check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
@@ -406,10 +408,13 @@ Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery hom
   brushstab-written-to-brush fails in the full run only (wait(700) timing), passes alone.
 
 ## Bugs to fix later
-- [ ] **Reference Board: scaled/flipped images draw under the background grid** (user report 2026-12-03). After
-  scaling or flipping, a reference image renders below the board background's grid lines instead of on top.
-- [ ] **Reference Board: flip a single image** (user request 2026-12-03). Today flipping goes with the canvas/board
-  (`feature/refboard-flip`); add a per-image flip (horizontal, maybe vertical) for the selected image(s).
+- [x] **Reference images drew under the canvas grid** (user report 2026-12-03; `fix/refs-over-grid`, merged
+  2026-12-04). Not specific to scaled/flipped images: the grid decoration shared the references' priority (0) and was
+  added later. Grid is now -1. Self-test `refboard` (refs-over-grid).
+- [x] **Reference Board: flip a single image** (user request 2026-12-03; `feature/refboard-flip-image`, merged
+  2026-12-04). Board right-click Flip Horizontal / Flip Vertical, Shift+H / Shift+V over the Board; selection or the
+  focused image; in place, one undo step, card-flip animation. Self-test `refboard` (board-flip-*). Check: flip feel,
+  Ctrl+click color on a flipped image, Send to Canvas (stays flipped), canvas Mirror shows on the Board.
 
 ## Backlog / ideas (not scheduled)
 - [ ] **Drawing timer** (user request 2026-12-03, **first on the to-do list**; "just add it to the to-do list", so not
@@ -427,6 +432,10 @@ Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery hom
     GigaSelfTest (`drawtimer`).
 
 ## Decisions log
+- 2026-12-04: Board flip = the image's canvas transform (Krita's Mirror), not a separate Board flag: canvas, Board and
+  stock Krita agree, nothing new in the .kra. The Board shows the mirroring with the rotation taken out, rounded to
+  half turns (a 180° turned image now shows upside down on the Board; 90° turns still show upright). Keys Shift+H/V
+  (plain H/V left to the window). Notes are never flipped.
 - 2026-12-03: Batch 2 merged after the hand test. Union-merge of GigaSelfTest.cpp / KisMainWindow.cpp /
   kis_dlg_preferences.cc dropped closing braces (identical `}` lines collapse); took giga-test's files instead.
 - 2026-12-02: Aesthetic/UX batch 2 (user: "Implement all that"). Smooth view = Krita's step runs once, then the

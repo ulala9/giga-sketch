@@ -527,6 +527,16 @@ Judge text work by "no new failures": `ctest -R "[Tt]ext|[Ff]ont|[Ss]vg"`.
 - Known: the old `panelsnap` self-test segfaults in a small test window (948×512) even without this feature — its
   History frame gets docked by the drag and the test dereferences the deleted frame (test bug, not app).
 
+- Per-image flip (`feature/refboard-flip-image`, 2026-12-04): `GigaReferenceBoard::flipImages()` = GeometryCommand
+  with `mirror * transform` (mirror in the image's own coordinates around its center, so it stays in place).
+  `boardFlips(image)` reads the flip back from `absoluteTransformation()`: det < 0 = mirrored, the angle of the image's
+  x axis (negated when mirrored) rounded to half turns, range (-90°, 90°] = upright, else a half turn = both flips.
+  The view draws it with a scale around the rect center inside `paintEvent`; `pickColor` flips uv. Flip changes ride
+  the rect animation (`m_flipFrom`, scale goes through 0). Q_INVOKABLE `imageFlips(index)` for the self-test.
+- Canvas decoration order (`fix/refs-over-grid`): `KisCanvasWidgetBase` stable-sorts decorations by priority; equal
+  priorities keep the order they were added. Grid -1 (was 0, Giga change), references 0 (added first in KisView),
+  then mirror axes/infinity arrows 0, guides 90, assistants 95, notes/selection 100, selection edge handles 110.
+
 ## Reference Board image search (feature/refboard-image-search, 2026-11-16)
 - Board header **Search** button (only when built with Qt WebEngine: `find_package(Qt6WebEngineWidgets)` in the
   plugin's CMakeLists, define `GIGA_HAVE_WEBENGINE`; Fedora needs `qt6-qtwebengine-devel`). Splits the panel in a
