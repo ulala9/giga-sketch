@@ -146,6 +146,7 @@ GigaReferenceBoardView::GigaReferenceBoardView(QWidget *parent)
     connect(m_rectAnimation, &QVariantAnimation::finished, this, [this]() {
         m_rectT = 1.0;
         m_animFrom.clear();
+        m_flipFrom.clear();
         update();
     });
 
@@ -183,6 +184,8 @@ void GigaReferenceBoardView::setCanvas(KisCanvas2 *canvas)
     m_dropRects.clear();
     m_shownRects.clear();
     m_animFrom.clear();
+    m_shownFlips.clear();
+    m_flipFrom.clear();
 
     if (m_canvas) {
         connect(m_canvas->imageView()->document(), &KisDocument::sigReferenceImagesLayerChanged, this,
@@ -268,6 +271,14 @@ QSizeF GigaReferenceBoardView::imageBoardSize(int index) const
     const QVector<KisReferenceImage *> images = liveImages();
     if (index < 0 || index >= images.size()) return QSizeF();
     return displayRect(images[index]).size();
+}
+
+int GigaReferenceBoardView::imageFlips(int index) const
+{
+    const QVector<KisReferenceImage *> images = liveImages();
+    if (index < 0 || index >= images.size()) return -1;
+    const GigaReferenceBoard::BoardFlips f = GigaReferenceBoard::boardFlips(images[index]);
+    return (f.horizontal ? 1 : 0) | (f.vertical ? 2 : 0);
 }
 
 bool GigaReferenceBoardView::showsScaleHandles() const
@@ -380,13 +391,26 @@ void GigaReferenceBoardView::refresh()
             from.insert(image, displayRect(image));
         }
     }
+    // Images that were flipped (Flip, Mirror on the canvas, undo...) turn
+    // over from how they are drawn now.
+    QHash<KisReferenceImage *, GigaReferenceBoard::BoardFlips> flipFrom;
+    QHash<KisReferenceImage *, GigaReferenceBoard::BoardFlips> flips;
+    for (KisReferenceImage *image : images) {
+        const GigaReferenceBoard::BoardFlips now = GigaReferenceBoard::boardFlips(image);
+        flips.insert(image, now);
+        const auto it = m_shownFlips.constFind(image);
+        if (it != m_shownFlips.constEnd() && it.value() != now) flipFrom.insert(image, it.value());
+    }
+    m_shownFlips = flips;
+
     const bool contentMoved = !from.isEmpty() || images != m_images;
     m_images = images;
     m_shownRects.clear();
     for (KisReferenceImage *image : images) m_shownRects.insert(image, image->boardRect());
 
-    if (!from.isEmpty() && isVisible()) {
+    if ((!from.isEmpty() || !flipFrom.isEmpty()) && isVisible()) {
         m_animFrom = from;
+        m_flipFrom = flipFrom;
         m_rectT = 0.0;
         m_rectAnimation->stop();
         m_rectAnimation->start();
@@ -543,6 +567,28 @@ bool GigaReferenceBoardView::isFocusKey(QKeyEvent *event) const
     // flag ignored.
     return event->key() == Qt::Key_F
         && (event->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier;
+}
+
+int GigaReferenceBoardView::flipKey(QKeyEvent *event) const
+{
+    // Shift+H / Shift+V only (plain H/V and others stay the window's).
+    if ((event->modifiers() & ~Qt::KeypadModifier) != Qt::ShiftModifier) return 0;
+    if (event->key() == Qt::Key_H) return Qt::Horizontal;
+    if (event->key() == Qt::Key_V) return Qt::Vertical;
+    return 0;
+}
+
+void GigaReferenceBoardView::flipCurrent(Qt::Orientation orientation)
+{
+    QVector<KisReferenceImage *> targets;
+    if (!m_selected.isEmpty()) {
+        targets = targetsFor(m_selected.first());
+    } else if (m_focused) {
+        targets = {m_focused};
+    } else if (m_current) {
+        targets = {m_current};
+    }
+    pushCommand(GigaReferenceBoard::flipImages(targets, orientation));
 }
 
 bool GigaReferenceBoardView::isDeleteKey(QKeyEvent *event) const
@@ -863,6 +909,26 @@ void GigaReferenceBoardView::paintEvent(QPaintEvent *)
         }
         if (dimmed) p.setOpacity(0.25);
         p.setTransform(camera, true);
+        {
+            // The image's own flip (mirror around its center). While it
+            // changes, the scale goes through 0: it turns over like a card.
+            const GigaReferenceBoard::BoardFlips now = m_shownFlips.value(image);
+            qreal sx = now.horizontal ? -1.0 : 1.0;
+            qreal sy = now.vertical ? -1.0 : 1.0;
+            const auto from = m_flipFrom.constFind(image);
+            if (from != m_flipFrom.constEnd() && m_rectT < 1.0) {
+                const qreal fx = from.value().horizontal ? -1.0 : 1.0;
+                const qreal fy = from.value().vertical ? -1.0 : 1.0;
+                sx = fx + (sx - fx) * m_rectT;
+                sy = fy + (sy - fy) * m_rectT;
+            }
+            if (sx != 1.0 || sy != 1.0) {
+                const QPointF c = boardRect.center();
+                p.translate(c);
+                p.scale(sx, sy);
+                p.translate(-c);
+            }
+        }
         image->paintInRect(p, boardRect);
         p.restore();
 
@@ -1276,7 +1342,7 @@ bool GigaReferenceBoardView::event(QEvent *event)
         const int k = key->key();
         if (k == Qt::Key_Escape || k == Qt::Key_Home || k == Qt::Key_Left || k == Qt::Key_Right || k == Qt::Key_Space
             || isFocusKey(key) || key->matches(QKeySequence::Paste) || key->matches(QKeySequence::SelectAll) || isResetRotationKey(key)
-            || isDeleteKey(key)) {
+            || isDeleteKey(key) || flipKey(key)) {
             event->accept();
             return true;
         }
@@ -1388,6 +1454,10 @@ void GigaReferenceBoardView::keyPressEvent(QKeyEvent *event)
         if (!event->isAutoRepeat()) deleteCurrent(); // holding the key deletes one, not all
         return;
     }
+    if (const int flip = flipKey(event)) {
+        if (!event->isAutoRepeat()) flipCurrent(Qt::Orientation(flip));
+        return;
+    }
     switch (event->key()) {
     case Qt::Key_Escape:
         // First Esc lets go of the selection, the next one shows everything.
@@ -1485,7 +1555,10 @@ void GigaReferenceBoardView::pickColor(KisReferenceImage *image, const QPointF &
     if (!m_canvas) return;
     const QRectF r = image->boardRect();
     const QPointF p = toBoard(widgetPos);
-    const QPointF uv((p.x() - r.x()) / r.width(), (p.y() - r.y()) / r.height());
+    QPointF uv((p.x() - r.x()) / r.width(), (p.y() - r.y()) / r.height());
+    const GigaReferenceBoard::BoardFlips flips = GigaReferenceBoard::boardFlips(image);
+    if (flips.horizontal) uv.setX(1.0 - uv.x());
+    if (flips.vertical) uv.setY(1.0 - uv.y());
     const QColor c = image->pixelAtNormalized(uv);
     if (!c.isValid()) return;
     m_canvas->resourceManager()->setForegroundColor(KoColor(c, KoColorSpaceRegistry::instance()->rgb8()));
@@ -1873,6 +1946,17 @@ void GigaReferenceBoardView::contextMenuEvent(QContextMenuEvent *event)
         });
         resample->setEnabled(!summary.isEmpty());
         resample->setToolTip(i18n("Keeps the size it fills here and on the canvas sharp (×1.5). Detail is lost once the file is saved and closed."));
+        menu.addSeparator();
+        bool anyPicture = false;
+        for (KisReferenceImage *t : targets) anyPicture |= !t->isNote();
+        QAction *flipH = menu.addAction(KisIconUtils::loadIcon("transform_icons_mirror_x"), i18n("Flip Horizontal"), this,
+                                        [this, targets]() { pushCommand(GigaReferenceBoard::flipImages(targets, Qt::Horizontal)); });
+        flipH->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_H)); // hint; handled in keyPressEvent
+        flipH->setEnabled(anyPicture);
+        QAction *flipV = menu.addAction(KisIconUtils::loadIcon("transform_icons_mirror_y"), i18n("Flip Vertical"), this,
+                                        [this, targets]() { pushCommand(GigaReferenceBoard::flipImages(targets, Qt::Vertical)); });
+        flipV->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_V));
+        flipV->setEnabled(anyPicture);
         menu.addSeparator();
         QAction *del = menu.addAction(KisIconUtils::loadIcon("edit-delete"), n > 1 ? i18n("Delete %1", n) : i18n("Delete"),
                                       this, [this, targets]() { deleteImages(targets); });

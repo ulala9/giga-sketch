@@ -486,6 +486,50 @@ GeometryCommand *moveOnBoard(const QVector<KisReferenceImage *> &images, const Q
     return makeCommand(kundo2_i18n("Move on Reference Board"), images, before, after);
 }
 
+BoardFlips boardFlips(const KisReferenceImage *image)
+{
+    BoardFlips flips;
+    if (!image) return flips;
+    // Write the transform's 2x2 part as (one optional horizontal mirror) then
+    // a rotation by `angle`. Qt maps row vectors, so the image's own x axis
+    // ends up along (m11, m12); a mirror reverses it.
+    const QTransform t = image->absoluteTransformation();
+    const qreal det = t.m11() * t.m22() - t.m12() * t.m21();
+    const bool mirrored = det < 0.0;
+    const qreal angle = mirrored ? qRadiansToDegrees(qAtan2(-t.m12(), -t.m11()))
+                                 : qRadiansToDegrees(qAtan2(t.m12(), t.m11()));
+    // The Board drops the rotation, rounded to a whole number of half
+    // turns: angles in (-90°, 90°] count as upright, the rest as a half turn
+    // (= flipped both ways). Half-open so 90° turns made by the Rotate
+    // actions land on one side; 0.5° of slack for rounding noise.
+    const bool halfTurn = angle > 90.5 || angle <= -89.5;
+    flips.horizontal = mirrored != halfTurn;
+    flips.vertical = halfTurn;
+    return flips;
+}
+
+GeometryCommand *flipImages(const QVector<KisReferenceImage *> &images, Qt::Orientation orientation)
+{
+    QVector<KisReferenceImage *> targets;
+    for (KisReferenceImage *image : images) {
+        if (image && !image->isNote()) targets.append(image); // mirrored text would be unreadable
+    }
+    if (targets.isEmpty()) return nullptr;
+    const QVector<ImageState> before = statesOf(targets);
+    QVector<ImageState> after = before;
+    for (int i = 0; i < targets.size(); ++i) {
+        // Mirror in the image's own coordinates, around its center, before
+        // its transform: the image stays exactly where it is (canvas and Board).
+        const QSizeF s = targets[i]->size();
+        const QTransform mirror = orientation == Qt::Horizontal ? QTransform(-1, 0, 0, 1, s.width(), 0)
+                                                                : QTransform(1, 0, 0, -1, 0, s.height());
+        after[i].transform = mirror * before[i].transform;
+    }
+    return makeCommand(orientation == Qt::Horizontal ? kundo2_i18n("Flip Horizontally on Reference Board")
+                                                     : kundo2_i18n("Flip Vertically on Reference Board"),
+                       targets, before, after);
+}
+
 GeometryCommand *scaleOnBoard(const QVector<KisReferenceImage *> &images, const QVector<QRectF> &newRects)
 {
     if (images.isEmpty() || images.size() != newRects.size()) return nullptr;
