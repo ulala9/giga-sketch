@@ -1416,3 +1416,18 @@ bottom half (`libs/ui/tool/KisAsyncColorSamplerHelper.cpp`, Preferences > Cursor
   (KisResourceLocator::firstTimeInstallation). `KisResourceLocator::initialize` now copies a list of Giga-shipped
   files (`gigaShipped`) when missing — add new shipped resources there.
 - Self-test gotcha: tabs behind the front one are still `isVisible()`; use `!visibleRegion().isEmpty()`.
+
+## In-app guide (feature/giga-guide, 2026-12-06)
+- `libs/ui/dialogs/GigaGuideDialog.{h,cpp}`: static `showGuide(parent, page)` keeps one non-modal window
+  (QPointer, WA_DeleteOnClose). Left QLineEdit + QListWidget, right QTextBrowser (openLinks off; page links by file
+  name go through `openPage`). Pages = `:/gigaguide/*.html` from `libs/ui/gigaguide/gigaguide.qrc`
+  (`qt_add_resources` in libs/ui/CMakeLists.txt), order and list in `topics.txt`; title = `<title>`.
+  Key chips: `<span class="k">Ctrl+Z</span>` (padded with &nbsp; at load; Qt rich text has no inline padding).
+  Colors from the palette via the document's default style sheet. Search = every word in title/plain text; matches
+  marked with ExtraSelections.
+- Action `giga_show_guide` (Ctrl+F1) in gigasketch.action; Help menu item inserted in `gigaAddEditMenuItems()` (runs
+  after every menu rebuild, so all interface modes).
+- Board toggle (`feature/refboard-toggle-button`): `giga_toggle_reference_board` in createActions; state from
+  `!dock->isHidden()` (false-hidden behind a tab is still "open"), synced on toggleViewAction toggled +
+  visibilityChanged. Click: on screen (`visibleRegion` non-empty) → hide; floating in-window → `raisePanel`; else
+  show + raise (raise picks the tab).
