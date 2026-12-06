@@ -65,6 +65,7 @@
 #include "dialogs/GigaNewDocumentDialog.h"
 #include "GigaInterfaceModes.h"
 #include "GigaFloatingPanel.h"
+#include "dialogs/GigaGuideDialog.h"
 #include "GigaMotion.h"
 #include "GigaFloatingPanelManager.h"
 #include "GigaSelfTest.h"
@@ -1000,6 +1001,15 @@ void KisMainWindow::gigaAddFileMenuItems()
 
 void KisMainWindow::gigaAddEditMenuItems()
 {
+    // Help > Giga Sketch Guide, first in the menu. Added in code so it shows
+    // in every interface mode's menus.
+    QMenu *helpMenu = qobject_cast<QMenu *>(guiFactory()->container(QStringLiteral("help"), this));
+    QAction *guide = actionCollection()->action(QStringLiteral("giga_show_guide"));
+    if (helpMenu && guide && !helpMenu->actions().contains(guide)) {
+        QAction *first = helpMenu->actions().isEmpty() ? nullptr : helpMenu->actions().first();
+        helpMenu->insertAction(first, guide);
+    }
+
     // Edit > Transform Last Stroke, right after Redo. Added in code (not in
     // the .xmlgui files) so it shows in every interface mode's menus.
     QMenu *editMenu = qobject_cast<QMenu *>(guiFactory()->container(QStringLiteral("edit"), this));
@@ -4143,6 +4153,11 @@ void KisMainWindow::createActions()
                 GigaGrayscaleView::syncAction(grayscale, viewManager());
             });
         }
+    }
+
+    // Giga Sketch: Help > Giga Sketch Guide (feature/giga-guide), Ctrl+F1.
+    if (KisAction *guide = actionManager->createAction("giga_show_guide")) {
+        connect(guide, &QAction::triggered, this, [this]() { GigaGuideDialog::showGuide(this); });
     }
 
     // Giga Sketch: timelapse (feature/timelapse-button). Top-bar button

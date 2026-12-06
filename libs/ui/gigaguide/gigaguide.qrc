@@ -1,0 +1,20 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+  <qresource prefix="/gigaguide">
+    <file>topics.txt</file>
+    <file>last-stroke.html</file>
+    <file>quickshape.html</file>
+    <file>smooth-curve.html</file>
+    <file>brush-popup.html</file>
+    <file>blob-brush.html</file>
+    <file>lasso-fill.html</file>
+    <file>selections.html</file>
+    <file>layers.html</file>
+    <file>check-views.html</file>
+    <file>timelapse.html</file>
+    <file>reference-board.html</file>
+    <file>notes.html</file>
+    <file>blender.html</file>
+    <file>interface.html</file>
+  </qresource>
+</RCC>
