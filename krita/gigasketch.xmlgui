@@ -488,6 +488,7 @@ xsi:schemaLocation="http://www.kde.org/standards/kxmlgui/1.0  http://www.kde.org
     <Action name="brushslider2"/>
     <Action name="mirror_actions"/>
     <Action name="expanding_spacer_1"/>
+    <Action name="giga_toggle_reference_board"/>
     <Action name="giga_timelapse_button"/>
     <Action name="giga_quick_bar"/>
     <Action name="select_layout"/>

@@ -1060,6 +1060,9 @@ void KisMainWindow::gigaAddViewMenuItems()
     if (QAction *grayscale = actionCollection()->action(QStringLiteral("giga_grayscale_view"))) {
         viewMenu->addAction(grayscale);
     }
+    if (QAction *board = actionCollection()->action(QStringLiteral("giga_toggle_reference_board"))) {
+        viewMenu->addAction(board);
+    }
     if (QAction *showNotes = actionCollection()->action(QStringLiteral("giga_show_annotations"))) {
         viewMenu->addAction(showNotes);
     }
@@ -4143,6 +4146,42 @@ void KisMainWindow::createActions()
                 GigaGrayscaleView::syncAction(grayscale, viewManager());
             });
         }
+    }
+
+    // Giga Sketch: Reference Board on/off (feature/refboard-toggle-button).
+    // Top-bar button (gigasketch.xmlgui) + View > Reference Board. Lit while
+    // the Board panel is open, however it was opened.
+    if (KisAction *boardToggle = actionManager->createAction("giga_toggle_reference_board")) {
+        const QString boardId = QStringLiteral("GigaReferenceBoard");
+        auto sync = [this, boardToggle, boardId]() {
+            QDockWidget *dock = dockWidget(boardId);
+            QSignalBlocker blocker(boardToggle);
+            // isHidden() stays false while the panel sits behind another tab:
+            // it is still "open", so the button stays lit.
+            boardToggle->setChecked(dock && !dock->isHidden());
+        };
+        connect(boardToggle, &QAction::triggered, this, [this, boardId, sync]() {
+            QDockWidget *dock = dockWidget(boardId);
+            if (dock) {
+                const bool floatingInWindow = d->gigaFloating && d->gigaFloating->isFloating(dock);
+                // On screen = shown and not covered by another tab.
+                const bool onScreen = dock->isVisible() && !dock->visibleRegion().isEmpty();
+                if (onScreen) {
+                    dock->hide();
+                } else if (floatingInWindow) {
+                    d->gigaFloating->raisePanel(dock);
+                } else {
+                    dock->show();
+                    dock->raise(); // also brings its tab to the front
+                }
+            }
+            sync();
+        });
+        if (QDockWidget *dock = dockWidget(boardId)) {
+            connect(dock->toggleViewAction(), &QAction::toggled, boardToggle, sync);
+            connect(dock, &QDockWidget::visibilityChanged, boardToggle, sync);
+        }
+        sync();
     }
 
     // Giga Sketch: timelapse (feature/timelapse-button). Top-bar button

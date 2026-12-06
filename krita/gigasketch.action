@@ -70,6 +70,18 @@
       <isCheckable>true</isCheckable>
       <statusTip></statusTip>
     </Action>
+    <Action name="giga_toggle_reference_board">
+      <icon>krita_tool_reference_images</icon>
+      <text>Reference Board</text>
+      <whatsThis>Open the Reference Board panel where you last had it, or close it. Lit while the Board is open.</whatsThis>
+      <toolTip>Open or close the Reference Board</toolTip>
+      <iconText>Reference Board</iconText>
+      <activationFlags>0</activationFlags>
+      <activationConditions>0</activationConditions>
+      <shortcut></shortcut>
+      <isCheckable>true</isCheckable>
+      <statusTip></statusTip>
+    </Action>
     <Action name="giga_grayscale_view">
       <icon></icon>
       <text>Grayscale View</text>

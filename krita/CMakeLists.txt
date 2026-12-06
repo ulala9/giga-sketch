@@ -171,7 +171,7 @@ configure_file("${CMAKE_CURRENT_SOURCE_DIR}/krita5.xmlgui" "${KRITA5_XMLGUI_PATH
 
 # Giga Sketch menu layout (Photoshop-like order). Bump the version whenever
 # gigasketch.xmlgui changes, so a customized local copy gets replaced.
-set(GIGA_XMLGUI_VERSION 3)
+set(GIGA_XMLGUI_VERSION 4)
 set(GIGA_XMLGUI_PATH "${CMAKE_CURRENT_BINARY_DIR}/gigasketch.xmlgui")
 configure_file("${CMAKE_CURRENT_SOURCE_DIR}/gigasketch.xmlgui" "${GIGA_XMLGUI_PATH}" @ONLY)
 configure_file("${CMAKE_CURRENT_SOURCE_DIR}/krita.qrc" "${KRITA_QRC_PATH}" @ONLY)
