@@ -111,6 +111,15 @@ public:
     /// panel) instead of the toolbar popup; nullptr = back to the popup.
     void gigaSetEditorHost(QWidget *host);
     QWidget *gigaEditorHost() const { return m_gigaEditorHost; }
+    /**
+     * Giga Sketch: the two brushes Z swaps between (current + previous) come
+     * back after a restart with their erase mode, size and opacity. Saved in
+     * updatePresetConfig() when a view closes (and so on quit), restored once,
+     * when the first input device loads its last brush (slotInputDeviceChanged).
+     * Public for the self-test; @p force restores again.
+     */
+    void gigaSaveBrushPair();
+    void gigaRestoreBrushPair(KisPaintOpPresetSP current, bool force = false);
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 public Q_SLOTS:
@@ -173,6 +182,7 @@ private:
      */
     void gigaSwapEraserBrush(bool toEraser);
     bool m_gigaSwappingEraser {false};
+    bool m_gigaPairRestored {false};
 private Q_SLOTS:
     void slotPreviousFavoritePreset();
     void slotNextFavoritePreset();
