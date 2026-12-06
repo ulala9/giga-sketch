@@ -45,6 +45,7 @@
 #include <kis_canvas2.h>
 #include <kis_canvas_resource_provider.h>
 #include <kis_config.h>
+#include <QHash>
 #include <kis_display_color_converter.h>
 #include <kis_icon.h>
 #include <kis_paintop_box.h>
@@ -498,34 +499,59 @@ void GigaQuickBar::rebuildBrushes()
     if (m_brushRow->property("gigaState").toString() == state && m_brushLayout->count() > 0) return;
     m_brushRow->setProperty("gigaState", state);
 
+    // Reuse the buttons that are already there (switching between two brushes
+    // only swaps their order and the highlight): no widget churn and no
+    // resource-database lookups on every brush switch. Only brushes new to the
+    // list are looked up.
+    QHash<QString, QToolButton *> existing;
     while (QLayoutItem *item = m_brushLayout->takeAt(0)) {
-        delete item->widget();
-        delete item;
+        if (QToolButton *button = qobject_cast<QToolButton *>(item->widget())) {
+            existing.insert(button->property("gigaPresetName").toString(), button);
+        }
+        delete item; // the layout item only, the button is kept
     }
     KisPaintOpPresetResourceServer *server = KisResourceServerProvider::instance()->paintOpPresetServer();
     for (const QString &name : names) {
-        KisPaintOpPresetSP preset = server ? server->resource(QString(), QString(), name) : KisPaintOpPresetSP();
-        if (!preset) continue;
-        QToolButton *button = new QToolButton(m_brushRow);
-        button->setAutoRaise(true);
-        button->setCheckable(true);
-        button->setChecked(current && current->name() == name);
-        button->setIconSize(QSize(22, 22));
-        button->setIcon(QIcon(QPixmap::fromImage(preset->image())));
-        button->setToolTip(name);
-        button->setProperty("gigaPresetName", name);
-        connect(button, &QToolButton::clicked, this, [this, preset, button]() {
-            button->setChecked(true); // a click on the current brush keeps it marked
-            if (m_viewManager && m_viewManager->paintOpBox()) m_viewManager->paintOpBox()->resourceSelected(preset);
-        });
+        QToolButton *button = existing.take(name);
+        if (!button) {
+            KisPaintOpPresetSP preset = server ? server->resource(QString(), QString(), name) : KisPaintOpPresetSP();
+            if (!preset) continue;
+            button = new QToolButton(m_brushRow);
+            button->setAutoRaise(true);
+            button->setCheckable(true);
+            button->setIconSize(QSize(22, 22));
+            button->setIcon(QIcon(QPixmap::fromImage(preset->image())));
+            button->setToolTip(name);
+            button->setProperty("gigaPresetName", name);
+            connect(button, &QToolButton::clicked, this, [this, name, button]() {
+                button->setChecked(true); // a click on the current brush keeps it marked
+                KisPaintOpPresetResourceServer *server = KisResourceServerProvider::instance()->paintOpPresetServer();
+                KisPaintOpPresetSP preset = server ? server->resource(QString(), QString(), name) : KisPaintOpPresetSP();
+                if (preset && m_viewManager && m_viewManager->paintOpBox()) m_viewManager->paintOpBox()->resourceSelected(preset);
+            });
+        }
+        const bool isCurrent = current && current->name() == name;
+        button->setChecked(isCurrent);
+        if (isCurrent) {
+            // the brush may have been saved with a new thumbnail (no lookup needed)
+            button->setIcon(QIcon(QPixmap::fromImage(current->image())));
+        }
         m_brushLayout->addWidget(button);
     }
+    qDeleteAll(existing); // brushes that dropped off the list
     updateVisibility();
 }
 
 QList<QToolButton *> GigaQuickBar::brushButtons() const
 {
-    return m_brushRow->findChildren<QToolButton *>(QString(), Qt::FindDirectChildrenOnly);
+    // in the order shown (buttons are reused, so creation order can differ)
+    QList<QToolButton *> buttons;
+    for (int i = 0; i < m_brushLayout->count(); ++i) {
+        if (QToolButton *button = qobject_cast<QToolButton *>(m_brushLayout->itemAt(i)->widget())) {
+            buttons.append(button);
+        }
+    }
+    return buttons;
 }
 
 // ---- recent colors ----

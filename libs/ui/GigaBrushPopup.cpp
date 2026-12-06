@@ -128,7 +128,11 @@ void GigaBrushPopup::noteRecentPreset(KisPaintOpPresetSP preset)
     list.removeAll(name);
     list.prepend(name);
     while (list.size() > kMaxRecent) list.removeLast();
-    KisConfig(false).writeEntry<QString>(kRecentKey, list.join(QLatin1Char('\n')));
+    // Only into the in-memory config, without saving the file: this runs on
+    // every brush switch, and a KisConfig(false) rewrites the whole rc file
+    // (fsync on btrfs = a random 10-200 ms hitch). The entry goes to disk with
+    // the next normal save or when the app quits.
+    KisConfig(true).writeEntry<QString>(kRecentKey, list.join(QLatin1Char('\n')));
 }
 
 QStringList GigaBrushPopup::recentPresetNames()
