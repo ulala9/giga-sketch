@@ -250,6 +250,12 @@ Last updated: 2026-12-06 (Board toggle button waiting for the hand test; in-app 
   - Check: double-click a note at several zooms (no jump, caret blinks), typing/IME, drag-select, resize while typing,
     with the brush: hover/click/drag/resize near and over notes, start a stroke right next to a note, fade feel, pen
     and mouse, rotated canvas, undo of move/resize.
+- [ ] **Reference Board toggle button** (`feature/refboard-toggle-button`, built 2026-12-06, waiting for the hand
+  test): top-bar button left of the timelapse button (Photoshop/Procreate layouts) + View > Reference Board (all
+  modes, no default key). Click: closed → opens where it was last; on screen → closes; behind another tab → brought to
+  the front; floating in the window → raise/close. Lit while open (`!dock->isHidden()`). GIGA_XMLGUI_VERSION 3 → 4.
+  Self-test `boardtoggle`. Check: click in each mode/layout, with the Board docked/tabbed/floating, Send to Board
+  lights it, Hide Panels (Shift+Tab) unlights it.
 - [ ] Bubble Guess: blueprinted only.
 - [x] **Blender Viewport Layer** (`feature/blender-bridge`, merged 2026-11-16, hand-tested). Self-test `blender`;
   add-on `giga-tools/blender/giga_viewport_send.py`.
@@ -409,13 +415,6 @@ Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery hom
   waiting for rows (see `backgroundlayer`). Older notes saying "the Layers list is empty headless" predate this.
 - Flaky self-tests (2026-12-02): `timelapse` frames-after-canvas-resize fails ~1 run in 3; `brushstab`
   brushstab-written-to-brush fails in the full run only (wait(700) timing), passes alone.
-
-- [ ] **Reference Board toggle button** (`feature/refboard-toggle-button`, built 2026-12-06, waiting for the hand
-  test): top-bar button left of the timelapse button (Photoshop/Procreate layouts) + View > Reference Board (all
-  modes, no default key). Click: closed → opens where it was last; on screen → closes; behind another tab → brought to
-  the front; floating in the window → raise/close. Lit while open (`!dock->isHidden()`). GIGA_XMLGUI_VERSION 3 → 4.
-  Self-test `boardtoggle`. Check: click in each mode/layout, with the Board docked/tabbed/floating, Send to Board
-  lights it, Hide Panels (Shift+Tab) unlights it.
 
 ## Bugs to fix later
 - [x] **Reference images drew under the canvas grid** (user report 2026-12-03; `fix/refs-over-grid`, merged
