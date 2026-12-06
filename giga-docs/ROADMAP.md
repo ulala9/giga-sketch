@@ -4,7 +4,7 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-12-04 (Mochi, board flip, references over the grid merged; nothing pending)
+Last updated: 2026-12-06 (Board toggle button waiting for the hand test; in-app guide proposed)
 
 ## Resume here
 - **2026-12-02: everything that was waiting in giga-test is merged** (user: "I've tested it all. you can merge it"):
@@ -25,6 +25,10 @@ Last updated: 2026-12-04 (Mochi, board flip, references over the grid merged; no
 - **2026-12-04: Mochi workspace merged** (user: "Looks fine just merge it all"). Nothing pending; giga-test = giga-main.
 - **2026-12-04: bug list done and merged** (user: "get to it and then merge", so merged after the self-tests, without
   a hand test): `fix/refs-over-grid`, `feature/refboard-flip-image`. Worth a look next time the user uses the Board.
+- **2026-12-06: `feature/refboard-toggle-button` built** (user: "continue" on the plan), waiting in giga-test for the
+  hand test. Self-test `boardtoggle` (+ quickbar, sidepanels, refboard pass).
+- **In-app guide proposed 2026-12-06, not OK'd yet** (user forgot how to use Points mode): Help > Giga Sketch
+  Guide… (Ctrl+F1 proposed), searchable topic list + bundled HTML pages per feature; see Backlog.
 - **Next:** ask the user. Top of the to-do list: **Drawing timer** (Backlog, plan written, not OK'd yet). Other open options: the not-picked list (perspective guide
   setup, sketchbook gallery home, stroke eraser, touch gestures), the infinite canvas.
 - Repo state: everything merged and pushed (2026-12-04: mochi-workspace, refs-over-grid, refboard-flip-image; 2026-12-03: aesthetic/UX batch 2 (8 branches), selection-menu-handle; 2026-12-02: refboard-focus-key, the 18 branches above; 2026-12-01: timelapse-button, check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
@@ -38,7 +42,7 @@ Last updated: 2026-12-04 (Mochi, board flip, references over the grid merged; no
   feature branch: `git switch giga-test && git merge --no-ff <branch>` → `ninja install`, so the user always tests
   everything at once. After a feature merges into `giga-main`: merge `giga-main` into `giga-test`. If `giga-test`
   gets messy, recreate it: `git branch -D giga-test`, start from `giga-main`, re-merge the pending branches.
-  Pending in `giga-test` now (2026-12-04): nothing. The old Blob *layer* is kept only as branch `archive/blob-layer`.
+  Pending in `giga-test` now (2026-12-06): `feature/refboard-toggle-button`. The old Blob *layer* is kept only as branch `archive/blob-layer`.
   To avoid full rebuilds, merges into `giga-test` can be recorded without touching files (see NOTES.md "giga-test without rebuilds").
 - Edit ROADMAP/NOTES on `giga-main` in a side worktree (`git worktree add <scratch> giga-main`) to avoid branch
   switches in the build checkout (they touch file times → long rebuilds).
@@ -406,6 +410,13 @@ Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery hom
 - Flaky self-tests (2026-12-02): `timelapse` frames-after-canvas-resize fails ~1 run in 3; `brushstab`
   brushstab-written-to-brush fails in the full run only (wait(700) timing), passes alone.
 
+- [ ] **Reference Board toggle button** (`feature/refboard-toggle-button`, built 2026-12-06, waiting for the hand
+  test): top-bar button left of the timelapse button (Photoshop/Procreate layouts) + View > Reference Board (all
+  modes, no default key). Click: closed → opens where it was last; on screen → closes; behind another tab → brought to
+  the front; floating in the window → raise/close. Lit while open (`!dock->isHidden()`). GIGA_XMLGUI_VERSION 3 → 4.
+  Self-test `boardtoggle`. Check: click in each mode/layout, with the Board docked/tabbed/floating, Send to Board
+  lights it, Hide Panels (Shift+Tab) unlights it.
+
 ## Bugs to fix later
 - [x] **Reference images drew under the canvas grid** (user report 2026-12-03; `fix/refs-over-grid`, merged
   2026-12-04). Not specific to scaled/flipped images: the grid decoration shared the references' priority (0) and was
@@ -429,6 +440,15 @@ Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery hom
   - Files: new `libs/ui/GigaDrawingTimer.{h,cpp}`, `GigaDrawingTimerButton.{h,cpp}`; `KisMainWindow.cpp`,
     `krita/gigasketch.xmlgui`, `kis_config.{h,cc}`, `kis_dlg_preferences.cc`, `libs/ui/CMakeLists.txt`,
     GigaSelfTest (`drawtimer`).
+
+- [ ] **In-app guide** (proposed 2026-12-06, not OK'd; user asked for in-app docs because they couldn't remember
+  how to use Points mode). Help > Giga Sketch Guide… (Ctrl+F1 proposed; F1/Shift+F1 stay Krita's), non-modal dialog:
+  searchable topic list + one HTML page per feature (bundled `krita/data/gigaguide/*.html`, editable without C++).
+  Pages: Transform Last Stroke + Points, QuickShape, Smooth Curve + taper, Lasso Fill/E, color drop, brush HUD,
+  brush popup, selection bar/handles, smart guides, clipping/solo/background, sketch layers, check views, timelapse,
+  Board, notes, Blender layers, blob brush, interface modes + Hide Panels. Later: "?" buttons in tool bars.
+  Files: new `libs/ui/dialogs/GigaGuideDialog.{h,cpp}`, `krita/gigasketch.action`, `KisMainWindow.cpp` (Help menu
+  item in code), CMakeLists, GigaSelfTest (`guide`). Branch `feature/giga-guide`.
 
 ## Decisions log
 - 2026-12-04: Board flip = the image's canvas transform (Krita's Mirror), not a separate Board flag: canvas, Board and
