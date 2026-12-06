@@ -5583,6 +5583,74 @@ void testEraserToggle(KisMainWindow *w)
 
 }
 
+// Giga Sketch: the two brushes Z swaps between come back after a restart with
+// their erase mode, size and opacity (KisPaintopBox::gigaSave/RestoreBrushPair).
+void testBrushPair(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    if (!doc || !view) { report(false, "brushpair-setup", QStringLiteral("no document/view")); return; }
+    w->setActiveView(view);
+    view->viewManager()->setCurrentView(view);
+    pump(10);
+    KoToolManager::instance()->switchToolRequested(QStringLiteral("KritaShape/KisToolBrush"));
+    pump(20);
+    KisCanvasResourceProvider *provider = view->viewManager()->canvasResourceProvider();
+    KisAction *erase = view->viewManager()->actionManager()->actionByName(QStringLiteral("erase_action"));
+    QAction *previous = view->viewManager()->actionCollection()->action(QStringLiteral("previous_preset")); // Z
+    if (!erase || !previous) { report(false, "brushpair-setup", QStringLiteral("no erase_action/previous_preset")); return; }
+
+    KisPaintOpPresetResourceServer *server = KisResourceServerProvider::instance()->paintOpPresetServer();
+    KisResourceModel model(ResourceType::PaintOpPresets);
+    QList<KisPaintOpPresetSP> presets;
+    for (int row = 0; row < model.rowCount() && presets.size() < 3; row++) {
+        const QString n = model.data(model.index(row, 0), Qt::UserRole + KisAbstractResourceModel::Name).toString();
+        KisPaintOpPresetSP p = server->resource(QString(), QString(), n);
+        if (p && p->valid() && p->paintOp().id() == QLatin1String("paintbrush")) presets << p;
+    }
+    if (presets.size() < 3) { report(false, "brushpair-setup", QStringLiteral("fewer than 3 pixel-brush presets")); return; }
+    KisPaintopBox *box = view->viewManager()->paintOpBox();
+    auto pick = [&](int i) { box->resourceSelected(presets[i]); pump(10); };
+    auto current = [&]() { return provider->currentPreset() ? provider->currentPreset()->name() : QString(); };
+    auto toggle = [&](bool on) { if (erase->isChecked() != on) erase->trigger(); pump(10); };
+    auto state = [&]() {
+        return QStringLiteral("%1 eraser %2 size %3 opacity %4").arg(current()).arg(provider->eraserMode())
+            .arg(provider->size()).arg(provider->opacity());
+    };
+
+    // The setup the user does by hand: A = eraser 13 px, B = brush 21 px at 60%.
+    pick(0); toggle(true); provider->setSize(13); pump(5);
+    pick(1); toggle(false); provider->setSize(21); provider->setOpacity(0.6); pump(5);
+    box->gigaSaveBrushPair();
+    const QString saved = KisConfig(true).readEntry<QString>("gigaZPairPreviousPreset", QString());
+    report(saved == presets[0]->name(), "brushpair-saved", QStringLiteral("previous saved as '%1'").arg(saved));
+
+    // "Restart": both brushes lose their changes, another brush is current.
+    for (int i = 0; i < 2; ++i) {
+        presets[i]->settings()->setEraserMode(false);
+        presets[i]->settings()->setPaintOpSize(40);
+        presets[i]->settings()->setPaintOpOpacity(1.0);
+    }
+    pick(2);
+    box->gigaRestoreBrushPair(presets[1], true);
+    pump(10);
+    const bool brushOk = current() == presets[1]->name() && !provider->eraserMode()
+            && qRound(provider->size()) == 21 && qAbs(provider->opacity() - 0.6) < 0.01;
+    report(brushOk, "brushpair-brush-back", state());
+    previous->trigger(); pump(10); // Z
+    const bool eraserOk = current() == presets[0]->name() && provider->eraserMode() && qRound(provider->size()) == 13;
+    report(eraserOk, "brushpair-z-gives-eraser", state());
+    previous->trigger(); pump(10); // Z again
+    report(current() == presets[1]->name() && !provider->eraserMode(), "brushpair-z-back", state());
+
+    // A remembered brush that no longer exists is skipped.
+    KisConfig(true).writeEntry<QString>("gigaZPairPreviousPreset", QStringLiteral("no such brush 1234"));
+    box->gigaRestoreBrushPair(presets[1], true);
+    pump(10);
+    report(current() == presets[1]->name(), "brushpair-missing-brush-skipped", state());
+    toggle(false);
+}
+
 // Giga Sketch: the "⋯" handle left of the feather handle opens the selection menu.
 void testSelectionMenuHandle(KisMainWindow *w)
 {
@@ -8866,6 +8934,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("memtrim"), testMemoryTrim},
         {QStringLiteral("harmony"), testHarmonyWheel},
         {QStringLiteral("eraser"), testEraserToggle},
+        {QStringLiteral("brushpair"), testBrushPair},
         {QStringLiteral("selectfeather"), testSelectionEdge},
         {QStringLiteral("selectmenu"), testSelectionMenuHandle},
         {QStringLiteral("lassostab"), testLassoStabilizer},

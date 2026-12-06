@@ -596,6 +596,9 @@ KisPaintopBox::KisPaintopBox(KisViewManager *viewManager, QWidget *parent, const
 
 KisPaintopBox::~KisPaintopBox()
 {
+    // Giga Sketch: the view manager (owner of m_resourceProvider) may already be
+    // gone here; the brush pair was saved when the views closed (sigViewRemoved).
+    m_resourceProvider = nullptr;
     updatePresetConfig();
 
     // Do not delete the widget, since it is global to the application, not owned by the view
@@ -965,7 +968,7 @@ void KisPaintopBox::slotInputDeviceChanged(const KoInputDevice& inputDevice)
         }
         if (preset) {
 //            qDebug() << "inputdevicechanged 1" << preset;
-            setCurrentPaintop(preset);
+            gigaRestoreBrushPair(preset); // Giga Sketch: also the Z brush, once
         }
     }
     else {
@@ -1683,6 +1686,7 @@ void KisPaintopBox::findDefaultPresets()
 
 void KisPaintopBox::updatePresetConfig()
 {
+    gigaSaveBrushPair(); // Giga Sketch
     KisConfig cfg(false);
     QMapIterator<TabletToolID, TabletToolData> iter(m_tabletToolMap);
     while (iter.hasNext()) {
@@ -1696,6 +1700,75 @@ void KisPaintopBox::updatePresetConfig()
                            iter.value().preset->name());
         }
     }
+}
+
+namespace {
+const char *const kGigaPairPrefixes[] = {"gigaZPairCurrent", "gigaZPairPrevious"};
+}
+
+void KisPaintopBox::gigaSaveBrushPair()
+{
+    // Remember the brushes Z swaps between, as they are right now: erase mode,
+    // size and opacity are unsaved brush changes, otherwise lost on restart.
+    // The brush files themselves are never written.
+    if (!m_resourceProvider) return;
+    KisConfig cfg(true); // the caller's KisConfig(false) saves the file
+    const KisPaintOpPresetSP presets[] = {m_resourceProvider->currentPreset(),
+                                          m_resourceProvider->previousPreset()};
+    for (int i = 0; i < 2; ++i) {
+        const QString prefix = QString::fromLatin1(kGigaPairPrefixes[i]);
+        const KisPaintOpPresetSP preset = presets[i];
+        // no previous brush (or the same one twice): nothing for Z to restore
+        const bool skip = !preset || !preset->settings()
+                || (i == 1 && presets[0] && presets[0]->name() == preset->name());
+        cfg.writeEntry(prefix + QStringLiteral("Preset"), skip ? QString() : preset->name());
+        if (skip) continue;
+        KisPaintOpSettingsSP settings = preset->settings();
+        cfg.writeEntry(prefix + QStringLiteral("Eraser"), settings->eraserMode());
+        cfg.writeEntry(prefix + QStringLiteral("Size"), settings->paintOpSize());
+        cfg.writeEntry(prefix + QStringLiteral("Opacity"), settings->paintOpOpacity());
+    }
+}
+
+void KisPaintopBox::gigaRestoreBrushPair(KisPaintOpPresetSP current, bool force)
+{
+    if ((m_gigaPairRestored && !force) || !current) {
+        setCurrentPaintop(current);
+        return;
+    }
+    m_gigaPairRestored = true;
+
+    KisConfig cfg(true);
+    // Put a brush back the way it was, if the remembered entry is for it.
+    // Only values that differ are written (each write marks the brush modified).
+    auto apply = [&cfg](KisPaintOpPresetSP preset, const QString &prefix) {
+        if (!preset || !preset->settings()
+                || cfg.readEntry<QString>(prefix + QStringLiteral("Preset"), QString()) != preset->name()) {
+            return;
+        }
+        KisPaintOpSettingsSP settings = preset->settings();
+        const bool eraser = cfg.readEntry<bool>(prefix + QStringLiteral("Eraser"), false);
+        if (settings->eraserMode() != eraser) settings->setEraserMode(eraser);
+        const qreal size = cfg.readEntry<qreal>(prefix + QStringLiteral("Size"), 0.0);
+        if (size > 0.0 && !qFuzzyCompare(settings->paintOpSize(), size)) settings->setPaintOpSize(size);
+        const qreal opacity = cfg.readEntry<qreal>(prefix + QStringLiteral("Opacity"), 0.0);
+        if (opacity > 0.0 && !qFuzzyCompare(settings->paintOpOpacity(), opacity)) settings->setPaintOpOpacity(opacity);
+    };
+
+    // The Z brush first, then the brush you were drawing with: switching to
+    // the second makes the first the "previous" brush that Z goes back to.
+    const QString previousName =
+        cfg.readEntry<QString>(QString::fromLatin1(kGigaPairPrefixes[1]) + QStringLiteral("Preset"), QString());
+    if (!previousName.isEmpty() && previousName != current->name()) {
+        KisPaintOpPresetResourceServer *server = KisResourceServerProvider::instance()->paintOpPresetServer();
+        KisPaintOpPresetSP previous = server ? server->resource(QString(), QString(), previousName) : KisPaintOpPresetSP();
+        if (previous && previous->valid()) { // deleted/renamed brushes are skipped
+            apply(previous, QString::fromLatin1(kGigaPairPrefixes[1]));
+            setCurrentPaintop(previous);
+        }
+    }
+    apply(current, QString::fromLatin1(kGigaPairPrefixes[0]));
+    setCurrentPaintop(current);
 }
 
 
