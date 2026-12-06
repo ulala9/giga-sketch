@@ -1431,3 +1431,17 @@ bottom half (`libs/ui/tool/KisAsyncColorSamplerHelper.cpp`, Preferences > Cursor
   `!dock->isHidden()` (false-hidden behind a tab is still "open"), synced on toggleViewAction toggled +
   visibilityChanged. Click: on screen (`visibleRegion` non-empty) → hide; floating in-window → `raisePanel`; else
   show + raise (raise picks the tab).
+
+## Brush switching (Z = previous_preset, 2026-12-06)
+- Z → `KisPaintopBox::slotSwitchToPreviousPreset` → `setCurrentPaintop` (stock: reads all options into the hidden
+  editor, sets the preset resource). Listeners on CurrentPaintOpPreset: `slotCanvasResourceChanged` (recent list via
+  `GigaBrushPopup::noteRecentPreset`), GigaQuickBar (`rebuildBrushes`, reuses buttons by name), GigaBrushPopup
+  (only when visible), GigaScratchReplay (waits while the pad is hidden, `m_replayOnShow`), GigaPresetEditorUndo.
+- `KisConfig(false)` syncs the whole gigasketchrc in its destructor (fsync, slow on btrfs). On hot paths write with
+  `KisConfig(true).writeEntry` (same KConfigGroup, no sync); it reaches disk with the next sync or on quit.
+- Erase mode is stored in the preset settings ("EraserMode", via the EraserMode resource converter), so it lives and
+  dies with the preset's unsaved changes. Previous preset = canvas resource PreviousPaintOpPreset (memory only).
+- Brush pair (`gigaSaveBrushPair`/`gigaRestoreBrushPair`): config `gigaZPairCurrent*`/`gigaZPairPrevious*`
+  (Preset, Eraser, Size, Opacity). Saved from `updatePresetConfig` (connected to KisPart::sigViewRemoved, so on
+  quit), not from ~KisPaintopBox (m_resourceProvider belongs to KisViewManager, deleted first). Restored once in
+  `slotInputDeviceChanged` when the last brush is loaded from config: previous brush first, then current.

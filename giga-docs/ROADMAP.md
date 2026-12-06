@@ -4,7 +4,7 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-12-06 (Board toggle button + in-app guide merged)
+Last updated: 2026-12-06 (brush swap hitch fix + Z brush pair remembered, merged)
 
 ## Resume here
 - **2026-12-02: everything that was waiting in giga-test is merged** (user: "I've tested it all. you can merge it"):
@@ -29,6 +29,10 @@ Last updated: 2026-12-06 (Board toggle button + in-app guide merged)
   the guide, then merge", so merged after the self-tests `boardtoggle`, `guide`, `quickbar`, `sidepanels`, `refboard`
   passed and the guide pages were checked against the code; no hand test). Merge tree checked identical to giga-test.
   Nothing pending; giga-test = giga-main. Worth a look next time the user clicks the Board button / opens Ctrl+F1.
+- **2026-12-06 later: `fix/brush-swap-hitch` + `feature/remember-brush-pair` merged.** User reported a random hitch
+  when swapping brushes with Z (previous preset) → fixed, user: "It's nice". Then asked that the brush + eraser pair
+  survive a restart; user: "build and merge", so merged after the self-test `brushpair` (no hand test). Worth a look:
+  set up brush + eraser, quit, reopen, press Z. Nothing pending; giga-test = giga-main.
 - **Next:** ask the user. Top of the to-do list: **Drawing timer** (Backlog, plan written, not OK'd yet). Other open options: the not-picked list (perspective guide
   setup, sketchbook gallery home, stroke eraser, touch gestures), the infinite canvas.
 - Repo state: everything merged and pushed (2026-12-06: refboard-toggle-button, giga-guide; 2026-12-04: mochi-workspace, refs-over-grid, refboard-flip-image; 2026-12-03: aesthetic/UX batch 2 (8 branches), selection-menu-handle; 2026-12-02: refboard-focus-key, the 18 branches above; 2026-12-01: timelapse-button, check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
@@ -123,6 +127,13 @@ Last updated: 2026-12-06 (Board toggle button + in-app guide merged)
     selection's bottom-right corner (right = softer), vector selections too; Preferences > General > Tools "Feather a
     selection". Self-test `selectfeather`.
   - E erases with the selected brush by default (`feature/eraser-mode-choice`). Self-test `eraser`.
+- [x] Brush switching (2026-12-06, merged):
+  - `fix/brush-swap-hitch`: switching brushes no longer saves gigasketchrc (whole-file rewrite + fsync on btrfs =
+    random 10–200 ms hitch); recent-brushes list and E eraser swap write in memory only. Quick bar reuses its
+    recent-brush buttons; the scratchpad repeat waits while the brush editor is closed. Self-tests `quickbar`,
+    `testpad`, `eraser`, `brushpopup`.
+  - `feature/remember-brush-pair`: the brush Z swaps to + erase mode/size/opacity of both brushes come back after a
+    restart (config `gigaZPair*`). Self-test `brushpair`. Check: brush + eraser set up, quit, reopen, Z.
 - [x] **Photoshop UX batch** (built and merged 2026-12-02, hand-tested by the user):
   - [x] `feature/layers-alt-clicks` (merged 2026-12-02): Layers panel Alt+hover/click on the line between two layers = clipping mask
     (groups base+clipped layers when other layers lie below, so it clips to just that layer), again = release;
@@ -448,6 +459,10 @@ Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery hom
     GigaSelfTest (`drawtimer`).
 
 ## Decisions log
+- 2026-12-06: Settings written on every brush switch go to the in-memory config only (KisConfig(true).writeEntry),
+  never KisConfig(false): its destructor rewrites the whole rc file with fsync. Rule for new code on hot GUI paths.
+  Brush pair: names + erase mode + size + opacity (user OK'd incl. size/opacity), saved on view close, restored once
+  at startup; brushes come back "modified", brush files untouched.
 - 2026-12-04: Board flip = the image's canvas transform (Krita's Mirror), not a separate Board flag: canvas, Board and
   stock Krita agree, nothing new in the .kra. The Board shows the mirroring with the rotation taken out, rounded to
   half turns (a 180° turned image now shows upside down on the Board; 90° turns still show upright). Keys Shift+H/V
