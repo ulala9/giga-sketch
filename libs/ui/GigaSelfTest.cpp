@@ -8655,6 +8655,88 @@ void testSidePanels(KisMainWindow *w)
     }
 }
 
+// Giga Sketch: top-bar Reference Board on/off button (feature/refboard-toggle-button).
+void testBoardToggle(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    if (!doc || !w->activeView()) { report(false, "setup", QStringLiteral("no document")); return; }
+    pump(30);
+    QAction *action = w->actionCollection()->action(QStringLiteral("giga_toggle_reference_board"));
+    QDockWidget *board = w->dockWidget(QStringLiteral("GigaReferenceBoard"));
+    report(action && action->isCheckable(), "boardtoggle-action", QString());
+    report(board != nullptr, "boardtoggle-dock", QString());
+    if (!action || !board) return;
+    // The button is in the Photoshop/Procreate menu layout (Studio keeps Krita's).
+    if (GigaInterfaceModes *modes = w->findChild<GigaInterfaceModes *>()) {
+        modes->setMode(GigaInterfaceModes::Photoshop);
+        pump(20);
+    }
+    QMenu *viewMenu = qobject_cast<QMenu *>(w->guiFactory()->container(QStringLiteral("view"), w));
+    report(viewMenu && viewMenu->actions().contains(action), "boardtoggle-in-view-menu", QString());
+    bool inToolbar = false;
+    for (QToolBar *bar : w->findChildren<QToolBar *>()) {
+        if (bar->actions().contains(action) && bar->widgetForAction(action)) inToolbar = true;
+    }
+    report(inToolbar, "boardtoggle-in-top-bar", QString());
+
+    auto onScreen = [&]() { return board->isVisible() && !board->visibleRegion().isEmpty(); };
+
+    board->hide();
+    pump(20);
+    report(!action->isChecked(), "boardtoggle-off-when-closed", QString());
+    action->trigger();
+    pump(20);
+    report(onScreen() && action->isChecked(), "boardtoggle-opens", QString());
+    action->trigger();
+    pump(20);
+    report(!board->isVisible() && !action->isChecked(), "boardtoggle-closes", QString());
+
+    // Opened some other way: the button lights up.
+    board->show();
+    pump(20);
+    report(action->isChecked(), "boardtoggle-lit-when-opened-elsewhere", QString());
+
+    // Behind another panel's tab: still lit; a click brings it to the front.
+    QDockWidget *layers = w->dockWidget(QStringLiteral("KisLayerBox"));
+    info(QStringLiteral("layers visible %1 floating %2, board floating %3")
+             .arg(layers && layers->isVisible()).arg(layers && layers->isFloating()).arg(board->isFloating()));
+    if (layers && !board->isFloating()) {
+        layers->show();
+        w->tabifyDockWidget(layers, board);
+        layers->raise();
+        pump(20);
+        info(QStringLiteral("board on screen behind tab: %1").arg(onScreen()));
+        if (!onScreen()) {
+            report(action->isChecked(), "boardtoggle-lit-behind-tab", QString());
+            action->trigger();
+            pump(20);
+            report(onScreen() && action->isChecked(), "boardtoggle-raises-from-tab", QString());
+        }
+    }
+
+    // Floating inside the window.
+    if (GigaFloatingPanelManager *fm = w->gigaFloatingPanels()) {
+        fm->floatPanel(board, QRect(300, 300, 360, 320));
+        pump(20);
+        if (fm->isFloating(board)) {
+            action->trigger();
+            pump(20);
+            report(!board->isVisible() && !action->isChecked(), "boardtoggle-floating-closes", QString());
+            action->trigger();
+            pump(20);
+            report(board->isVisible() && fm->isFloating(board) && action->isChecked(),
+                   "boardtoggle-floating-reopens", QString());
+            fm->dockPanel(board);
+            pump(10);
+        } else {
+            info(QStringLiteral("board did not float"));
+        }
+    }
+    board->hide();
+    pump(10);
+    report(!action->isChecked(), "boardtoggle-off-at-end", QString());
+}
+
 bool runNamed(const QString &name, KisMainWindow *w)
 {
     const QList<QPair<QString, std::function<void(KisMainWindow *)>>> tests = {
@@ -8684,6 +8766,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("clipping"), testClipping},
         {QStringLiteral("checkview"), testCheckView},
         {QStringLiteral("sidepanels"), testSidePanels},
+        {QStringLiteral("boardtoggle"), testBoardToggle},
         {QStringLiteral("canvastags"), testCanvasTags},
         {QStringLiteral("timelapse"), testTimelapse},
         {QStringLiteral("recorder"), testRecorder},
