@@ -1,0 +1,28 @@
+<!-- SPDX-FileCopyrightText: 2026 The Giga Sketch contributors
+     SPDX-License-Identifier: GPL-3.0-or-later -->
+<html><head><title>Edit the last stroke (Transform Last Stroke)</title></head><body>
+<h1>Edit the last stroke (Transform Last Stroke)</h1>
+<p>Bend, move or warp <b>only the stroke you just painted</b>, without touching anything else on the layer.</p>
+<h2>Open it</h2>
+<ol>
+<li>Paint a stroke.</li>
+<li>Press <span class="k">Ctrl+Shift+Alt+T</span> or choose <b>Edit &gt; Transform Last Stroke</b>.</li>
+<li>Pick a mode with the <b>Pixels</b> / <b>Points</b> buttons in the top bar (or press the shortcut again to switch).</li>
+</ol>
+<h2>Points mode: bend the line</h2>
+<p>Dots appear along the stroke. The brush repaints the line as you bend it, so the brush look stays clean.</p>
+<ul>
+<li><b>Drag a dot</b>: bends the line there.</li>
+<li><span class="k">Shift</span>+click: select more dots, then drag them together.</li>
+<li><b>Double-click the line</b>: adds a dot.</li>
+<li><b>Proportional</b> (top bar): a drag also pulls the line around the dot. <b>Mouse wheel while dragging</b> = how far it reaches. Radius and Falloff are next to it.</li>
+<li><b>Point spacing</b> (top bar): how many dots you get.</li>
+<li><span class="k">Ctrl+Z</span>: undoes one dot move. With nothing left to undo, it puts the stroke back as drawn.</li>
+</ul>
+<h2>Pixels mode: warp the pixels</h2>
+<p>Opens the normal Transform tool (Warp by default) on just that stroke: free transform, perspective, warp, cage, liquify.</p>
+<h2>Finish</h2>
+<p><span class="k">Enter</span> or <b>Apply</b> keeps the change. <span class="k">Esc</span> or <b>Cancel</b> puts the stroke back as drawn.</p>
+<h2>When it says no</h2>
+<p>It works on the <b>last</b> stroke only, on a normal paint layer. It refuses smudge, deform, filter and clone brushes, the eraser and blend modes other than Normal. Painting anything else (or adding a layer) after the stroke also ends it.</p>
+</body></html>

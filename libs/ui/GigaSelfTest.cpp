@@ -5,6 +5,7 @@
  */
 #include "GigaSelfTest.h"
 #include "GigaBrushEditorDock.h"
+#include "dialogs/GigaGuideDialog.h"
 #include "widgets/GigaPresetStrokeThumbnails.h"
 #include "kis_categorized_list_model.h"
 #include <QLineEdit>
@@ -8655,6 +8656,70 @@ void testSidePanels(KisMainWindow *w)
     }
 }
 
+// Giga Sketch: Help > Giga Sketch Guide (feature/giga-guide).
+void testGuide(KisMainWindow *w)
+{
+    pump(20);
+    QAction *action = w->actionCollection()->action(QStringLiteral("giga_show_guide"));
+    report(action != nullptr, "guide-action", QString());
+    if (!action) return;
+    report(action->shortcut() == QKeySequence(QStringLiteral("Ctrl+F1")), "guide-shortcut", action->shortcut().toString());
+    QStringList clash;
+    for (QAction *a : w->actionCollection()->actions()) {
+        if (a != action && a->shortcuts().contains(QKeySequence(QStringLiteral("Ctrl+F1")))) clash << a->objectName();
+    }
+    report(clash.isEmpty(), "guide-no-clash", clash.join(QLatin1Char(',')));
+    QMenu *helpMenu = qobject_cast<QMenu *>(w->guiFactory()->container(QStringLiteral("help"), w));
+    report(helpMenu && helpMenu->actions().contains(action), "guide-in-help-menu", QString());
+    // In every interface mode's menus.
+    if (GigaInterfaceModes *modes = w->findChild<GigaInterfaceModes *>()) {
+        modes->setMode(GigaInterfaceModes::Photoshop);
+        pump(20);
+        helpMenu = qobject_cast<QMenu *>(w->guiFactory()->container(QStringLiteral("help"), w));
+        report(helpMenu && helpMenu->actions().contains(action), "guide-in-help-menu-photoshop", QString());
+    }
+
+    action->trigger();
+    pump(20);
+    GigaGuideDialog *guide = w->findChild<GigaGuideDialog *>();
+    report(guide && guide->isVisible() && !guide->isModal(), "guide-opens", QString());
+    if (!guide) return;
+    info(QStringLiteral("topics: %1").arg(guide->topicCount()));
+    report(guide->topicCount() >= 14 && guide->brokenPages().isEmpty(), "guide-pages-load",
+           guide->brokenPages().join(QLatin1Char(',')));
+    report(guide->visibleTopicCount() == guide->topicCount() && !guide->currentTitle().isEmpty(),
+           "guide-first-page-shown", guide->currentTitle());
+
+    guide->setSearchText(QStringLiteral("points"));
+    pump(5);
+    report(guide->visibleTopicCount() >= 1 && guide->visibleTopicCount() < guide->topicCount(),
+           "guide-search-filters", QString::number(guide->visibleTopicCount()));
+    report(guide->currentPage() == QStringLiteral("last-stroke.html"), "guide-search-finds-points", guide->currentPage());
+    report(guide->highlightCount() > 0, "guide-search-highlights", QString::number(guide->highlightCount()));
+    guide->setSearchText(QStringLiteral("zzqqxx"));
+    pump(5);
+    report(guide->visibleTopicCount() == 0, "guide-search-nothing", QString());
+    guide->setSearchText(QString());
+    pump(5);
+
+    report(guide->openPage(QStringLiteral("reference-board.html"))
+               && guide->currentPage() == QStringLiteral("reference-board.html"),
+           "guide-open-page", guide->currentPage());
+    // A search that hides the page is cleared when the page is opened.
+    guide->setSearchText(QStringLiteral("quickshape"));
+    pump(5);
+    report(guide->openPage(QStringLiteral("notes.html")) && guide->currentPage() == QStringLiteral("notes.html")
+               && guide->visibleTopicCount() == guide->topicCount(),
+           "guide-open-page-clears-search", guide->currentPage());
+
+    // Second trigger reuses the same window.
+    action->trigger();
+    pump(10);
+    report(w->findChildren<GigaGuideDialog *>().size() == 1, "guide-single-window", QString());
+    guide->close();
+    pump(10);
+}
+
 // Giga Sketch: top-bar Reference Board on/off button (feature/refboard-toggle-button).
 void testBoardToggle(KisMainWindow *w)
 {
@@ -8767,6 +8832,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("checkview"), testCheckView},
         {QStringLiteral("sidepanels"), testSidePanels},
         {QStringLiteral("boardtoggle"), testBoardToggle},
+        {QStringLiteral("guide"), testGuide},
         {QStringLiteral("canvastags"), testCanvasTags},
         {QStringLiteral("timelapse"), testTimelapse},
         {QStringLiteral("recorder"), testRecorder},

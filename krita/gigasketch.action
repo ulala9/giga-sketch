@@ -70,6 +70,18 @@
       <isCheckable>true</isCheckable>
       <statusTip></statusTip>
     </Action>
+    <Action name="giga_show_guide">
+      <icon>help-contents</icon>
+      <text>Giga Sketch Guide...</text>
+      <whatsThis>Short how-to pages for Giga Sketch's own features (Transform Last Stroke, QuickShape, Reference Board, ...), with search.</whatsThis>
+      <toolTip>How to use Giga Sketch's own features</toolTip>
+      <iconText>Guide</iconText>
+      <activationFlags>0</activationFlags>
+      <activationConditions>0</activationConditions>
+      <shortcut>Ctrl+F1</shortcut>
+      <isCheckable>false</isCheckable>
+      <statusTip></statusTip>
+    </Action>
     <Action name="giga_toggle_reference_board">
       <icon>krita_tool_reference_images</icon>
       <text>Reference Board</text>

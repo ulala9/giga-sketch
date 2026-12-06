@@ -121,6 +121,7 @@ set(kritaui_LIB_SRCS
     GigaColorDrop.cpp
     GigaTimelapse.cpp
     GigaTimelapseButton.cpp
+    dialogs/GigaGuideDialog.cpp
     GigaBrushSize.cpp
     GigaNotesDecoration.cpp
 
@@ -748,6 +749,9 @@ if (KRITA_USE_SURFACE_COLOR_MANAGEMENT_API)
     )
 endif()
 
+
+# Giga Sketch Guide pages (Help > Giga Sketch Guide)
+qt_add_resources(kritaui_LIB_SRCS gigaguide/gigaguide.qrc)
 
 kis_add_library(kritaui SHARED ${kritaui_HEADERS_MOC} ${kritaui_LIB_SRCS})
 

@@ -1,0 +1,15 @@
+# Giga Sketch Guide: one page per line, in this order. Add a page here and in gigaguide.qrc.
+last-stroke.html
+quickshape.html
+smooth-curve.html
+brush-popup.html
+blob-brush.html
+lasso-fill.html
+selections.html
+layers.html
+check-views.html
+timelapse.html
+reference-board.html
+notes.html
+blender.html
+interface.html
