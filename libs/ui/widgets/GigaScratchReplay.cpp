@@ -93,6 +93,17 @@ void GigaScratchReplay::setEnabled(bool on)
 bool GigaScratchReplay::eventFilter(QObject *watched, QEvent *event)
 {
     if (watched == m_pad && event->type() == QEvent::Resize) placeToggle();
+    if (watched == m_pad && event->type() == QEvent::Show && m_replayOnShow) {
+        m_replayOnShow = false;
+        scheduleReplay(); // the brush changed while the editor was closed
+    }
+    if (watched == m_pad && event->type() == QEvent::Hide && (m_replaying || m_debounce.isActive())) {
+        // don't paint on a hidden pad (it would compete with canvas strokes
+        // for the paint threads); finish it when the editor opens again
+        m_debounce.stop();
+        stopReplay();
+        m_replayOnShow = true;
+    }
     return false;
 }
 
@@ -150,6 +161,12 @@ void GigaScratchReplay::record(Phase phase, KoPointerEvent *event)
 void GigaScratchReplay::scheduleReplay()
 {
     if (!isEnabled() || m_events.size() < 2 || m_recording) return;
+    if (!m_pad->isVisible()) {
+        // Brush editor closed (e.g. switching brushes with a key while
+        // painting): replay once it is shown, not now.
+        m_replayOnShow = true;
+        return;
+    }
     m_debounce.start(150);
 }
 
@@ -157,6 +174,7 @@ void GigaScratchReplay::replayNow()
 {
     m_debounce.stop();
     if (!isEnabled() || m_events.size() < 2 || m_recording || !m_before) return;
+    if (!m_pad->isVisible()) { m_replayOnShow = true; return; }
     if (m_replaying) stopReplay();
     if (m_pad->m_helper->isRunning()) return; // the user is drawing
 

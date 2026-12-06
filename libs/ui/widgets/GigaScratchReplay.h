@@ -92,6 +92,7 @@ private:
     bool m_replaying {false};
     bool m_recording {false};
     bool m_sending {false};   // inside send(): events are ours, not the user's
+    bool m_replayOnShow {false}; // a replay was due while the pad was hidden
     QToolButton *m_toggle {nullptr};
     QMetaObject::Connection m_presetConnection;
 };

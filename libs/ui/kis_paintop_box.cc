@@ -1362,7 +1362,10 @@ void KisPaintopBox::slotToolChanged(KoCanvasController* canvas)
 void KisPaintopBox::gigaSwapEraserBrush(bool toEraser)
 {
     m_gigaSwappingEraser = true;
-    KisConfig cfg(false);
+    // "true" = don't save the rc file when cfg goes away: the writes below stay
+    // in memory and reach the disk with the next normal save or on quit.
+    // Saving here (whole file + fsync) made the E swap hitch now and then.
+    KisConfig cfg(true);
     const QString leaving = toEraser ? QStringLiteral("Paint") : QStringLiteral("Eraser");
     const QString entering = toEraser ? QStringLiteral("Eraser") : QStringLiteral("Paint");
 
