@@ -2,6 +2,7 @@ set(kritatoolencloseandfill_SOURCES
     KisToolEncloseAndFill.cpp
     KisToolEncloseAndFillPlugin.cpp
     GigaLassoFillReverseKey.cpp
+    GigaLassoEraseLayers.cpp
     subtools/KisRectangleEnclosingProducer.cpp
     subtools/KisEllipseEnclosingProducer.cpp
     subtools/KisPathEnclosingProducer.cpp

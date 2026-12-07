@@ -96,6 +96,11 @@ private:
     // starts or closes: Flip = fill <-> erase (eraser mode decides which way),
     // Always erase = erase. Tool Options > "Reverse key".
     enum GigaReverseMode { GigaReverseFlip = 0, GigaReverseErase = 1 };
+    // "Erase on all visible layers" (Shift+E, Tool Options): every Lasso Fill
+    // erase clears the loop on all visible layers but the Background.
+    bool m_gigaEraseAllLayers {false};
+    QCheckBox *m_gigaEraseAllCheckBox {nullptr};
+    void gigaSetEraseAllLayers(bool on, bool showMessage);
     GigaLassoFillReverseKey *m_gigaReverseKey {nullptr};
     int m_gigaReverseMode {GigaReverseFlip};
     bool m_gigaReverseAtStart {false};   // key held when this lasso started
@@ -247,6 +252,7 @@ private Q_SLOTS:
     void slot_checkBoxUseActiveLayer_toggled(bool checked);
 
     void resetCursorStyle() override;
+    void gigaToggleEraseAllLayers();
 };
 
 #endif

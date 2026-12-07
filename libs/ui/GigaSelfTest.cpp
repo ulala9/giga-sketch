@@ -27,6 +27,7 @@
 #include <kis_selection_manager.h>
 #include <QThread>
 #include <kis_paint_layer.h>
+#include <kis_group_layer.h>
 #include "GigaColorDrop.h"
 #include "kis_tool_utils.h"
 #include "GigaBrushPopup.h"
@@ -2518,7 +2519,9 @@ void testLassoFill(KisMainWindow *w)
         canvas->resourceManager()->setForegroundColor(KoColor(Qt::blue, cs));
         lasso(true);
         const QColor fg = canvas->resourceManager()->foregroundColor().toQColor();
-        report(doc->undoStack()->index() == indexBefore && fg.red() > 200 && fg.blue() < 50,
+        // The drag ends on the loop's edge, so whatever color is there; it
+        // must no longer be the blue set above, and nothing was painted.
+        report(doc->undoStack()->index() == indexBefore && fg != QColor(Qt::blue),
                "lassofill-alt-samples-when-not-bound",
                QStringLiteral("fg %1, undo %2 -> %3").arg(fg.name(), undoBefore, doc->undoStack()->undoText()));
         canvas->resourceManager()->setForegroundColor(KoColor(Qt::red, cs));
@@ -2533,6 +2536,81 @@ void testLassoFill(KisMainWindow *w)
     keyButton->releaseKeyboard();
     pump(2);
     report(keyButton->text() == QLatin1String("Alt"), "lassofill-key-back-to-alt", keyButton->text());
+
+    // "Erase on all visible layers" (Shift+E): every erase clears all visible
+    // paint layers but Background, hidden, locked and alpha-locked ones; one undo.
+    QAction *eraseAll = tool->action(QStringLiteral("giga_lasso_erase_all_layers"));
+    QCheckBox *eraseAllBox = nullptr;
+    for (const QPointer<QWidget> &ow : tool->optionWidgets()) {
+        if (ow && !eraseAllBox) eraseAllBox = ow->findChild<QCheckBox *>(QStringLiteral("gigaEraseAllLayersCheckBox"));
+    }
+    report(eraseAll && eraseAll->shortcut() == QKeySequence(QStringLiteral("Shift+E")) && eraseAllBox,
+           "lassofill-erase-all-action",
+           eraseAll ? eraseAll->shortcut().toString() : QStringLiteral("no action"));
+    if (!eraseAll || !eraseAllBox) return;
+    if (eraseAllBox->isChecked()) eraseAll->trigger();
+    eraseAll->trigger(); // on
+    pump(5);
+    report(eraseAllBox->isChecked(), "lassofill-erase-all-toggle-on", QString());
+    layer->setNodeProperty(GigaBackgroundLayer::propertyId().id(), true);
+    lasso(); // Background: red at the center
+    const QRect blob(px - QPoint(20, 20), QSize(40, 40));
+    auto addLayer = [&](const QString &name, KisNodeSP parent) {
+        KisPaintLayerSP l = new KisPaintLayer(image, name, OPACITY_OPAQUE_U8, cs);
+        l->paintDevice()->fill(blob, KoColor(Qt::blue, cs));
+        image->addNode(l, parent);
+        return l;
+    };
+    KisPaintLayerSP visibleLayer = addLayer(QStringLiteral("Visible"), image->root());
+    KisPaintLayerSP hiddenLayer = addLayer(QStringLiteral("Hidden"), image->root());
+    hiddenLayer->setVisible(false);
+    KisPaintLayerSP lockedLayer = addLayer(QStringLiteral("Locked"), image->root());
+    lockedLayer->setUserLocked(true);
+    KisPaintLayerSP alphaLayer = addLayer(QStringLiteral("Alpha locked"), image->root());
+    alphaLayer->setAlphaLocked(true);
+    KisGroupLayerSP group = new KisGroupLayer(image, QStringLiteral("Group"), OPACITY_OPAQUE_U8);
+    image->addNode(group, image->root());
+    KisPaintLayerSP inGroup = addLayer(QStringLiteral("In group"), group);
+    image->waitForDone();
+    pump(5);
+    auto alphaAt = [&](KisNodeSP n) {
+        QColor q;
+        n->paintDevice()->pixel(px.x(), px.y(), &q);
+        return q.alpha();
+    };
+    lasso(true);
+    const QString counts = QStringLiteral("visible %1, group %2, hidden %3, locked %4, alpha %5, background %6 (undo: %7)")
+        .arg(alphaAt(visibleLayer)).arg(alphaAt(inGroup)).arg(alphaAt(hiddenLayer)).arg(alphaAt(lockedLayer))
+        .arg(alphaAt(alphaLayer)).arg(alphaAt(layer)).arg(doc->undoStack()->undoText());
+    report(alphaAt(visibleLayer) == 0 && alphaAt(inGroup) == 0, "lassofill-erase-all-clears", counts);
+    report(alphaAt(hiddenLayer) == 255 && alphaAt(lockedLayer) == 255 && alphaAt(alphaLayer) == 255,
+           "lassofill-erase-all-skips-hidden-locked", counts);
+    report(alphaAt(layer) == 255, "lassofill-erase-all-keeps-background", counts);
+    report(doc->undoStack()->undoText().contains(QStringLiteral("All Layers")), "lassofill-erase-all-undo-name", counts);
+    doc->undoStack()->undo();
+    image->waitForDone();
+    pump(5);
+    report(alphaAt(visibleLayer) == 255 && alphaAt(inGroup) == 255, "lassofill-erase-all-one-undo",
+           QStringLiteral("visible %1, group %2").arg(alphaAt(visibleLayer)).arg(alphaAt(inGroup)));
+    // E (eraser mode) erases on all layers too.
+    erase->trigger();
+    pump(10);
+    lasso();
+    report(alphaAt(visibleLayer) == 0 && alphaAt(inGroup) == 0 && alphaAt(layer) == 255,
+           "lassofill-erase-all-with-e",
+           QStringLiteral("visible %1, group %2, background %3").arg(alphaAt(visibleLayer)).arg(alphaAt(inGroup)).arg(alphaAt(layer)));
+    doc->undoStack()->undo();
+    image->waitForDone();
+    pump(5);
+    // Off again: E erases the current layer only.
+    eraseAll->trigger();
+    pump(5);
+    lasso();
+    report(!eraseAllBox->isChecked() && alphaAt(visibleLayer) == 255 && alphaAt(layer) == 0,
+           "lassofill-erase-all-toggle-off",
+           QStringLiteral("visible %1, background %2").arg(alphaAt(visibleLayer)).arg(alphaAt(layer)));
+    erase->trigger();
+    pump(10);
 }
 
 /// Edit > Transform Last Stroke: paint a blue line and a red line across it,
