@@ -33,6 +33,12 @@ Last updated: 2026-12-06 (brush swap hitch fix + Z brush pair remembered, merged
   when swapping brushes with Z (previous preset) → fixed, user: "It's nice". Then asked that the brush + eraser pair
   survive a restart; user: "build and merge", so merged after the self-test `brushpair` (no hand test). Worth a look:
   set up brush + eraser, quit, reopen, press Z. Nothing pending; giga-test = giga-main.
+- **2026-12-06 evening: hitch still there sometimes** (user: first stroke after Z stutters, case "B"; pair = Basic
+  Oval Brush MAIN ↔ deevad Airbrush as eraser, both auto brushes, no texture, instant preview off globally, so not
+  LOD resync or texture cache). Built `debug/brush-switch-trace` (**never merge**, in giga-test only): writes
+  `~/.local/share/gigasketch/brush-switch-trace.log` (switch time, pen-down handling, queue wait, paint-thread setup,
+  first dab, GUI freezes > 50 ms). **Waiting for the user to hit the hitch and say when**; then read the log, fix on
+  a new branch, and drop the debug branch from giga-test (recreate giga-test).
 - **Next:** ask the user. Top of the to-do list: **Drawing timer** (Backlog, plan written, not OK'd yet). Other open options: the not-picked list (perspective guide
   setup, sketchbook gallery home, stroke eraser, touch gestures), the infinite canvas.
 - Repo state: everything merged and pushed (2026-12-06: refboard-toggle-button, giga-guide; 2026-12-04: mochi-workspace, refs-over-grid, refboard-flip-image; 2026-12-03: aesthetic/UX batch 2 (8 branches), selection-menu-handle; 2026-12-02: refboard-focus-key, the 18 branches above; 2026-12-01: timelapse-button, check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
@@ -46,7 +52,7 @@ Last updated: 2026-12-06 (brush swap hitch fix + Z brush pair remembered, merged
   feature branch: `git switch giga-test && git merge --no-ff <branch>` → `ninja install`, so the user always tests
   everything at once. After a feature merges into `giga-main`: merge `giga-main` into `giga-test`. If `giga-test`
   gets messy, recreate it: `git branch -D giga-test`, start from `giga-main`, re-merge the pending branches.
-  Pending in `giga-test` now (2026-12-06): nothing. The old Blob *layer* is kept only as branch `archive/blob-layer`.
+  Pending in `giga-test` now (2026-12-06): `debug/brush-switch-trace` (debug log only, never merge). The old Blob *layer* is kept only as branch `archive/blob-layer`.
   To avoid full rebuilds, merges into `giga-test` can be recorded without touching files (see NOTES.md "giga-test without rebuilds").
 - Edit ROADMAP/NOTES on `giga-main` in a side worktree (`git worktree add <scratch> giga-main`) to avoid branch
   switches in the build checkout (they touch file times → long rebuilds).
