@@ -4,7 +4,7 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-12-06 (brush swap hitch fix + Z brush pair remembered, merged)
+Last updated: 2026-12-06 (Lasso Fill reverse key + Shift+E erase on all layers, merged)
 
 ## Resume here
 - **2026-12-02: everything that was waiting in giga-test is merged** (user: "I've tested it all. you can merge it"):
@@ -39,19 +39,13 @@ Last updated: 2026-12-06 (brush swap hitch fix + Z brush pair remembered, merged
   `~/.local/share/gigasketch/brush-switch-trace.log` (switch time, pen-down handling, queue wait, paint-thread setup,
   first dab, GUI freezes > 50 ms). **Waiting for the user to hit the hitch and say when**; then read the log, fix on
   a new branch, and drop the debug branch from giga-test (recreate giga-test).
-- **2026-12-06 later: `feature/lasso-fill-reverse-key` built, waiting for the user's hand test** (in giga-test).
-  Lasso Fill: hold the reverse key (default Alt) while the lasso starts/closes = reversed (Tool Options > Reverse
-  key: key button + "Flips fill and erase" / "Always erases"); any plain key works (Z: held back from its shortcut
-  while Lasso Fill is active). Self-test `lassofill`. Check: Alt-lasso with pen + mouse, Alt pressed mid-lasso,
-  polygon lasso (clicks), cursor cue, pick Z and press it in the Layers panel / a text field, E + Alt.
-- **2026-12-06: `feature/lasso-erase-all-layers` built (on top of the reverse-key branch), waiting for the hand
-  test.** Shift+E (Lasso Fill only, rebindable; also a Tool Options checkbox) toggles "Erase on all visible layers": while
-  on, every Lasso Fill erase (E or reverse key) clears the loop on every visible paint layer except
-  Background/hidden/locked/alpha-locked ones, one undo step. Self-test `lassofill`. Check: speed with many layers,
-  groups, a Background group, with a selection active, the skipped-layers message, animated layers.
+- **2026-12-06 later: Lasso Fill reverse key + Shift+E "erase on all visible layers" merged** (user: "merge it"):
+  `feature/lasso-fill-reverse-key`, `feature/lasso-erase-all-layers`. Hand-tested in giga-test (Ctrl+Z with Z as the
+  key was reported and fixed). Worth a look next time: Shift+E speed with many layers, a Background group, a
+  selection active.
 - **Next:** ask the user. Top of the to-do list: **Drawing timer** (Backlog, plan written, not OK'd yet). Other open options: the not-picked list (perspective guide
   setup, sketchbook gallery home, stroke eraser, touch gestures), the infinite canvas.
-- Repo state: everything merged and pushed (2026-12-06: refboard-toggle-button, giga-guide; 2026-12-04: mochi-workspace, refs-over-grid, refboard-flip-image; 2026-12-03: aesthetic/UX batch 2 (8 branches), selection-menu-handle; 2026-12-02: refboard-focus-key, the 18 branches above; 2026-12-01: timelapse-button, check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
+- Repo state: everything merged and pushed (2026-12-06: lasso-fill-reverse-key, lasso-erase-all-layers, refboard-toggle-button, giga-guide; 2026-12-04: mochi-workspace, refs-over-grid, refboard-flip-image; 2026-12-03: aesthetic/UX batch 2 (8 branches), selection-menu-handle; 2026-12-02: refboard-focus-key, the 18 branches above; 2026-12-01: timelapse-button, check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
   refboard-scale, american-spelling; 2026-11-18: brush-size-rounding; 2026-11-17: background-memory-trim, brush-popup, tool-context-menus, layers-delete-right; 2026-11-16: annotations, blender-layer-transform, plus earlier
   transform-last-stroke, stroke-points(-proportional), refboard-image-search, refboard-delete-key; all hand-tested).
   Text tools are "okish"; don't push more text work.
@@ -133,6 +127,14 @@ Last updated: 2026-12-06 (brush swap hitch fix + Z brush pair remembered, merged
 - [x] Save Dated JPG, Ctrl+Space zoom toward pointer, no brush-switch popup
 - [x] Lasso Fill tool (one-stroke loop fill, in the Fill group) + E erases with Lasso Fill / Enclose and Fill,
   also with custom blending (`feature/lasso-fill-erase`, merged 2026-11-15, hand-tested). Self-test `lassofill`.
+- [x] Lasso Fill reverse key + erase on all layers (merged 2026-12-06, hand-tested):
+  - `feature/lasso-fill-reverse-key`: hold the reverse key (default Alt, any plain key e.g. Z) while the loop
+    starts/closes = reversed. Tool Options > Reverse key: key button + "Flips fill and erase" / "Always erases".
+    Eraser cursor while the key will erase. Alt: Lasso Fill's Alt+click no longer samples (other key: it does).
+    A plain key is the tool's while it's active (its shortcut held back; Ctrl/Shift/Alt+key still shortcuts).
+  - `feature/lasso-erase-all-layers`: Shift+E (Lasso Fill only, rebindable) / Tool Options checkbox toggles "Erase
+    on all visible layers": every Lasso Fill erase clears the loop on all visible paint layers except
+    Background/hidden/locked/alpha-locked, one undo step "Lasso Erase (All Layers)".
 - [x] Tool extras (merged 2026-12-02, hand-tested):
   - Lasso stabilizer (`feature/lasso-stabilizer`): Freehand Selection and Lasso Fill Tool Options > Stabilizer
     (None/Basic/Weighted/Stabilizer/Smooth Curve), shared by both tools, separate from the brush. Self-test
@@ -475,6 +477,10 @@ Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery hom
     GigaSelfTest (`drawtimer`).
 
 ## Decisions log
+- 2026-12-06: Lasso Fill reverse key: the key is the user's choice (Alt default), a mode choice Flip/Always erase.
+  Erasing on all visible layers is a separate on/off toggle (Shift+E, user picked the key idea; "pick a good key"),
+  not a reverse-key mode (tried first, user: "not exactly what I had in mind"). Shift+E was free in every scheme.
+  All-layers erase cuts the plain loop (fill threshold/regions don't apply) and respects the global selection.
 - 2026-12-06: Settings written on every brush switch go to the in-memory config only (KisConfig(true).writeEntry),
   never KisConfig(false): its destructor rewrites the whole rc file with fsync. Rule for new code on hot GUI paths.
   Brush pair: names + erase mode + size + opacity (user OK'd incl. size/opacity), saved on view close, restored once

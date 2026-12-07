@@ -591,6 +591,27 @@ Judge text work by "no new failures": `ctest -R "[Tt]ext|[Ff]ont|[Ss]vg"`.
   directly, and mark events spontaneous (`QSpontaneKeyEvent` impersonation) — `KisToolOutlineBase` cancels a stroke
   whose release isn't spontaneous.
 
+## Lasso Fill reverse key + erase on all layers (2026-12-06)
+- `plugins/tools/tool_enclose_and_fill/GigaLassoFillReverseKey.{h,cpp}`: key state + `GigaKeyCaptureButton`.
+  Alt can't be hidden from Krita's input manager (the shortcut matcher re-syncs modifiers from event modifiers,
+  `sanityCheckModifiersCorrectness`), so Alt is caught in the tool: `activate/beginAlternateAction` for the
+  sampling actions with Alt held → routed to the primary (lasso) path (`m_gigaAltIntercepted`,
+  `m_gigaAltLassoRunning`). Any other key: a qApp event filter while the tool is active eats the bare key's
+  ShortcutOverride (accepting it = no QAction fires) and KeyPress/Release in the canvas window, so the input
+  manager never sees it held (a held plain key would otherwise stop a click from matching Tool Invocation).
+  Text inputs keep the key; presses with Ctrl/Alt/Shift/Meta pass (Ctrl+Z bug).
+- Reverse = key held at lasso start (`m_gigaReverseAtStart`) or when the mask is produced. Decision in
+  `slot_delegateTool_enclosingMaskProduced` via `gigaWillErase()`. Erasing without eraser mode / filling in eraser
+  mode must force custom blending (Erase / Normal at the brush opacity): without custom options the fill uses the
+  brush's effective blend mode. Cursor cue: `KisLassoEnclosingProducer::gigaSetEraseCursor(-1/0/1)`.
+- Erase on all layers: action `giga_lasso_erase_all_layers` (KisToolEncloseAndFill.action, default Shift+E), made
+  by `GigaToolLassoFillFactory::createActionsImpl` (tool actions are enabled only while their tool is active).
+  `GigaLassoEraseLayers::collect/run`: visible paint layers (recursing into visible groups, skipping
+  GigaBackgroundLayer-flagged nodes and their contents), locked/alpha-locked counted and skipped; one
+  `KisStrokeStrategyUndoCommandBased` stroke, one CONCURRENT `LambdaCommand` per layer (KisTransaction +
+  `clearSelection` + setDirty); the strategy's command list is mutex-guarded.
+- Self-test `lassofill` covers both (alternate actions driven directly, key events via QApplication::sendEvent).
+
 ## UI self-tests (dev hook)
 - `giga-tools/selftest.sh <name|all>` runs Giga Sketch in a throw-away HOME/XDG_CONFIG_HOME with `GIGA_SELFTEST=<name>`, prints only `GIGA_SELFTEST PASS/FAIL/INFO/DONE` lines, exit code = failures.
 - Code: `libs/ui/GigaSelfTest.cpp` (called from the KisMainWindow ctor via `GigaSelfTest::maybeRun`; no-op without the env var). Helpers: `report()`, `info()`, `pump()`, `drag(widget, localStart, globalEnd, steps, beforeRelease)`. Add a test function and a row in `runNamed()`'s table. `GIGA_SELFTEST_DELAY` (ms, default 5000) delays the start.
