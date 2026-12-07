@@ -39,6 +39,11 @@ Last updated: 2026-12-06 (brush swap hitch fix + Z brush pair remembered, merged
   `~/.local/share/gigasketch/brush-switch-trace.log` (switch time, pen-down handling, queue wait, paint-thread setup,
   first dab, GUI freezes > 50 ms). **Waiting for the user to hit the hitch and say when**; then read the log, fix on
   a new branch, and drop the debug branch from giga-test (recreate giga-test).
+- **2026-12-06 later: `feature/lasso-fill-reverse-key` built, waiting for the user's hand test** (in giga-test).
+  Lasso Fill: hold the reverse key (default Alt) while the lasso starts/closes = reversed (Tool Options > Reverse
+  key: key button + "Flips fill and erase" / "Always erases"); any plain key works (Z: held back from its shortcut
+  while Lasso Fill is active). Self-test `lassofill`. Check: Alt-lasso with pen + mouse, Alt pressed mid-lasso,
+  polygon lasso (clicks), cursor cue, pick Z and press it in the Layers panel / a text field, E + Alt.
 - **Next:** ask the user. Top of the to-do list: **Drawing timer** (Backlog, plan written, not OK'd yet). Other open options: the not-picked list (perspective guide
   setup, sketchbook gallery home, stroke eraser, touch gestures), the infinite canvas.
 - Repo state: everything merged and pushed (2026-12-06: refboard-toggle-button, giga-guide; 2026-12-04: mochi-workspace, refs-over-grid, refboard-flip-image; 2026-12-03: aesthetic/UX batch 2 (8 branches), selection-menu-handle; 2026-12-02: refboard-focus-key, the 18 branches above; 2026-12-01: timelapse-button, check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
