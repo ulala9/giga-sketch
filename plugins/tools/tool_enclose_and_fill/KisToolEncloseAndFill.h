@@ -32,6 +32,7 @@ class KisAngleSelector;
 class KisSliderSpinBox;
 class QCheckBox;
 class KisColorLabelSelectorWidget;
+class GigaLassoFillReverseKey;
 class QPushButton;
 class QToolButton;
 class QComboBox;
@@ -90,6 +91,20 @@ public Q_SLOTS:
 
 private:
     const bool m_gigaLassoFill {false};
+
+    // Giga Sketch: Lasso Fill "reverse key" (default Alt). Held while a lasso
+    // starts or closes: Flip = fill <-> erase (eraser mode decides which way),
+    // Always erase = erase. Tool Options > "Reverse key".
+    enum GigaReverseMode { GigaReverseFlip = 0, GigaReverseErase = 1 };
+    GigaLassoFillReverseKey *m_gigaReverseKey {nullptr};
+    int m_gigaReverseMode {GigaReverseFlip};
+    bool m_gigaReverseAtStart {false};   // key held when this lasso started
+    bool m_gigaAltIntercepted {false};   // Alt's "sample color" taken over
+    bool m_gigaAltLassoRunning {false};  // lasso started with Alt + click
+    bool gigaIsSamplingAction(AlternateAction action) const;
+    bool gigaReverseHeld() const;
+    bool gigaWillErase(bool reverse) const;
+    void gigaUpdateCursorCue();
 
     EnclosingMethod m_enclosingMethod {Lasso};
 

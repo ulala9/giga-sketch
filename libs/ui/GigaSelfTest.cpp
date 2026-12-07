@@ -2355,17 +2355,28 @@ void testLassoFill(KisMainWindow *w)
     // the Tool Options panel); make sure that happened.
     if (tool) tool->optionWidgets();
     pump(5);
-    auto lasso = [&]() {
+    // alt = Alt + drag, delivered like the input manager does it: Alt + click
+    // is the "sample color" alternate action in the Giga Sketch profile.
+    auto lasso = [&](bool alt = false) {
         if (!tool) return;
+        KisTool *kt = static_cast<KisTool *>(tool);
+        const KisTool::AlternateAction altAction = KisTool::SampleFgImage;
+        if (alt) kt->activateAlternateAction(altAction);
         auto send = [&](int phase, const QPoint &p) {
             QMouseEvent e(phase == 0 ? QEvent::MouseButtonPress : phase == 1 ? QEvent::MouseMove : QEvent::MouseButtonRelease,
-                          p, cw->mapToGlobal(p), Qt::LeftButton, phase == 2 ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+                          p, cw->mapToGlobal(p), Qt::LeftButton, phase == 2 ? Qt::NoButton : Qt::LeftButton,
+                          alt ? Qt::AltModifier : Qt::NoModifier);
             QSpontaneKeyEvent::setSpontaneous(&e);
             KoPointerEvent ev(&e, canvas->coordinatesConverter()->widgetToDocument(QPointF(p)));
-            KisTool *kt = static_cast<KisTool *>(tool);
-            if (phase == 0) kt->beginPrimaryAction(&ev);
-            else if (phase == 1) kt->continuePrimaryAction(&ev);
-            else kt->endPrimaryAction(&ev);
+            if (alt) {
+                if (phase == 0) kt->beginAlternateAction(&ev, altAction);
+                else if (phase == 1) kt->continueAlternateAction(&ev, altAction);
+                else kt->endAlternateAction(&ev, altAction);
+            } else {
+                if (phase == 0) kt->beginPrimaryAction(&ev);
+                else if (phase == 1) kt->continuePrimaryAction(&ev);
+                else kt->endPrimaryAction(&ev);
+            }
         };
         const int r = qMin(cw->width(), cw->height()) / 5;
         send(0, c + QPoint(r, 0));
@@ -2375,6 +2386,7 @@ void testLassoFill(KisMainWindow *w)
             pump(1);
         }
         send(2, c + QPoint(r, 0));
+        if (alt) kt->deactivateAlternateAction(altAction);
         pump(5);
         image->waitForDone();
         pump(5);
@@ -2423,6 +2435,104 @@ void testLassoFill(KisMainWindow *w)
     erase->trigger();
     custom->setChecked(false);
     pump(10);
+
+    // Reverse key (Tool Options > Reverse key, default Alt, "Flips").
+    QComboBox *modeCombo = nullptr;
+    QPushButton *keyButton = nullptr;
+    for (const QPointer<QWidget> &ow : tool->optionWidgets()) {
+        if (!ow) continue;
+        if (!modeCombo) modeCombo = ow->findChild<QComboBox *>(QStringLiteral("gigaReverseModeCombo"));
+        if (!keyButton) keyButton = ow->findChild<QPushButton *>(QStringLiteral("gigaReverseKeyButton"));
+    }
+    report(modeCombo && keyButton, "lassofill-reverse-options", QString());
+    if (!modeCombo || !keyButton) return;
+    report(keyButton->text() == QLatin1String("Alt"), "lassofill-reverse-default-alt", keyButton->text());
+    modeCombo->setCurrentIndex(0);
+    lasso(); // filled
+    lasso(true);
+    const QColor altErased = pixel();
+    report(altErased.alpha() == 0 && doc->undoStack()->undoText().contains(QStringLiteral("Erase")),
+           "lassofill-alt-erases", QStringLiteral("%1 (undo: %2)").arg(altErased.name(QColor::HexArgb), doc->undoStack()->undoText()));
+    erase->trigger(); // eraser mode on: Alt fills
+    pump(10);
+    lasso(true);
+    const QColor altFilled = pixel();
+    report(altFilled.red() > 200 && altFilled.alpha() == 255 && doc->undoStack()->undoText().contains(QStringLiteral("Fill")),
+           "lassofill-eraser-alt-fills", QStringLiteral("%1 (undo: %2)").arg(altFilled.name(QColor::HexArgb), doc->undoStack()->undoText()));
+    modeCombo->setCurrentIndex(1); // Always erases
+    pump(5);
+    lasso(true);
+    report(pixel().alpha() == 0, "lassofill-always-erase-in-eraser-mode", pixel().name(QColor::HexArgb));
+    erase->trigger(); // eraser mode off
+    pump(10);
+    lasso();
+    lasso(true);
+    report(pixel().alpha() == 0, "lassofill-always-erase", pixel().name(QColor::HexArgb));
+    modeCombo->setCurrentIndex(0);
+
+    // Another key: click the key button, press Z. Holding Z over the canvas
+    // reverses a plain lasso, and Z's shortcut (brush swap) is held back.
+    keyButton->click();
+    pump(2);
+    {
+        QKeyEvent kp(QEvent::KeyPress, Qt::Key_Z, Qt::NoModifier, QStringLiteral("z"));
+        QApplication::sendEvent(keyButton, &kp);
+    }
+    keyButton->releaseKeyboard();
+    pump(2);
+    report(keyButton->text() == QLatin1String("Z"), "lassofill-key-capture", keyButton->text());
+    lasso(); // filled
+    {
+        QKeyEvent so(QEvent::ShortcutOverride, Qt::Key_Z, Qt::NoModifier, QStringLiteral("z"));
+        so.ignore();
+        QApplication::sendEvent(cw, &so);
+        report(so.isAccepted(), "lassofill-key-blocks-shortcut", QString());
+        QKeyEvent kp(QEvent::KeyPress, Qt::Key_Z, Qt::NoModifier, QStringLiteral("z"));
+        QApplication::sendEvent(cw, &kp);
+    }
+    lasso();
+    {
+        QKeyEvent kr(QEvent::KeyRelease, Qt::Key_Z, Qt::NoModifier, QStringLiteral("z"));
+        QApplication::sendEvent(cw, &kr);
+    }
+    report(pixel().alpha() == 0, "lassofill-z-erases", pixel().name(QColor::HexArgb));
+    lasso();
+    report(pixel().alpha() == 255, "lassofill-z-released-fills", pixel().name(QColor::HexArgb));
+    // Ctrl+Z stays Undo: the bare key only is taken.
+    {
+        QKeyEvent so(QEvent::ShortcutOverride, Qt::Key_Z, Qt::ControlModifier, QStringLiteral("z"));
+        so.ignore();
+        QApplication::sendEvent(cw, &so);
+        report(!so.isAccepted(), "lassofill-ctrl-z-not-taken", QString());
+        QKeyEvent kp(QEvent::KeyPress, Qt::Key_Z, Qt::ControlModifier, QStringLiteral("z"));
+        QApplication::sendEvent(cw, &kp);
+        lasso(); // not reversed: still filled
+        QKeyEvent kr(QEvent::KeyRelease, Qt::Key_Z, Qt::ControlModifier, QStringLiteral("z"));
+        QApplication::sendEvent(cw, &kr);
+        report(pixel().alpha() == 255, "lassofill-ctrl-z-no-hold", pixel().name(QColor::HexArgb));
+    }
+    // With Z as the key, Alt + click samples a color again (nothing painted).
+    {
+        const QString undoBefore = doc->undoStack()->undoText();
+        const int indexBefore = doc->undoStack()->index();
+        canvas->resourceManager()->setForegroundColor(KoColor(Qt::blue, cs));
+        lasso(true);
+        const QColor fg = canvas->resourceManager()->foregroundColor().toQColor();
+        report(doc->undoStack()->index() == indexBefore && fg.red() > 200 && fg.blue() < 50,
+               "lassofill-alt-samples-when-not-bound",
+               QStringLiteral("fg %1, undo %2 -> %3").arg(fg.name(), undoBefore, doc->undoStack()->undoText()));
+        canvas->resourceManager()->setForegroundColor(KoColor(Qt::red, cs));
+    }
+    // Back to the default key.
+    keyButton->click();
+    pump(2);
+    {
+        QKeyEvent kp(QEvent::KeyPress, Qt::Key_Alt, Qt::AltModifier);
+        QApplication::sendEvent(keyButton, &kp);
+    }
+    keyButton->releaseKeyboard();
+    pump(2);
+    report(keyButton->text() == QLatin1String("Alt"), "lassofill-key-back-to-alt", keyButton->text());
 }
 
 /// Edit > Transform Last Stroke: paint a blue line and a red line across it,
