@@ -45,7 +45,8 @@ Last updated: 2026-12-06 (brush swap hitch fix + Z brush pair remembered, merged
   while Lasso Fill is active). Self-test `lassofill`. Check: Alt-lasso with pen + mouse, Alt pressed mid-lasso,
   polygon lasso (clicks), cursor cue, pick Z and press it in the Layers panel / a text field, E + Alt.
 - **2026-12-06: `feature/lasso-erase-all-layers` built (on top of the reverse-key branch), waiting for the hand
-  test.** Reverse key mode 3 "Erases all visible layers": the loop is cleared on every visible paint layer except
+  test.** Shift+E (Lasso Fill only, rebindable; also a Tool Options checkbox) toggles "Erase on all visible layers": while
+  on, every Lasso Fill erase (E or reverse key) clears the loop on every visible paint layer except
   Background/hidden/locked/alpha-locked ones, one undo step. Self-test `lassofill`. Check: speed with many layers,
   groups, a Background group, with a selection active, the skipped-layers message, animated layers.
 - **Next:** ask the user. Top of the to-do list: **Drawing timer** (Backlog, plan written, not OK'd yet). Other open options: the not-picked list (perspective guide
