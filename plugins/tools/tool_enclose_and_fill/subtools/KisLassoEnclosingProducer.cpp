@@ -29,13 +29,23 @@ KisLassoEnclosingProducer::~KisLassoEnclosingProducer()
 
 void  KisLassoEnclosingProducer::resetCursorStyle()
 {
-    if (isEraser()) {
+    const bool gigaErase = m_gigaEraseCursor < 0 ? isEraser() : m_gigaEraseCursor == 1;
+    if (gigaErase) {
         useCursor(KisCursor::load("tool_outline_selection_enclose_eraser_cursor.png", 5, 5));
     } else {
         KisDynamicDelegateTool::resetCursorStyle();
     }
 
     overrideCursorIfNotEditable();
+}
+
+void KisLassoEnclosingProducer::gigaSetEraseCursor(int state)
+{
+    if (state == m_gigaEraseCursor) {
+        return;
+    }
+    m_gigaEraseCursor = state;
+    resetCursorStyle();
 }
 
 void KisLassoEnclosingProducer::finishOutline(const QVector<QPointF> &points)

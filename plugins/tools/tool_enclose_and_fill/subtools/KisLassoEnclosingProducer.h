@@ -23,6 +23,10 @@ public:
     ~KisLassoEnclosingProducer() override;
     
     bool hasUserInteractionRunning() const;
+
+    // Giga Sketch: the Lasso Fill reverse key shows the cursor of what the
+    // lasso will do: -1 = follow the brush (Krita's rule), 0 = fill, 1 = erase.
+    void gigaSetEraseCursor(int state);
     
 protected:
     void finishOutline(const QVector<QPointF> &points) override;
@@ -34,6 +38,7 @@ Q_SIGNALS:
 
 private:
     bool m_hasUserInteractionRunning {false};
+    int m_gigaEraseCursor {-1};
 
 protected Q_SLOTS:
     void resetCursorStyle() override;

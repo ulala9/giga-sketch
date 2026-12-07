@@ -67,6 +67,11 @@
 #include "subtools/KisPathEnclosingProducer.h"
 #include "subtools/KisLassoEnclosingProducer.h"
 #include <GigaLassoStabilizerSection.h>
+#include "GigaLassoFillReverseKey.h"
+#include <QGuiApplication>
+#include <QTimer>
+#include <QHBoxLayout>
+#include <QLabel>
 #include "subtools/KisBrushEnclosingProducer.h"
 
 KisToolEncloseAndFill::KisToolEncloseAndFill(KoCanvasBase * canvas, bool lassoFill)
@@ -74,6 +79,12 @@ KisToolEncloseAndFill::KisToolEncloseAndFill(KoCanvasBase * canvas, bool lassoFi
     , m_gigaLassoFill(lassoFill)
 {
     setObjectName(lassoFill ? "tool_giga_lasso_fill" : "tool_enclose_and_fill");
+    if (lassoFill) {
+        m_gigaReverseKey = new GigaLassoFillReverseKey(this);
+        connect(m_gigaReverseKey, &GigaLassoFillReverseKey::heldChanged, this, [this]() {
+            gigaUpdateCursorCue();
+        });
+    }
 }
 
 KisToolEncloseAndFill::~KisToolEncloseAndFill()
@@ -98,6 +109,12 @@ void KisToolEncloseAndFill::activate(const QSet<KoShape*> &shapes)
                 SLOT(slot_currentNodeChanged(const KisNodeSP)));
         slot_currentNodeChanged(currentNode());
     }
+    if (m_gigaReverseKey) {
+        m_gigaReverseKey->setKey(m_configGroup.readEntry<int>("gigaReverseKey", Qt::Key_Alt));
+        m_gigaReverseMode = qBound(0, m_configGroup.readEntry<int>("gigaReverseMode", GigaReverseFlip), 1);
+        m_gigaReverseKey->setWatching(true, kisCanvas->canvasWidget());
+        m_gigaReverseAtStart = m_gigaAltIntercepted = m_gigaAltLassoRunning = false;
+    }
 }
 
 void KisToolEncloseAndFill::deactivate()
@@ -113,6 +130,10 @@ void KisToolEncloseAndFill::deactivate()
                    SLOT(slot_currentNodeChanged(const KisNodeSP)));
     }
     slot_currentNodeChanged(nullptr);
+    if (m_gigaReverseKey) {
+        m_gigaReverseKey->setWatching(false);
+        m_gigaReverseAtStart = m_gigaAltIntercepted = m_gigaAltLassoRunning = false;
+    }
     KisDynamicDelegatedTool::deactivate();
 }
 
@@ -193,11 +214,62 @@ void KisToolEncloseAndFill::beginPrimaryAction(KoPointerEvent *event)
         return;
     }
 
+    // Giga Sketch: remember whether the reverse key is held as the lasso
+    // starts (a polygon lasso's later clicks keep the first answer).
+    if (m_gigaReverseKey && !subtoolHasUserInteractionRunning()) {
+        m_gigaReverseAtStart = m_gigaAltLassoRunning || gigaReverseHeld();
+    }
+
     KisDynamicDelegatedTool::beginPrimaryAction(event);
+}
+
+// Giga Sketch: Lasso Fill reverse key helpers.
+bool KisToolEncloseAndFill::gigaIsSamplingAction(AlternateAction action) const
+{
+    return action == SampleFgNode || action == SampleBgNode ||
+           action == SampleFgImage || action == SampleBgImage;
+}
+
+bool KisToolEncloseAndFill::gigaReverseHeld() const
+{
+    return m_gigaReverseKey && (m_gigaAltIntercepted || m_gigaReverseKey->isHeld());
+}
+
+bool KisToolEncloseAndFill::gigaWillErase(bool reverse) const
+{
+    const bool eraserMode =
+        canvas()->resourceManager()->resource(KoCanvasResource::EraserMode).toBool();
+    if (!m_gigaLassoFill || !reverse) {
+        return eraserMode;
+    }
+    return m_gigaReverseMode == GigaReverseErase ? true : !eraserMode;
+}
+
+void KisToolEncloseAndFill::gigaUpdateCursorCue()
+{
+    if (!m_gigaLassoFill || m_enclosingMethod != Lasso || !delegateTool() || !isActivated()) {
+        return;
+    }
+    KisLassoEnclosingProducer *lasso = reinterpret_cast<KisLassoEnclosingProducer*>(delegateTool());
+    // While a lasso is being drawn its answer is fixed if the key was held at
+    // the start; otherwise show what the key would do right now.
+    const bool reverse = m_gigaReverseAtStart || gigaReverseHeld();
+    lasso->gigaSetEraseCursor(reverse ? (gigaWillErase(true) ? 1 : 0) : -1);
 }
 
 void KisToolEncloseAndFill::activateAlternateAction(AlternateAction action)
 {
+    // Giga Sketch: with Alt as the reverse key, Lasso Fill's Alt (sample
+    // color in the Giga Sketch profile) becomes a reversed lasso instead.
+    if (m_gigaReverseKey && m_gigaReverseKey->isAlt() && gigaIsSamplingAction(action) &&
+        (QGuiApplication::queryKeyboardModifiers() & Qt::AltModifier)) {
+        m_gigaAltIntercepted = true;
+        if (!subtoolHasUserInteractionRunning()) {
+            KisDynamicDelegatedTool::activatePrimaryAction();
+        }
+        gigaUpdateCursorCue();
+        return;
+    }
     if (subtoolHasUserInteractionRunning()) {
         if (delegateTool()) {
             delegateTool()->activatePrimaryAction();
@@ -209,6 +281,14 @@ void KisToolEncloseAndFill::activateAlternateAction(AlternateAction action)
 
 void KisToolEncloseAndFill::deactivateAlternateAction(AlternateAction action)
 {
+    if (m_gigaAltIntercepted) {
+        m_gigaAltIntercepted = false;
+        if (!subtoolHasUserInteractionRunning()) {
+            KisDynamicDelegatedTool::deactivatePrimaryAction();
+        }
+        gigaUpdateCursorCue();
+        return;
+    }
     if (subtoolHasUserInteractionRunning()) {
         return;
     }
@@ -217,6 +297,17 @@ void KisToolEncloseAndFill::deactivateAlternateAction(AlternateAction action)
 
 void KisToolEncloseAndFill::beginAlternateAction(KoPointerEvent *event, AlternateAction action)
 {
+    if (m_gigaReverseKey && m_gigaReverseKey->isAlt() && gigaIsSamplingAction(action) &&
+        (m_gigaAltIntercepted || (event->modifiers() & Qt::AltModifier))) {
+        m_gigaAltLassoRunning = true;
+        m_gigaReverseAtStart = true;
+        beginPrimaryAction(event);
+        if (!event->isAccepted()) {
+            m_gigaAltLassoRunning = false;
+        }
+        gigaUpdateCursorCue();
+        return;
+    }
     if (subtoolHasUserInteractionRunning()) {
         if (delegateTool()) {
             delegateTool()->beginPrimaryAction(event);
@@ -229,6 +320,10 @@ void KisToolEncloseAndFill::beginAlternateAction(KoPointerEvent *event, Alternat
 
 void KisToolEncloseAndFill::continueAlternateAction(KoPointerEvent *event, AlternateAction action)
 {
+    if (m_gigaAltLassoRunning) {
+        continuePrimaryAction(event);
+        return;
+    }
     if (subtoolHasUserInteractionRunning()) {
         if (delegateTool()) {
             delegateTool()->continuePrimaryAction(event);
@@ -243,6 +338,11 @@ void KisToolEncloseAndFill::continueAlternateAction(KoPointerEvent *event, Alter
 
 void KisToolEncloseAndFill::endAlternateAction(KoPointerEvent *event, AlternateAction action)
 {
+    if (m_gigaAltLassoRunning) {
+        endPrimaryAction(event);
+        m_gigaAltLassoRunning = false;
+        return;
+    }
     if (subtoolHasUserInteractionRunning()) {
         if (delegateTool()) {
             delegateTool()->endPrimaryAction(event);
@@ -258,6 +358,12 @@ void KisToolEncloseAndFill::endAlternateAction(KoPointerEvent *event, AlternateA
 
 void KisToolEncloseAndFill::beginAlternateDoubleClickAction(KoPointerEvent *event, AlternateAction action)
 {
+    if (m_gigaReverseKey && m_gigaReverseKey->isAlt() && gigaIsSamplingAction(action) &&
+        (m_gigaAltIntercepted || (event->modifiers() & Qt::AltModifier))) {
+        m_gigaReverseAtStart = true;
+        beginPrimaryDoubleClickAction(event);
+        return;
+    }
     if (subtoolHasUserInteractionRunning()) {
         if (delegateTool()) {
             delegateTool()->beginPrimaryDoubleClickAction(event);
@@ -275,8 +381,21 @@ void KisToolEncloseAndFill::slot_delegateTool_enclosingMaskProduced(KisPixelSele
     // mode. With custom blending options the custom blend mode would win, so
     // Erase is forced here (the custom opacity is kept). Read once, on the GUI
     // thread, before the fill job starts.
-    const bool gigaErasing =
+    // The Lasso Fill reverse key (held when the lasso started or now, as it
+    // closes) flips fill/erase or always erases (tool option). A reversed
+    // fill while eraser mode is on must not use the brush's Erase blend
+    // mode: it fills with Normal (or the custom blend mode) at the brush
+    // opacity.
+    const bool gigaReverse = m_gigaReverseKey && (m_gigaReverseAtStart || gigaReverseHeld());
+    m_gigaReverseAtStart = false;
+    const bool gigaErasing = gigaWillErase(gigaReverse);
+    const bool gigaEraserMode =
         canvas()->resourceManager()->resource(KoCanvasResource::EraserMode).toBool();
+    const bool gigaForceFill = !gigaErasing && gigaEraserMode;
+    // Erasing without eraser mode (reverse key) can't rely on the brush's
+    // blend mode either: Erase is forced, at the brush opacity.
+    const bool gigaOverrideBlend = gigaForceFill || (gigaErasing && !gigaEraserMode);
+    QTimer::singleShot(0, this, [this]() { gigaUpdateCursorCue(); });
 
     KisStrokeStrategyUndoCommandBased *strategy =
             new KisStrokeStrategyUndoCommandBased(
@@ -365,9 +484,12 @@ void KisToolEncloseAndFill::slot_delegateTool_enclosingMaskProduced(KisPixelSele
                                                m_fillType == FillWithPattern,
                                                false,
                                                m_fillType == FillWithBackgroundColor,
-                                               m_useCustomBlendingOptions,
-                                               m_customOpacity / 100.0,
-                                               gigaErasing ? QString(COMPOSITE_ERASE) : m_customCompositeOp,
+                                               m_useCustomBlendingOptions || gigaOverrideBlend,
+                                               (gigaOverrideBlend && !m_useCustomBlendingOptions)
+                                                   ? resources->opacity() : m_customOpacity / 100.0,
+                                               gigaErasing ? QString(COMPOSITE_ERASE)
+                                                   : ((gigaForceFill && !m_useCustomBlendingOptions)
+                                                          ? QString(COMPOSITE_OVER) : m_customCompositeOp),
                                                m_dirtyRect);
 
     image()->addJob(
@@ -679,6 +801,40 @@ QWidget* KisToolEncloseAndFill::createOptionWidget()
         m_optionWidget->setWidgetVisible("sectionEnclosingMethod", false);
         m_optionWidget->insertWidget(m_optionWidget->widgetIndexFromId("buttonReset"),
                                      "gigaSectionStabilizer", new GigaLassoStabilizerSection);
+
+        // Reverse key: which key, and what holding it does.
+        QWidget *reverseRow = new QWidget;
+        QHBoxLayout *reverseLayout = new QHBoxLayout(reverseRow);
+        reverseLayout->setContentsMargins(0, 0, 0, 0);
+        GigaKeyCaptureButton *keyButton = new GigaKeyCaptureButton;
+        keyButton->setKey(m_gigaReverseKey->key());
+        QComboBox *modeCombo = new QComboBox;
+        modeCombo->setObjectName(QStringLiteral("gigaReverseModeCombo"));
+        modeCombo->addItem(i18n("Flips fill and erase"), int(GigaReverseFlip));
+        modeCombo->addItem(i18n("Always erases"), int(GigaReverseErase));
+        modeCombo->setCurrentIndex(modeCombo->findData(m_gigaReverseMode));
+        modeCombo->setToolTip(i18n("Flips: holding the key erases, or fills while eraser mode (E) is on.\n"
+                                   "Always erases: holding the key always erases."));
+        keyButton->setToolTip(i18n("Hold this key while you draw a lasso to reverse it. Click, then press a key to change it.\n"
+                                   "While Lasso Fill is active, the key belongs to it (e.g. Z won't swap brushes then);\n"
+                                   "with Alt, Alt + click no longer samples a color in this tool."));
+        reverseLayout->addWidget(keyButton);
+        reverseLayout->addWidget(modeCombo, 1);
+        connect(keyButton, &GigaKeyCaptureButton::keyChosen, this, [this](int key) {
+            m_gigaReverseKey->setKey(key);
+            m_configGroup.writeEntry("gigaReverseKey", m_gigaReverseKey->key());
+            gigaUpdateCursorCue();
+        });
+        connect(modeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, modeCombo](int) {
+            m_gigaReverseMode = modeCombo->currentData().toInt();
+            m_configGroup.writeEntry("gigaReverseMode", m_gigaReverseMode);
+            gigaUpdateCursorCue();
+        });
+        KisOptionCollectionWidgetWithHeader *sectionReverse =
+            new KisOptionCollectionWidgetWithHeader(i18n("Reverse key"));
+        sectionReverse->appendWidget("gigaReverseRow", reverseRow);
+        m_optionWidget->insertWidget(m_optionWidget->widgetIndexFromId("gigaSectionStabilizer"),
+                                     "gigaSectionReverse", sectionReverse);
     }
 
     // Initialize widgets
