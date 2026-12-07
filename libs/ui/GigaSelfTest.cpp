@@ -2498,6 +2498,18 @@ void testLassoFill(KisMainWindow *w)
     report(pixel().alpha() == 0, "lassofill-z-erases", pixel().name(QColor::HexArgb));
     lasso();
     report(pixel().alpha() == 255, "lassofill-z-released-fills", pixel().name(QColor::HexArgb));
+    // With Z as the key, Alt + click samples a color again (nothing painted).
+    {
+        const QString undoBefore = doc->undoStack()->undoText();
+        const int indexBefore = doc->undoStack()->index();
+        canvas->resourceManager()->setForegroundColor(KoColor(Qt::blue, cs));
+        lasso(true);
+        const QColor fg = canvas->resourceManager()->foregroundColor().toQColor();
+        report(doc->undoStack()->index() == indexBefore && fg.red() > 200 && fg.blue() < 50,
+               "lassofill-alt-samples-when-not-bound",
+               QStringLiteral("fg %1, undo %2 -> %3").arg(fg.name(), undoBefore, doc->undoStack()->undoText()));
+        canvas->resourceManager()->setForegroundColor(KoColor(Qt::red, cs));
+    }
     // Back to the default key.
     keyButton->click();
     pump(2);
