@@ -95,7 +95,8 @@ private:
     // Giga Sketch: Lasso Fill "reverse key" (default Alt). Held while a lasso
     // starts or closes: Flip = fill <-> erase (eraser mode decides which way),
     // Always erase = erase. Tool Options > "Reverse key".
-    enum GigaReverseMode { GigaReverseFlip = 0, GigaReverseErase = 1 };
+    // Erase all = clear the loop on every visible layer but the Background.
+    enum GigaReverseMode { GigaReverseFlip = 0, GigaReverseErase = 1, GigaReverseEraseAll = 2 };
     GigaLassoFillReverseKey *m_gigaReverseKey {nullptr};
     int m_gigaReverseMode {GigaReverseFlip};
     bool m_gigaReverseAtStart {false};   // key held when this lasso started

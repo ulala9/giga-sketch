@@ -68,6 +68,7 @@
 #include "subtools/KisLassoEnclosingProducer.h"
 #include <GigaLassoStabilizerSection.h>
 #include "GigaLassoFillReverseKey.h"
+#include "GigaLassoEraseLayers.h"
 #include <QGuiApplication>
 #include <QTimer>
 #include <QHBoxLayout>
@@ -111,7 +112,7 @@ void KisToolEncloseAndFill::activate(const QSet<KoShape*> &shapes)
     }
     if (m_gigaReverseKey) {
         m_gigaReverseKey->setKey(m_configGroup.readEntry<int>("gigaReverseKey", Qt::Key_Alt));
-        m_gigaReverseMode = qBound(0, m_configGroup.readEntry<int>("gigaReverseMode", GigaReverseFlip), 1);
+        m_gigaReverseMode = qBound(0, m_configGroup.readEntry<int>("gigaReverseMode", GigaReverseFlip), 2);
         m_gigaReverseKey->setWatching(true, kisCanvas->canvasWidget());
         m_gigaReverseAtStart = m_gigaAltIntercepted = m_gigaAltLassoRunning = false;
     }
@@ -242,7 +243,7 @@ bool KisToolEncloseAndFill::gigaWillErase(bool reverse) const
     if (!m_gigaLassoFill || !reverse) {
         return eraserMode;
     }
-    return m_gigaReverseMode == GigaReverseErase ? true : !eraserMode;
+    return m_gigaReverseMode != GigaReverseFlip ? true : !eraserMode;
 }
 
 void KisToolEncloseAndFill::gigaUpdateCursorCue()
@@ -396,6 +397,20 @@ void KisToolEncloseAndFill::slot_delegateTool_enclosingMaskProduced(KisPixelSele
     // blend mode either: Erase is forced, at the brush opacity.
     const bool gigaOverrideBlend = gigaForceFill || (gigaErasing && !gigaEraserMode);
     QTimer::singleShot(0, this, [this]() { gigaUpdateCursorCue(); });
+
+    if (gigaReverse && m_gigaReverseMode == GigaReverseEraseAll) {
+        const GigaLassoEraseLayers::Targets targets = GigaLassoEraseLayers::collect(image());
+        KisCanvas2 *kisCanvas = static_cast<KisCanvas2*>(canvas());
+        QString message = GigaLassoEraseLayers::skippedMessage(targets);
+        if (targets.layers.isEmpty()) {
+            message = i18n("Nothing to erase: the visible layers are Background, locked or alpha-locked");
+        }
+        GigaLassoEraseLayers::run(image(), targets, enclosingMask, image()->globalSelection());
+        if (!message.isEmpty() && kisCanvas->viewManager()) {
+            kisCanvas->viewManager()->showFloatingMessage(message, QIcon(), 2500, KisFloatingMessage::Low);
+        }
+        return;
+    }
 
     KisStrokeStrategyUndoCommandBased *strategy =
             new KisStrokeStrategyUndoCommandBased(
@@ -812,9 +827,12 @@ QWidget* KisToolEncloseAndFill::createOptionWidget()
         modeCombo->setObjectName(QStringLiteral("gigaReverseModeCombo"));
         modeCombo->addItem(i18n("Flips fill and erase"), int(GigaReverseFlip));
         modeCombo->addItem(i18n("Always erases"), int(GigaReverseErase));
+        modeCombo->addItem(i18n("Erases all visible layers"), int(GigaReverseEraseAll));
         modeCombo->setCurrentIndex(modeCombo->findData(m_gigaReverseMode));
         modeCombo->setToolTip(i18n("Flips: holding the key erases, or fills while eraser mode (E) is on.\n"
-                                   "Always erases: holding the key always erases."));
+                                   "Always erases: holding the key always erases.\n"
+                                   "Erases all visible layers: clears the loop on every visible layer except Background,\n"
+                                   "locked and alpha-locked layers (one undo step)."));
         keyButton->setToolTip(i18n("Hold this key while you draw a lasso to reverse it. Click, then press a key to change it.\n"
                                    "While Lasso Fill is active, the key belongs to it (e.g. Z won't swap brushes then);\n"
                                    "with Alt, Alt + click no longer samples a color in this tool."));
