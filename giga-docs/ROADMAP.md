@@ -44,6 +44,10 @@ Last updated: 2026-12-06 (brush swap hitch fix + Z brush pair remembered, merged
   key: key button + "Flips fill and erase" / "Always erases"); any plain key works (Z: held back from its shortcut
   while Lasso Fill is active). Self-test `lassofill`. Check: Alt-lasso with pen + mouse, Alt pressed mid-lasso,
   polygon lasso (clicks), cursor cue, pick Z and press it in the Layers panel / a text field, E + Alt.
+- **2026-12-06: `feature/lasso-erase-all-layers` built (on top of the reverse-key branch), waiting for the hand
+  test.** Reverse key mode 3 "Erases all visible layers": the loop is cleared on every visible paint layer except
+  Background/hidden/locked/alpha-locked ones, one undo step. Self-test `lassofill`. Check: speed with many layers,
+  groups, a Background group, with a selection active, the skipped-layers message, animated layers.
 - **Next:** ask the user. Top of the to-do list: **Drawing timer** (Backlog, plan written, not OK'd yet). Other open options: the not-picked list (perspective guide
   setup, sketchbook gallery home, stroke eraser, touch gestures), the infinite canvas.
 - Repo state: everything merged and pushed (2026-12-06: refboard-toggle-button, giga-guide; 2026-12-04: mochi-workspace, refs-over-grid, refboard-flip-image; 2026-12-03: aesthetic/UX batch 2 (8 branches), selection-menu-handle; 2026-12-02: refboard-focus-key, the 18 branches above; 2026-12-01: timelapse-button, check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
