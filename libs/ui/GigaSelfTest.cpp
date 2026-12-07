@@ -2498,6 +2498,19 @@ void testLassoFill(KisMainWindow *w)
     report(pixel().alpha() == 0, "lassofill-z-erases", pixel().name(QColor::HexArgb));
     lasso();
     report(pixel().alpha() == 255, "lassofill-z-released-fills", pixel().name(QColor::HexArgb));
+    // Ctrl+Z stays Undo: the bare key only is taken.
+    {
+        QKeyEvent so(QEvent::ShortcutOverride, Qt::Key_Z, Qt::ControlModifier, QStringLiteral("z"));
+        so.ignore();
+        QApplication::sendEvent(cw, &so);
+        report(!so.isAccepted(), "lassofill-ctrl-z-not-taken", QString());
+        QKeyEvent kp(QEvent::KeyPress, Qt::Key_Z, Qt::ControlModifier, QStringLiteral("z"));
+        QApplication::sendEvent(cw, &kp);
+        lasso(); // not reversed: still filled
+        QKeyEvent kr(QEvent::KeyRelease, Qt::Key_Z, Qt::ControlModifier, QStringLiteral("z"));
+        QApplication::sendEvent(cw, &kr);
+        report(pixel().alpha() == 255, "lassofill-ctrl-z-no-hold", pixel().name(QColor::HexArgb));
+    }
     // With Z as the key, Alt + click samples a color again (nothing painted).
     {
         const QString undoBefore = doc->undoStack()->undoText();

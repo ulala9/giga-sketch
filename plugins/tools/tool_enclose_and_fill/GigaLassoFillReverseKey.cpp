@@ -156,6 +156,16 @@ bool GigaLassoFillReverseKey::eventFilter(QObject *watched, QEvent *event)
         if (ke->key() != m_key || !receiverTakesKey(watched)) {
             return false;
         }
+        // Only the bare key is ours: Ctrl+Z, Shift+Z, ... stay shortcuts.
+        // A release always ends a hold we started.
+        const Qt::KeyboardModifiers chord = Qt::ControlModifier | Qt::AltModifier |
+                                            Qt::ShiftModifier | Qt::MetaModifier;
+        if (event->type() != QEvent::KeyRelease && (ke->modifiers() & chord)) {
+            return false;
+        }
+        if (event->type() == QEvent::KeyRelease && !m_held) {
+            return false;
+        }
         if (event->type() == QEvent::ShortcutOverride) {
             // Accepting the override = no QAction shortcut fires for it.
             event->accept();
