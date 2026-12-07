@@ -23,4 +23,17 @@
       <statusTip></statusTip>
     </Action>
   </Actions>
+  <Actions category="giga-lasso-fill">
+    <text>Lasso Fill</text>
+   <Action name="giga_lasso_erase_all_layers">
+      <icon></icon>
+      <text>Lasso Fill: Erase on All Visible Layers</text>
+      <whatsThis></whatsThis>
+      <toolTip>Lasso Fill: erasing clears every visible layer except the Background (on/off)</toolTip>
+      <iconText>Erase on All Layers</iconText>
+      <shortcut>Shift+E</shortcut>
+      <isCheckable>false</isCheckable>
+      <statusTip></statusTip>
+    </Action>
+  </Actions>
 </ActionCollection>

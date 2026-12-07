@@ -12,7 +12,7 @@
 #include <kis_types.h>
 
 /**
- * Giga Sketch: Lasso Fill's "Erases all visible layers" (reverse key mode).
+ * Giga Sketch: Lasso Fill's "Erase on all visible layers" (Shift+E toggle).
  * Clears the inside of the lasso on every visible paint layer except
  * Background layers (GigaBackgroundLayer flag; a flagged group keeps all of
  * its contents), hidden, locked and alpha-locked layers. One stroke = one

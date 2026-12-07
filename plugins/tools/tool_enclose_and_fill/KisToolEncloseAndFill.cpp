@@ -112,7 +112,11 @@ void KisToolEncloseAndFill::activate(const QSet<KoShape*> &shapes)
     }
     if (m_gigaReverseKey) {
         m_gigaReverseKey->setKey(m_configGroup.readEntry<int>("gigaReverseKey", Qt::Key_Alt));
-        m_gigaReverseMode = qBound(0, m_configGroup.readEntry<int>("gigaReverseMode", GigaReverseFlip), 2);
+        m_gigaReverseMode = qBound(0, m_configGroup.readEntry<int>("gigaReverseMode", GigaReverseFlip), 1);
+        m_gigaEraseAllLayers = m_configGroup.readEntry<bool>("gigaEraseAllLayers", false);
+        if (QAction *toggle = action("giga_lasso_erase_all_layers")) {
+            connect(toggle, SIGNAL(triggered()), this, SLOT(gigaToggleEraseAllLayers()), Qt::UniqueConnection);
+        }
         m_gigaReverseKey->setWatching(true, kisCanvas->canvasWidget());
         m_gigaReverseAtStart = m_gigaAltIntercepted = m_gigaAltLassoRunning = false;
     }
@@ -132,6 +136,9 @@ void KisToolEncloseAndFill::deactivate()
     }
     slot_currentNodeChanged(nullptr);
     if (m_gigaReverseKey) {
+        if (QAction *toggle = action("giga_lasso_erase_all_layers")) {
+            disconnect(toggle, SIGNAL(triggered()), this, SLOT(gigaToggleEraseAllLayers()));
+        }
         m_gigaReverseKey->setWatching(false);
         m_gigaReverseAtStart = m_gigaAltIntercepted = m_gigaAltLassoRunning = false;
     }
@@ -224,6 +231,29 @@ void KisToolEncloseAndFill::beginPrimaryAction(KoPointerEvent *event)
     KisDynamicDelegatedTool::beginPrimaryAction(event);
 }
 
+// Giga Sketch: "Erase on all visible layers" on/off (Shift+E or Tool Options).
+void KisToolEncloseAndFill::gigaToggleEraseAllLayers()
+{
+    gigaSetEraseAllLayers(!m_gigaEraseAllLayers, true);
+}
+
+void KisToolEncloseAndFill::gigaSetEraseAllLayers(bool on, bool showMessage)
+{
+    if (on != m_gigaEraseAllLayers) {
+        m_gigaEraseAllLayers = on;
+        m_configGroup.writeEntry("gigaEraseAllLayers", on);
+    }
+    if (m_gigaEraseAllCheckBox && m_gigaEraseAllCheckBox->isChecked() != on) {
+        m_gigaEraseAllCheckBox->setChecked(on);
+    }
+    KisCanvas2 *kisCanvas = dynamic_cast<KisCanvas2*>(canvas());
+    if (showMessage && kisCanvas && kisCanvas->viewManager()) {
+        kisCanvas->viewManager()->showFloatingMessage(
+            on ? i18n("Lasso erase: all visible layers") : i18n("Lasso erase: current layer only"),
+            QIcon(), 1500, KisFloatingMessage::Low);
+    }
+}
+
 // Giga Sketch: Lasso Fill reverse key helpers.
 bool KisToolEncloseAndFill::gigaIsSamplingAction(AlternateAction action) const
 {
@@ -243,7 +273,7 @@ bool KisToolEncloseAndFill::gigaWillErase(bool reverse) const
     if (!m_gigaLassoFill || !reverse) {
         return eraserMode;
     }
-    return m_gigaReverseMode != GigaReverseFlip ? true : !eraserMode;
+    return m_gigaReverseMode == GigaReverseErase ? true : !eraserMode;
 }
 
 void KisToolEncloseAndFill::gigaUpdateCursorCue()
@@ -398,7 +428,7 @@ void KisToolEncloseAndFill::slot_delegateTool_enclosingMaskProduced(KisPixelSele
     const bool gigaOverrideBlend = gigaForceFill || (gigaErasing && !gigaEraserMode);
     QTimer::singleShot(0, this, [this]() { gigaUpdateCursorCue(); });
 
-    if (gigaReverse && m_gigaReverseMode == GigaReverseEraseAll) {
+    if (m_gigaLassoFill && gigaErasing && m_gigaEraseAllLayers) {
         const GigaLassoEraseLayers::Targets targets = GigaLassoEraseLayers::collect(image());
         KisCanvas2 *kisCanvas = static_cast<KisCanvas2*>(canvas());
         QString message = GigaLassoEraseLayers::skippedMessage(targets);
@@ -827,12 +857,9 @@ QWidget* KisToolEncloseAndFill::createOptionWidget()
         modeCombo->setObjectName(QStringLiteral("gigaReverseModeCombo"));
         modeCombo->addItem(i18n("Flips fill and erase"), int(GigaReverseFlip));
         modeCombo->addItem(i18n("Always erases"), int(GigaReverseErase));
-        modeCombo->addItem(i18n("Erases all visible layers"), int(GigaReverseEraseAll));
         modeCombo->setCurrentIndex(modeCombo->findData(m_gigaReverseMode));
         modeCombo->setToolTip(i18n("Flips: holding the key erases, or fills while eraser mode (E) is on.\n"
-                                   "Always erases: holding the key always erases.\n"
-                                   "Erases all visible layers: clears the loop on every visible layer except Background,\n"
-                                   "locked and alpha-locked layers (one undo step)."));
+                                   "Always erases: holding the key always erases."));
         keyButton->setToolTip(i18n("Hold this key while you draw a lasso to reverse it. Click, then press a key to change it.\n"
                                    "While Lasso Fill is active, the key belongs to it (e.g. Z won't swap brushes then);\n"
                                    "with Alt, Alt + click no longer samples a color in this tool."));
@@ -853,6 +880,21 @@ QWidget* KisToolEncloseAndFill::createOptionWidget()
         sectionReverse->appendWidget("gigaReverseRow", reverseRow);
         m_optionWidget->insertWidget(m_optionWidget->widgetIndexFromId("gigaSectionStabilizer"),
                                      "gigaSectionReverse", sectionReverse);
+
+        // Erase on all visible layers (Shift+E).
+        QAction *toggle = action("giga_lasso_erase_all_layers");
+        const QString keyText = toggle && !toggle->shortcut().isEmpty()
+            ? QStringLiteral(" (%1)").arg(toggle->shortcut().toString(QKeySequence::NativeText)) : QString();
+        m_gigaEraseAllCheckBox = new QCheckBox(i18n("Erase on all visible layers") + keyText);
+        m_gigaEraseAllCheckBox->setObjectName(QStringLiteral("gigaEraseAllLayersCheckBox"));
+        m_gigaEraseAllCheckBox->setToolTip(i18n("When on, every Lasso Fill erase (E or the reverse key) clears the loop on all\n"
+                                                "visible layers at once, in one undo step. Background, locked and\n"
+                                                "alpha-locked layers are left alone."));
+        m_gigaEraseAllCheckBox->setChecked(m_gigaEraseAllLayers);
+        connect(m_gigaEraseAllCheckBox, &QCheckBox::toggled, this, [this](bool on) {
+            gigaSetEraseAllLayers(on, false);
+        });
+        sectionReverse->appendWidget("gigaEraseAllLayers", m_gigaEraseAllCheckBox);
     }
 
     // Initialize widgets

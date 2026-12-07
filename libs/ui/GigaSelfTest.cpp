@@ -2537,10 +2537,21 @@ void testLassoFill(KisMainWindow *w)
     pump(2);
     report(keyButton->text() == QLatin1String("Alt"), "lassofill-key-back-to-alt", keyButton->text());
 
-    // "Erases all visible layers": Alt + lasso clears every visible paint
-    // layer but Background, hidden, locked and alpha-locked ones; one undo.
-    modeCombo->setCurrentIndex(2);
+    // "Erase on all visible layers" (Shift+E): every erase clears all visible
+    // paint layers but Background, hidden, locked and alpha-locked ones; one undo.
+    QAction *eraseAll = tool->action(QStringLiteral("giga_lasso_erase_all_layers"));
+    QCheckBox *eraseAllBox = nullptr;
+    for (const QPointer<QWidget> &ow : tool->optionWidgets()) {
+        if (ow && !eraseAllBox) eraseAllBox = ow->findChild<QCheckBox *>(QStringLiteral("gigaEraseAllLayersCheckBox"));
+    }
+    report(eraseAll && eraseAll->shortcut() == QKeySequence(QStringLiteral("Shift+E")) && eraseAllBox,
+           "lassofill-erase-all-action",
+           eraseAll ? eraseAll->shortcut().toString() : QStringLiteral("no action"));
+    if (!eraseAll || !eraseAllBox) return;
+    if (eraseAllBox->isChecked()) eraseAll->trigger();
+    eraseAll->trigger(); // on
     pump(5);
+    report(eraseAllBox->isChecked(), "lassofill-erase-all-toggle-on", QString());
     layer->setNodeProperty(GigaBackgroundLayer::propertyId().id(), true);
     lasso(); // Background: red at the center
     const QRect blob(px - QPoint(20, 20), QSize(40, 40));
@@ -2581,7 +2592,25 @@ void testLassoFill(KisMainWindow *w)
     pump(5);
     report(alphaAt(visibleLayer) == 255 && alphaAt(inGroup) == 255, "lassofill-erase-all-one-undo",
            QStringLiteral("visible %1, group %2").arg(alphaAt(visibleLayer)).arg(alphaAt(inGroup)));
-    modeCombo->setCurrentIndex(0);
+    // E (eraser mode) erases on all layers too.
+    erase->trigger();
+    pump(10);
+    lasso();
+    report(alphaAt(visibleLayer) == 0 && alphaAt(inGroup) == 0 && alphaAt(layer) == 255,
+           "lassofill-erase-all-with-e",
+           QStringLiteral("visible %1, group %2, background %3").arg(alphaAt(visibleLayer)).arg(alphaAt(inGroup)).arg(alphaAt(layer)));
+    doc->undoStack()->undo();
+    image->waitForDone();
+    pump(5);
+    // Off again: E erases the current layer only.
+    eraseAll->trigger();
+    pump(5);
+    lasso();
+    report(!eraseAllBox->isChecked() && alphaAt(visibleLayer) == 255 && alphaAt(layer) == 0,
+           "lassofill-erase-all-toggle-off",
+           QStringLiteral("visible %1, background %2").arg(alphaAt(visibleLayer)).arg(alphaAt(layer)));
+    erase->trigger();
+    pump(10);
 }
 
 /// Edit > Transform Last Stroke: paint a blue line and a red line across it,

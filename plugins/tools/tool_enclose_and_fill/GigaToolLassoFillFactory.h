@@ -8,6 +8,7 @@
 #define GIGATOOLLASSOFILLFACTORY_H
 
 #include <KisToolPaintFactoryBase.h>
+#include <kis_action_registry.h>
 
 #include "KisToolEncloseAndFill.h"
 
@@ -31,6 +32,14 @@ public:
     KoToolBase *createTool(KoCanvasBase *canvas) override
     {
         return new KisToolEncloseAndFill(canvas, true);
+    }
+
+    // Shift+E: erasing clears all visible layers (on/off), Lasso Fill only.
+    QList<QAction *> createActionsImpl() override
+    {
+        QList<QAction *> actions = KisToolPaintFactoryBase::createActionsImpl();
+        actions << KisActionRegistry::instance()->makeQAction("giga_lasso_erase_all_layers", this);
+        return actions;
     }
 };
 
