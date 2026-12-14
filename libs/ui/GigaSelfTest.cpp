@@ -157,6 +157,7 @@
 #include <QtMath>
 #include <QStandardPaths>
 #include <QToolBar>
+#include "GigaDrawingTimer.h"
 #include "GigaTimelapse.h"
 #include "GigaTimelapseButton.h"
 #include <QRegularExpression>
@@ -169,6 +170,9 @@
 #include "GigaBackgroundLayerActions.h"
 #include "tool/GigaSmartGuides.h"
 #include <QTreeView>
+#include <QTreeWidget>
+#include <QSpinBox>
+#include <QPushButton>
 #include "GigaClipping.h"
 #include "KisApplication.h"
 #include "kis_node_filter_proxy_model.h"
@@ -9058,6 +9062,169 @@ void testBoardToggle(KisMainWindow *w)
     report(!action->isChecked(), "boardtoggle-off-at-end", QString());
 }
 
+// Giga Sketch: Drawing Timer panel (feature/drawing-timer).
+void testDrawingTimer(KisMainWindow *w)
+{
+    KisDocument *doc = openTestDocument(w);
+    KisView *view = w->activeView();
+    if (!doc || !view) { report(false, "setup", QStringLiteral("no document")); return; }
+    w->setActiveView(view);
+    view->viewManager()->setCurrentView(view);
+    pump(10); // the new view picks its own layer first
+    KisNodeSP layer = doc->image()->root()->lastChild();
+    view->viewManager()->nodeManager()->slotNonUiActivatedNode(layer);
+    KoToolManager::instance()->switchToolRequested(QStringLiteral("KritaShape/KisToolBrush"));
+    pump(20);
+    KisCanvas2 *canvas = view->canvasBase();
+    if (view->viewManager()->activeNode() != layer) {
+        // Headless: no active layer yet (see testSketchLayer)
+        view->setCurrentNode(layer);
+        canvas->resourceManager()->setResource(KoCanvasResource::CurrentKritaNode, QVariant::fromValue(KisNodeWSP(layer)));
+        pump(5);
+    }
+    report(view->viewManager()->activeNode() == layer && canvas->viewManager() == view->viewManager() && canvas->imageView(),
+           "drawtimer-setup", QStringLiteral("active %1, expected %2, view %3")
+               .arg(view->viewManager()->activeNode() ? view->viewManager()->activeNode()->name() : QStringLiteral("none"))
+               .arg(layer ? layer->name() : QStringLiteral("none")).arg(canvas->imageView() ? 1 : 0));
+    GigaDrawingTimer *timer = GigaDrawingTimer::instance();
+    auto pass = [](int ms) {
+        QElapsedTimer t;
+        t.start();
+        while (t.elapsed() < ms) { pump(1); QThread::msleep(5); }
+    };
+
+    QDockWidget *dock = w->dockWidget(QStringLiteral("GigaDrawingTimer"));
+    report(dock != nullptr, "drawtimer-dock", QString());
+    if (!dock) return;
+    report(!KisIconUtils::loadIcon("giga_drawing_timer").isNull(), "drawtimer-icon", QString());
+    dock->show();
+    dock->raise();
+    pump(20);
+    QPushButton *startStop = dock->findChild<QPushButton *>(QStringLiteral("gigaTimerStartStop"));
+    QPushButton *reset = dock->findChild<QPushButton *>(QStringLiteral("gigaTimerReset"));
+    QSpinBox *pause = dock->findChild<QSpinBox *>(QStringLiteral("gigaTimerPause"));
+    QLabel *clock = dock->findChild<QLabel *>(QStringLiteral("gigaTimerClock"));
+    QToolButton *details = dock->findChild<QToolButton *>(QStringLiteral("gigaTimerDetails"));
+    QTreeWidget *list = dock->findChild<QTreeWidget *>(QStringLiteral("gigaTimerList"));
+    QComboBox *scope = dock->findChild<QComboBox *>(QStringLiteral("gigaTimerScope"));
+    report(startStop && reset && pause && clock && details && list && scope, "drawtimer-widgets", QString());
+    if (!startStop || !reset || !pause || !clock || !details || !list || !scope) return;
+
+    report(pause->value() == 5 && timer->pauseSeconds() == 5, "drawtimer-default-5s", QString());
+    timer->penDown(canvas);
+    pass(300);
+    report(timer->state() == GigaDrawingTimer::Stopped && timer->session().ms == 0, "drawtimer-stopped-ignores-strokes", QString());
+    timer->penUp();
+
+    startStop->click();
+    report(timer->state() == GigaDrawingTimer::Paused, "drawtimer-start-waits-for-stroke", QString());
+    pause->setValue(1);
+    report(timer->pauseSeconds() == 1, "drawtimer-setting", QString());
+
+    // Pen held longer than the pause time: keeps counting
+    timer->penDown(canvas);
+    pass(1500);
+    report(timer->state() == GigaDrawingTimer::Counting, "drawtimer-counts-while-down", QString());
+    timer->penUp();
+    pass(1500);
+    qint64 ms = timer->session().ms;
+    report(timer->state() == GigaDrawingTimer::Paused && ms > 2300 && ms < 2800, "drawtimer-auto-pause", QString::number(ms));
+    pass(500);
+    report(timer->session().ms == ms, "drawtimer-paused-stands-still", QString());
+    report(clock->text() == QLatin1String("0:00:02"), "drawtimer-clock-text", clock->text());
+
+    // A real pen stroke through the input manager, so the hook is covered too
+    {
+        QWidget *cw = canvas->canvasWidget();
+        const QPoint c = cw->rect().center();
+        const int before = timer->session().strokes;
+        auto send = [&](QEvent::Type type, const QPoint &p, Qt::MouseButtons buttons) {
+            QMouseEvent e(type, p, cw->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          buttons, Qt::NoModifier);
+            QSpontaneKeyEvent::setSpontaneous(&e);
+            QApplication::sendEvent(cw, &e);
+            pass(20);
+        };
+        QEnterEvent enter(c, c, cw->mapToGlobal(c));
+        QApplication::sendEvent(cw, &enter);
+        send(QEvent::MouseMove, c, Qt::NoButton);
+        send(QEvent::MouseButtonPress, c, Qt::LeftButton);
+        for (int i = 1; i < 10; ++i) send(QEvent::MouseMove, c + QPoint(i * 5, 0), Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, c + QPoint(50, 0), Qt::NoButton);
+        report(timer->session().strokes == before + 1, "drawtimer-real-stroke",
+               QStringLiteral("%1 -> %2").arg(before).arg(timer->session().strokes));
+        report(timer->state() == GigaDrawingTimer::Counting, "drawtimer-resumes", QString());
+        pass(1300);
+        report(timer->state() == GigaDrawingTimer::Paused, "drawtimer-real-pen-up", QString());
+    }
+
+    // Other app
+    timer->penDown(canvas);
+    pass(250);
+    timer->setAppActive(false);
+    ms = timer->session().ms;
+    report(timer->state() == GigaDrawingTimer::Paused, "drawtimer-focus-loss-pauses", QString());
+    pass(400);
+    report(timer->session().ms == ms, "drawtimer-focus-loss-stands-still", QString());
+    timer->setAppActive(true);
+    report(timer->state() == GigaDrawingTimer::Paused, "drawtimer-focus-back-waits", QString());
+
+    // Where the time went
+    const GigaDrawingTimer::Tally &s = timer->session();
+    qint64 brushMs = 0;
+    for (const auto &item : s.brushes) brushMs += item.ms;
+    report(s.brushes.size() == 1 && brushMs == s.ms && s.brushes.first().strokes == s.strokes, "drawtimer-brush", QString());
+    report(s.layers.size() == 1 && s.layers.first().name == layer->name() && s.layers.first().ms == s.ms,
+           "drawtimer-layer", s.layers.isEmpty() ? QString() : s.layers.first().name);
+    view->viewManager()->canvasResourceProvider()->setEraserMode(true);
+    timer->penDown(canvas);
+    pass(50);
+    timer->penUp();
+    view->viewManager()->canvasResourceProvider()->setEraserMode(false);
+    report(s.tools.size() == 2, "drawtimer-erasing-separate", QString::number(s.tools.size()));
+
+    // First save: the layer's time moves to the new document name
+    doc->setPath(QDir::home().filePath(QStringLiteral("timer-test.kra")));
+    layer->setName(QStringLiteral("Renamed"));
+    timer->penDown(canvas);
+    timer->penUp();
+    report(s.layers.size() == 1 && s.layers.first().document == QLatin1String("timer-test.kra")
+               && s.layers.first().name == QLatin1String("Renamed"), "drawtimer-renames", QString::number(s.layers.size()));
+
+    details->click();
+    pump(10);
+    QStringList rows;
+    for (QTreeWidgetItemIterator it(list); *it; ++it) rows << (*it)->text(0) + QLatin1Char('|') + (*it)->text(2);
+    info(rows.join(QStringLiteral("; ")));
+    report(list->isVisible() && rows.filter(QStringLiteral("Renamed|")).size() == 1
+               && rows.filter(QStringLiteral("Layers in timer-test.kra")).size() == 1, "drawtimer-listing", QString());
+    list->topLevelItem(1)->setExpanded(false);
+    scope->setCurrentIndex(2);
+    Q_EMIT scope->activated(2);
+    report(list->topLevelItemCount() > 5 && !list->topLevelItem(1)->isExpanded() && list->topLevelItem(0)->isExpanded(),
+           "drawtimer-listing-all-time", QString::number(list->topLevelItemCount()));
+
+    // Survives a restart (still started), then Reset keeps the totals
+    startStop->click();
+    report(timer->state() == GigaDrawingTimer::Stopped, "drawtimer-stop", QString());
+    startStop->click();
+    timer->saveNow();
+    ms = timer->session().ms;
+    const int strokes = timer->session().strokes;
+    timer->load();
+    report(timer->session().ms == ms && timer->session().strokes == strokes && timer->today().ms == ms
+               && timer->state() == GigaDrawingTimer::Paused && timer->session().layers.size() == 1,
+           "drawtimer-save-load", QString::number(timer->session().ms));
+    reset->click();
+    report(timer->session().ms == 0 && timer->total().ms == ms && timer->pastSessions().size() == 1
+               && timer->pastSessions().first().ms == ms && timer->dayMs(QDate::currentDate()) == ms,
+           "drawtimer-reset", QString());
+    startStop->click();
+    doc->setPath(QString());
+    dock->hide();
+    pump(10);
+}
+
 bool runNamed(const QString &name, KisMainWindow *w)
 {
     const QList<QPair<QString, std::function<void(KisMainWindow *)>>> tests = {
@@ -9088,6 +9255,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("checkview"), testCheckView},
         {QStringLiteral("sidepanels"), testSidePanels},
         {QStringLiteral("boardtoggle"), testBoardToggle},
+        {QStringLiteral("drawtimer"), testDrawingTimer},
         {QStringLiteral("guide"), testGuide},
         {QStringLiteral("canvastags"), testCanvasTags},
         {QStringLiteral("timelapse"), testTimelapse},

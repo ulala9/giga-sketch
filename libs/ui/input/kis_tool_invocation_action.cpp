@@ -19,6 +19,7 @@
 #include "kis_tool.h"
 #include "kis_input_manager.h"
 #include "kis_image.h"
+#include "GigaDrawingTimer.h"
 
 class KisToolInvocationAction::Private
 {
@@ -164,6 +165,9 @@ void KisToolInvocationAction::begin(int shortcut, QEvent *event)
         d->active =
             d->runningToolProxy->forwardEvent(
                 KisToolProxy::BEGIN, KisTool::Primary, event, event);
+        if (d->active) {
+            GigaDrawingTimer::instance()->penDown(inputManager()->canvas()); // Giga Sketch: Drawing Timer panel
+        }
     }
     else if (shortcut == ConfirmShortcut) {
         QKeyEvent pressEvent(QEvent::KeyPress, Qt::Key_Return, QFlags<Qt::KeyboardModifier>());
@@ -212,6 +216,7 @@ void KisToolInvocationAction::end(QEvent *event)
             d->runningToolProxy.clear();
         }
         d->active = false;
+        GigaDrawingTimer::instance()->penUp(); // Giga Sketch
     }
 
     KisAbstractInputAction::end(event);

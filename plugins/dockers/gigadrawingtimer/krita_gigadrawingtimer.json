@@ -1,0 +1,9 @@
+{
+    "Id": "Giga Drawing Timer",
+    "Type": "Service",
+    "X-KDE-Library": "kritagigadrawingtimer",
+    "X-KDE-ServiceTypes": [
+        "Krita/Dock"
+    ],
+    "X-Krita-Version": "28"
+}
