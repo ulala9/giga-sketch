@@ -58,6 +58,13 @@ Running notes on how the Krita codebase works, kept so they carry over between s
 ## Local setup
 - Launcher: `~/.local/share/applications/io.github.ulala9.gigasketch.desktop` is a symlink to the one in
   `install/share/applications/`, so it updates on every `ninja install`. Run `kbuildsycoca6` if Plasma doesn't pick up a change.
+- The desktop file runs `install/bin/gigasketch-launcher` (`krita/gigasketch-launcher.sh.in`, branch
+  `feature/launcher-library-check`), not `krita` directly: it runs `ldd` (~10 ms) and shows a dialog when a library is
+  missing or has the wrong version (Qt updates: Krita uses Qt's private API, tied to one Qt 6.x), else `exec`s krita.
+  Checks the program's own libraries, not the plugins'. Try the dialog: `GIGA_LAUNCHER_APP=<broken program>`.
+- **"Rebuild for new Qt"** (app ends at once, `version Qt_6.NN_PRIVATE_API not found`): configure + `ninja -j4 install`,
+  full rebuild, ~45 min. Use low parallelism: the PC went down during a full-speed build with Unity open (2026-12-14,
+  cause unproven). What was used: `systemd-run --user --scope -p MemoryMax=9G nice -n 15 ninja -j4 install`.
 
 ## Branding (branch feature/branding)
 - Default `BRANDING` is now `GigaSketch` (top-level CMakeLists.txt). Folder `krita/pics/branding/GigaSketch/`:
@@ -1466,3 +1473,13 @@ bottom half (`libs/ui/tool/KisAsyncColorSamplerHelper.cpp`, Preferences > Cursor
   (Preset, Eraser, Size, Opacity). Saved from `updatePresetConfig` (connected to KisPart::sigViewRemoved, so on
   quit), not from ~KisPaintopBox (m_resourceProvider belongs to KisViewManager, deleted first). Restored once in
   `slotInputDeviceChanged` when the last brush is loaded from config: previous brush first, then current.
+
+## Drawing Timer (feature/drawing-timer, 2026-12-14)
+- `libs/ui/GigaDrawingTimer.{h,cpp}`: app singleton, GUI thread only, counts with the panel closed. States Stopped /
+  Paused (armed) / Counting. Hooks: `KisToolInvocationAction::begin/end` → penDown/penUp (any tool used on the canvas),
+  `KisMainWindow::undo` → undoUsed, `applicationStateChanged` → pause. The 200 ms tick only runs while counting.
+- Brush, tool and layer are noted once at pen down; time up to the next pen down goes to them. Time after the last
+  stroke counts until the auto-pause (default 5 s, key `pauseSeconds` in group GigaDrawingTimer).
+- File: `drawing-timer.json` in the app data folder (session, today, total, per day, last 50 sessions); written by a
+  one-thread pool, never while the pen is down; a damaged file is renamed, not overwritten.
+- Panel: `plugins/dockers/gigadrawingtimer/` (clock page + listing page). Self-test `drawtimer`.
