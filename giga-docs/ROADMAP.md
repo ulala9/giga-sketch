@@ -4,7 +4,7 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-12-14 (rebuilt for Qt 6.12, launcher message and Drawing Timer waiting for the user's test)
+Last updated: 2026-12-14 (rebuilt for Qt 6.12, launcher message and Drawing Timer merged)
 
 ## Resume here
 - **2026-12-02: everything that was waiting in giga-test is merged** (user: "I've tested it all. you can merge it"):
@@ -43,12 +43,13 @@ Last updated: 2026-12-14 (rebuilt for Qt 6.12, launcher message and Drawing Time
   `feature/lasso-fill-reverse-key`, `feature/lasso-erase-all-layers`. Hand-tested in giga-test (Ctrl+Z with Z as the
   key was reported and fixed). Worth a look next time: Shift+E speed with many layers, a Background group, a
   selection active.
-- **2026-12-14: rebuilt for Qt 6.12** (Fedora update 6.11 → 6.12.1 = app didn't start). Built, **waiting for the
-  user's hand test, not merged**: `feature/launcher-library-check` (message instead of silence when an update breaks the
+- **2026-12-14: rebuilt for Qt 6.12** (Fedora update 6.11 → 6.12.1 = app didn't start). **Merged 2026-12-14** (user:
+  "good! merge it"): `feature/launcher-library-check` (message instead of silence when an update breaks the
   app), `feature/drawing-timer` (self-test passes), `fix/qt-6.12-tests` (one define for the unit tests).
-- **Next:** hand test and merge of those. Other open options: the not-picked list (perspective guide
+  Nothing pending; giga-test = giga-main.
+- **Next:** ask the user. Open options: the not-picked list (perspective guide
   setup, sketchbook gallery home, stroke eraser), text scale (medium priority), the infinite canvas.
-- Repo state: everything merged and pushed (2026-12-06: lasso-fill-reverse-key, lasso-erase-all-layers, refboard-toggle-button, giga-guide; 2026-12-04: mochi-workspace, refs-over-grid, refboard-flip-image; 2026-12-03: aesthetic/UX batch 2 (8 branches), selection-menu-handle; 2026-12-02: refboard-focus-key, the 18 branches above; 2026-12-01: timelapse-button, check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
+- Repo state: everything merged and pushed (2026-12-14: launcher-library-check, drawing-timer, qt-6.12-tests; 2026-12-06: lasso-fill-reverse-key, lasso-erase-all-layers, refboard-toggle-button, giga-guide; 2026-12-04: mochi-workspace, refs-over-grid, refboard-flip-image; 2026-12-03: aesthetic/UX batch 2 (8 branches), selection-menu-handle; 2026-12-02: refboard-focus-key, the 18 branches above; 2026-12-01: timelapse-button, check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
   refboard-scale, american-spelling; 2026-11-18: brush-size-rounding; 2026-11-17: background-memory-trim, brush-popup, tool-context-menus, layers-delete-right; 2026-11-16: annotations, blender-layer-transform, plus earlier
   transform-last-stroke, stroke-points(-proportional), refboard-image-search, refboard-delete-key; all hand-tested).
   Text tools are "okish"; don't push more text work.
@@ -59,7 +60,7 @@ Last updated: 2026-12-14 (rebuilt for Qt 6.12, launcher message and Drawing Time
   feature branch: `git switch giga-test && git merge --no-ff <branch>` → `ninja install`, so the user always tests
   everything at once. After a feature merges into `giga-main`: merge `giga-main` into `giga-test`. If `giga-test`
   gets messy, recreate it: `git branch -D giga-test`, start from `giga-main`, re-merge the pending branches.
-  Pending in `giga-test` now (2026-12-14): `feature/launcher-library-check`, `feature/drawing-timer`, `fix/qt-6.12-tests`. The old Blob *layer* is kept only as branch `archive/blob-layer`.
+  Pending in `giga-test` now (2026-12-14): nothing. The old Blob *layer* is kept only as branch `archive/blob-layer`.
   To avoid full rebuilds, merges into `giga-test` can be recorded without touching files (see NOTES.md "giga-test without rebuilds").
 - Edit ROADMAP/NOTES on `giga-main` in a side worktree (`git worktree add <scratch> giga-main`) to avoid branch
   switches in the build checkout (they touch file times → long rebuilds).
@@ -466,8 +467,8 @@ Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery hom
   Ctrl+click color on a flipped image, Send to Canvas (stays flipped), canvas Mirror shows on the Board.
 
 ## Backlog / ideas (not scheduled)
-- [ ] **Drawing timer panel** (user request 2026-12-03, redesigned by the user 2026-12-14; **built 2026-12-14, waiting
-  for the hand test**). Branch `feature/drawing-timer`. Self-test `drawtimer`. Check: Start, draw, stop (pauses after
+- [x] **Drawing timer panel** (user request 2026-12-03, redesigned by the user 2026-12-14; **merged
+  2026-12-14**, user OK'd). Branch `feature/drawing-timer`. Self-test `drawtimer`. Check: Start, draw, stop (pauses after
   5 s), switch apps, Details listing, Reset, restart, docked/floating/tabbed in each mode, pen tablet.
   - User's spec: a normal panel (dock / float / tab), Start/Stop, stops counting a few seconds after drawing stops
     and when the app loses focus. Plus details about the drawing time (brush, layer, other useful things), not
@@ -476,6 +477,8 @@ Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery hom
   - GUI thread only, no paint-thread work. Krita's own `editing-time` left alone.
 
 ## Decisions log
+- 2026-12-14: The desktop icon starts a small script that checks the libraries first and explains a broken start (Qt
+  updates), instead of calling krita directly.
 - 2026-12-14: Drawing timer = a panel with Start/Stop and a details listing behind a button, not a top-bar readout.
   Text scale low → medium priority. Touch gestures not important. Brush-switch hitch closed.
 - 2026-12-06: Lasso Fill reverse key: the key is the user's choice (Alt default), a mode choice Flip/Always erase.
