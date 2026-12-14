@@ -59,4 +59,9 @@
         <file>light_tool_similar_selection.svg</file>
         <file>dark_tool_similar_selection.svg</file>
     </qresource>
+    <!-- Not a replacement for a Krita icon: found with "gigaToolIcons" off too -->
+    <qresource prefix="/pics">
+        <file>light_giga_drawing_timer.svg</file>
+        <file>dark_giga_drawing_timer.svg</file>
+    </qresource>
 </RCC>

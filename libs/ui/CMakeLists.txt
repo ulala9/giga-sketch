@@ -119,6 +119,7 @@ set(kritaui_LIB_SRCS
     GigaTaperOption.cpp
     GigaQuickBar.cpp
     GigaColorDrop.cpp
+    GigaDrawingTimer.cpp
     GigaTimelapse.cpp
     GigaTimelapseButton.cpp
     dialogs/GigaGuideDialog.cpp

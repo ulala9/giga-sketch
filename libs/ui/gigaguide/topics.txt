@@ -9,6 +9,7 @@ selections.html
 layers.html
 check-views.html
 timelapse.html
+drawing-timer.html
 reference-board.html
 notes.html
 blender.html

@@ -79,6 +79,7 @@
 #include "GigaDocumentTabs.h"
 #include <GigaHandleLook.h>
 #include "GigaUndoToast.h"
+#include "GigaDrawingTimer.h"
 #include "GigaTimelapse.h"
 #include "GigaTimelapseButton.h"
 #include <QWidgetAction>
@@ -902,6 +903,7 @@ const GigaPanelEntry GIGA_PANELS[] = {
     {"ChannelDocker", "color-adjustment-mode-channels"},
     {"History", "edit-undo"},
     {"GigaReferenceBoard", "krita_tool_reference_images"},
+    {"GigaDrawingTimer", "giga_drawing_timer"},
 };
 }
 
@@ -2440,6 +2442,7 @@ void KisMainWindow::undo()
 {
     if (activeView()) {
         GigaUndoToast::request(activeView(), false); // Giga Sketch: "Undo: ..." message
+        if (activeView()->document()->undoStack()->canUndo()) GigaDrawingTimer::instance()->undoUsed();
         activeView()->document()->undoStack()->undo();
     }
 }
