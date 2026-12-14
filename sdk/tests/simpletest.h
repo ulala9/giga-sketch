@@ -8,6 +8,11 @@
 #include <KoTestConfig.h>
 #include <KisSynchronizedConnection.h>
 
+// Giga Sketch: newer Qt versions no longer define this one (seen with 6.12)
+#ifndef QTEST_DISABLE_KEYPAD_NAVIGATION
+#define QTEST_DISABLE_KEYPAD_NAVIGATION
+#endif
+
 #define SIMPLE_MAIN_IMPL(TestObject) \
     qputenv("LANGUAGE", "en"); \
     QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates)); \
