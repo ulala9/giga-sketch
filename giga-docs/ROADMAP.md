@@ -4,7 +4,7 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-12-14 (rebuilt for Qt 6.12, launcher message and Drawing Timer merged)
+Last updated: 2026-12-14 (new to-do list in Backlog)
 
 ## Resume here
 - **2026-12-02: everything that was waiting in giga-test is merged** (user: "I've tested it all. you can merge it"):
@@ -47,7 +47,8 @@ Last updated: 2026-12-14 (rebuilt for Qt 6.12, launcher message and Drawing Time
   "good! merge it"): `feature/launcher-library-check` (message instead of silence when an update breaks the
   app), `feature/drawing-timer` (self-test passes), `fix/qt-6.12-tests` (one define for the unit tests).
   Nothing pending; giga-test = giga-main.
-- **Next:** ask the user. Open options: the not-picked list (perspective guide
+- **Next:** 2026-12-14 to-do list in Backlog; talking through pressure setup + Procreate brush import first.
+  Otherwise ask the user. Open options: the not-picked list (perspective guide
   setup, sketchbook gallery home, stroke eraser), text scale (medium priority), the infinite canvas.
 - Repo state: everything merged and pushed (2026-12-14: launcher-library-check, drawing-timer, qt-6.12-tests; 2026-12-06: lasso-fill-reverse-key, lasso-erase-all-layers, refboard-toggle-button, giga-guide; 2026-12-04: mochi-workspace, refs-over-grid, refboard-flip-image; 2026-12-03: aesthetic/UX batch 2 (8 branches), selection-menu-handle; 2026-12-02: refboard-focus-key, the 18 branches above; 2026-12-01: timelapse-button, check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
   refboard-scale, american-spelling; 2026-11-18: brush-size-rounding; 2026-11-17: background-memory-trim, brush-popup, tool-context-menus, layers-delete-right; 2026-11-16: annotations, blender-layer-transform, plus earlier
@@ -467,6 +468,19 @@ Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery hom
   Ctrl+click color on a flipped image, Send to Canvas (stays flipped), canvas Mirror shows on the Board.
 
 ## Backlog / ideas (not scheduled)
+- **To-do list added 2026-12-14** (user picked from a suggestion list; propose approach + files before each):
+  - [ ] Pen pressure setup by drawing: draw light→heavy strokes, builds the global tablet pressure curve
+    (**discussing first**, 2026-12-14).
+  - [ ] Palette from a picture: Board image right-click "Make Palette" → 5–12 main colors into the quick bar palette.
+  - [ ] Value check view: canvas shows 2/3/5 value steps (notan), extra step in the Grayscale View shader.
+  - [ ] Silhouette check view: non-transparent pixels of the current layer/group as solid black.
+  - [ ] Adjustment layer button in the Layers panel: menu (Levels, Curves, Hue/Saturation, Gradient Map…) adds a
+    filter layer; Alt = clipped to the active layer.
+  - [ ] Layer filter/search row in the Layers panel (name, kind, color label, visible).
+  - [ ] Version timeline panel: thumbnails of earlier saves/autosaves; open side by side, bring a layer back.
+  - [ ] Import Procreate brushes (.brushset/.brush) → Krita pixel brush (+ taper, moving grain); file format only,
+    approximate (**discussing first**, 2026-12-14).
+  - Not picked: reference layer for fills, Export As dialog.
 - [x] **Drawing timer panel** (user request 2026-12-03, redesigned by the user 2026-12-14; **merged
   2026-12-14**, user OK'd). Branch `feature/drawing-timer`. Self-test `drawtimer`. Check: Start, draw, stop (pauses after
   5 s), switch apps, Details listing, Reset, restart, docked/floating/tabbed in each mode, pen tablet.
