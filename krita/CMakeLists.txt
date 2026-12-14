@@ -292,10 +292,15 @@ else()
 endif()
 install(FILES org.kde.krita.desktop DESTINATION ${KDE_INSTALL_APPDIR})
 
-# Giga Sketch launcher, installed next to Krita's. The full path to the
-# binary goes into Exec=, so the launcher runs this build, not a stock
+# Giga Sketch launcher, installed next to Krita's. Full paths go into
+# Exec= and the script, so the launcher runs this build, not a stock
 # "krita" that may be on PATH.
 set(GIGA_EXEC_PATH "${KDE_INSTALL_FULL_BINDIR}/krita")
+# Exec= runs this small script, which starts the binary, or explains why it
+# can't start after a system update changed a library (see the script).
+set(GIGA_LAUNCHER_PATH "${KDE_INSTALL_FULL_BINDIR}/gigasketch-launcher")
+configure_file(gigasketch-launcher.sh.in ${CMAKE_CURRENT_BINARY_DIR}/gigasketch-launcher @ONLY)
+install(PROGRAMS ${CMAKE_CURRENT_BINARY_DIR}/gigasketch-launcher DESTINATION ${KDE_INSTALL_BINDIR})
 # Full icon path, because a custom install prefix is not on the icon theme search path.
 set(GIGA_ICON_PATH "${KDE_INSTALL_FULL_ICONDIR}/hicolor/256x256/apps/gigasketch.png")
 configure_file(io.github.ulala9.gigasketch.desktop.in
