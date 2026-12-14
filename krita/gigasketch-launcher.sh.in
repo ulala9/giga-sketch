@@ -1,0 +1,57 @@
+#!/bin/bash
+# SPDX-FileCopyrightText: 2026 The Giga Sketch contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Giga Sketch: the desktop launcher starts this instead of the program itself.
+# A system update can replace a library (mostly Qt) with a version this build
+# doesn't fit. The program then ends before it can show anything, so it looks
+# as if clicking the icon did nothing. This script asks the system's library
+# loader first (a few hundredths of a second) and explains the problem.
+#
+# CMake fills in the path below at build time (see krita/CMakeLists.txt).
+APP="@GIGA_EXEC_PATH@"
+# For trying out the message: GIGA_LAUNCHER_APP=<other program>
+APP="${GIGA_LAUNCHER_APP:-$APP}"
+
+explain() {
+    local title="Giga Sketch can't start" text="$1"
+    echo "$title: $text" >&2
+    if command -v kdialog >/dev/null 2>&1; then
+        kdialog --title "$title" --error "$text"
+    elif command -v zenity >/dev/null 2>&1; then
+        zenity --error --no-markup --title="$title" --text="$text"
+    elif command -v notify-send >/dev/null 2>&1; then
+        notify-send -a "Giga Sketch" -u critical "$title" "$text"
+    fi
+}
+
+if [ ! -x "$APP" ]; then
+    explain "The program file is missing:
+$APP
+
+Giga Sketch needs to be built and installed again. Your drawings, brushes and settings are stored elsewhere."
+    exit 127
+fi
+
+# "not found" covers both a missing library and a wrong version of one.
+PROBLEMS="$(LC_ALL=C ldd "$APP" 2>&1 | grep 'not found' | sort -u)"
+if [ -n "$PROBLEMS" ]; then
+    echo "$PROBLEMS" >&2
+    if grep -q 'libQt6.*Qt_6' <<< "$PROBLEMS"; then
+        BUILT="$(grep -o 'Qt_6\.[0-9]*' <<< "$PROBLEMS" | head -1 | tr '_' ' ')"
+        WHY="A system update changed Qt, the toolkit Giga Sketch is built on. This copy was built for $BUILT."
+    else
+        WHY="A system update changed or removed a library Giga Sketch uses."
+    fi
+    explain "$WHY
+
+Giga Sketch needs a rebuild. Your drawings, brushes and settings are not affected.
+
+Tell Claude: \"rebuild for new Qt\"
+
+Details: $(head -1 <<< "$PROBLEMS" | sed 's/^[[:space:]]*//')"
+    exit 1
+fi
+
+# exec: the program takes this script's place, so the desktop sees one process.
+exec "$APP" "$@"
