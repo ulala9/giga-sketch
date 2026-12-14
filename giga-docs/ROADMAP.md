@@ -4,7 +4,7 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-12-06 (Lasso Fill reverse key + Shift+E erase on all layers, merged)
+Last updated: 2026-12-14 (hitch closed, text scale to medium, drawing timer is now a panel)
 
 ## Resume here
 - **2026-12-02: everything that was waiting in giga-test is merged** (user: "I've tested it all. you can merge it"):
@@ -37,14 +37,14 @@ Last updated: 2026-12-06 (Lasso Fill reverse key + Shift+E erase on all layers, 
   Oval Brush MAIN ↔ deevad Airbrush as eraser, both auto brushes, no texture, instant preview off globally, so not
   LOD resync or texture cache). Built `debug/brush-switch-trace` (**never merge**, in giga-test only): writes
   `~/.local/share/gigasketch/brush-switch-trace.log` (switch time, pen-down handling, queue wait, paint-thread setup,
-  first dab, GUI freezes > 50 ms). **Waiting for the user to hit the hitch and say when**; then read the log, fix on
-  a new branch, and drop the debug branch from giga-test (recreate giga-test).
+  first dab, GUI freezes > 50 ms). **Closed 2026-12-14** (user: "Forget about
+  the hitching, it's fine"): don't ask about it again; drop the debug branch from giga-test at the next rebuild.
 - **2026-12-06 later: Lasso Fill reverse key + Shift+E "erase on all visible layers" merged** (user: "merge it"):
   `feature/lasso-fill-reverse-key`, `feature/lasso-erase-all-layers`. Hand-tested in giga-test (Ctrl+Z with Z as the
   key was reported and fixed). Worth a look next time: Shift+E speed with many layers, a Background group, a
   selection active.
-- **Next:** ask the user. Top of the to-do list: **Drawing timer** (Backlog, plan written, not OK'd yet). Other open options: the not-picked list (perspective guide
-  setup, sketchbook gallery home, stroke eraser, touch gestures), the infinite canvas.
+- **Next:** ask the user. Top of the to-do list: **Drawing timer panel** (Backlog; redesigned 2026-12-14, new plan proposed, waiting for OK). Other open options: the not-picked list (perspective guide
+  setup, sketchbook gallery home, stroke eraser), text scale (medium priority), the infinite canvas.
 - Repo state: everything merged and pushed (2026-12-06: lasso-fill-reverse-key, lasso-erase-all-layers, refboard-toggle-button, giga-guide; 2026-12-04: mochi-workspace, refs-over-grid, refboard-flip-image; 2026-12-03: aesthetic/UX batch 2 (8 branches), selection-menu-handle; 2026-12-02: refboard-focus-key, the 18 branches above; 2026-12-01: timelapse-button, check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
   refboard-scale, american-spelling; 2026-11-18: brush-size-rounding; 2026-11-17: background-memory-trim, brush-popup, tool-context-menus, layers-delete-right; 2026-11-16: annotations, blender-layer-transform, plus earlier
   transform-last-stroke, stroke-points(-proportional), refboard-image-search, refboard-delete-key; all hand-tested).
@@ -86,7 +86,7 @@ Last updated: 2026-12-06 (Lasso Fill reverse key + Shift+E erase on all layers, 
 - [x] Photoshop-style box text with resize handles, point ↔ paragraph conversion (`feature/text-boxes`)
 - [x] Font picker: search, favorites, recent, previews, live preview (`feature/font-picker`)
 - [x] Character and Paragraph panels (`feature/character-panel`)
-- [ ] Horizontal / vertical text scale — **low priority** (user decision); don't suggest it. Approach already
+- [ ] Horizontal / vertical text scale — **medium priority** (user, 2026-12-14; was low). Approach already
   scoped (2026-11-13): non-uniform FT_Set_Char_Size per face (scale in KoCSSFontInfo + font cache key),
   `-giga-horizontal-scale`/`-giga-vertical-scale` style props, Character panel spin boxes.
 - [ ] Hyphenation — **super low priority** (user decision); don't suggest it
@@ -426,7 +426,7 @@ Propose approach + files before each one; one branch each.
    - Files: new `libs/ui/canvas/GigaCanvasGrower.{h,cpp}`, `kis_canvas2.cpp`, `kis_image_manager.{h,cc}`,
      xmlgui files, libkra saver/loader (flag), `kis_config`, `kis_dlg_preferences.cc`, GigaSelfTest (`infinitecanvas`).
    - Open question: also pre-grow on scrolling near an edge (proposed to leave out of v1).
-Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery home, stroke eraser, touch gestures.
+Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery home, stroke eraser. Touch gestures: not important (user, 2026-12-14), don't suggest.
 
 ## Performance
 - [x] **Background memory trim** (user request 2026-11-17, `feature/background-memory-trim`, merged 2026-11-17,
@@ -462,21 +462,17 @@ Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery hom
   Ctrl+click color on a flipped image, Send to Canvas (stays flipped), canvas Mirror shows on the Board.
 
 ## Backlog / ideas (not scheduled)
-- [ ] **Drawing timer** (user request 2026-12-03, **first on the to-do list**; "just add it to the to-do list", so not
-  built and the plan isn't OK'd yet; confirm before building). Branch `feature/drawing-timer`.
-  - Counts time spent drawing: pen/mouse contact on the canvas (incl. pan/zoom/rotate, proposed). Pauses ≤ 10 s count;
-    past 10 s the clock stops and takes those 10 s back off. App loses focus → stops right away.
-  - **Not per document** (user disliked it). One app-wide clock; the user **chooses the type** (right-click/Preferences):
-    Today (proposed default) / This session / All time / Stopwatch (click to start, runs until reset). Switching type
-    loses nothing; tooltip lists all + last 7 days. Totals in Giga Sketch's config (saved every minute + on quit).
-  - Readout in the top bar next to the timelapse button (Photoshop/Procreate layouts; Studio open question), dimmed
-    while paused. Preferences > General > Tools "Drawing timer" (on/off, pause 3–60 s). GUI thread only (event filter +
-    1 s tick), no paint-thread work. Krita's own coarse `editing-time` (KisDocument::updateEditingTime) left alone.
-  - Files: new `libs/ui/GigaDrawingTimer.{h,cpp}`, `GigaDrawingTimerButton.{h,cpp}`; `KisMainWindow.cpp`,
-    `krita/gigasketch.xmlgui`, `kis_config.{h,cc}`, `kis_dlg_preferences.cc`, `libs/ui/CMakeLists.txt`,
-    GigaSelfTest (`drawtimer`).
+- [ ] **Drawing timer panel** (user request 2026-12-03, redesigned by the user 2026-12-14; **first on the to-do
+  list**, plan proposed, confirm before building). Branch `feature/drawing-timer`.
+  - User's spec: a normal panel (dock / float / tab), Start/Stop, stops counting a few seconds after drawing stops
+    and when the app loses focus. Plus details about the drawing time (brush, layer, other useful things), not
+    gaudy: behind a button that opens a listing.
+  - Dropped from the 2026-12-03 plan: top-bar readout, choice of Today/Session/All time/Stopwatch.
+  - GUI thread only, no paint-thread work. Krita's own `editing-time` left alone.
 
 ## Decisions log
+- 2026-12-14: Drawing timer = a panel with Start/Stop and a details listing behind a button, not a top-bar readout.
+  Text scale low → medium priority. Touch gestures not important. Brush-switch hitch closed.
 - 2026-12-06: Lasso Fill reverse key: the key is the user's choice (Alt default), a mode choice Flip/Always erase.
   Erasing on all visible layers is a separate on/off toggle (Shift+E, user picked the key idea; "pick a good key"),
   not a reverse-key mode (tried first, user: "not exactly what I had in mind"). Shift+E was free in every scheme.
