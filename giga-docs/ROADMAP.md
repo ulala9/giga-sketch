@@ -47,7 +47,7 @@ Last updated: 2026-12-14 (new to-do list in Backlog)
   "good! merge it"): `feature/launcher-library-check` (message instead of silence when an update breaks the
   app), `feature/drawing-timer` (self-test passes), `fix/qt-6.12-tests` (one define for the unit tests).
   Nothing pending; giga-test = giga-main.
-- **Next:** 2026-12-14 to-do list in Backlog; talking through pressure setup + Procreate brush import first.
+- **Next:** 2026-12-14 to-do list in Backlog; talking through pressure setup + brush import first.
   Otherwise ask the user. Open options: the not-picked list (perspective guide
   setup, sketchbook gallery home, stroke eraser), text scale (medium priority), the infinite canvas.
 - Repo state: everything merged and pushed (2026-12-14: launcher-library-check, drawing-timer, qt-6.12-tests; 2026-12-06: lasso-fill-reverse-key, lasso-erase-all-layers, refboard-toggle-button, giga-guide; 2026-12-04: mochi-workspace, refs-over-grid, refboard-flip-image; 2026-12-03: aesthetic/UX batch 2 (8 branches), selection-menu-handle; 2026-12-02: refboard-focus-key, the 18 branches above; 2026-12-01: timelapse-button, check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
@@ -478,8 +478,12 @@ Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery hom
     filter layer; Alt = clipped to the active layer.
   - [ ] Layer filter/search row in the Layers panel (name, kind, color label, visible).
   - [ ] Version timeline panel: thumbnails of earlier saves/autosaves; open side by side, bring a layer back.
-  - [ ] Import Procreate brushes (.brushset/.brush) → Krita pixel brush (+ taper, moving grain); file format only,
-    approximate (**discussing first**, 2026-12-14).
+  - [ ] **Brush import from other apps** (user 2026-12-14: Photoshop, Procreate, Clip Studio = top priority). One
+    importer (File > Import Brushes…, drop on Brush Presets), one reader per format → common brush description →
+    one preset builder; preview list with sample strokes + "approximated/skipped" notes; tag per set. Readers:
+    Procreate .brushset/.brush (zip + binary plist), Photoshop .abr *settings* (Krita already reads only the tips),
+    Clip Studio .sut (SQLite). File formats only, nothing copied from the apps. Needs real sample files from the user.
+    Others (Sketchbook, ArtRage, Rebelle, Fresco) only if asked. MyPaint/GIMP already work in Krita.
   - Not picked: reference layer for fills, Export As dialog.
 - [x] **Drawing timer panel** (user request 2026-12-03, redesigned by the user 2026-12-14; **merged
   2026-12-14**, user OK'd). Branch `feature/drawing-timer`. Self-test `drawtimer`. Check: Start, draw, stop (pauses after
