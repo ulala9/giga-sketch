@@ -4,7 +4,7 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-12-14 (new to-do list in Backlog)
+Last updated: 2026-12-17 (History Brush added, high priority)
 
 ## Resume here
 - **2026-12-02: everything that was waiting in giga-test is merged** (user: "I've tested it all. you can merge it"):
@@ -50,6 +50,7 @@ Last updated: 2026-12-14 (new to-do list in Backlog)
 - **Next:** brush import (top of the 2026-12-14 to-do list in Backlog). Plan proposed 2026-12-14, not yet OK'd:
   3 branches (`feature/brush-import` = shared importer + Procreate, then `-abr`, `-csp`), plugin
   `plugins/extensions/gigabrushimport/`. Needs sample brush files from the user.
+  After that: **History Brush** (high priority, user 2026-12-17; see Backlog). Plan not yet proposed.
   Otherwise ask the user. Open options: the not-picked list (perspective guide
   setup, sketchbook gallery home, stroke eraser), text scale (medium priority), the infinite canvas.
 - Repo state: everything merged and pushed (2026-12-14: launcher-library-check, drawing-timer, qt-6.12-tests; 2026-12-06: lasso-fill-reverse-key, lasso-erase-all-layers, refboard-toggle-button, giga-guide; 2026-12-04: mochi-workspace, refs-over-grid, refboard-flip-image; 2026-12-03: aesthetic/UX batch 2 (8 branches), selection-menu-handle; 2026-12-02: refboard-focus-key, the 18 branches above; 2026-12-01: timelapse-button, check-views, sketch-layers; 2026-11-30: note-editing, note-ux; 2026-11-27: quick-swatch-bar; 2026-11-21: brush-popup-stabilizer; 2026-11-19: harmony-wheel, refboard-multi-select,
@@ -477,6 +478,14 @@ Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery hom
     Procreate .brushset/.brush (zip + binary plist), Photoshop .abr *settings* (Krita already reads only the tips),
     Clip Studio .sut (SQLite). File formats only, nothing copied from the apps. Needs real sample files from the user.
     Others (Sketchbook, ArtRage, Rebelle, Fresco) only if asked. MyPaint/GIMP already work in Krita.
+  - [ ] **HIGH PRIORITY — History Brush + snapshots in the History panel** (user 2026-12-17, right after brush
+    import). Krita already has the Undo History panel (`plugins/dockers/historydocker`, click a step = jump back) and
+    a separate Snapshot panel (`plugins/dockers/snapshotdocker`), so no new History panel. Missing: painting parts of
+    the image back from an earlier state. Idea (not yet proposed in detail): the brush paints from a frozen
+    copy-on-write copy of a snapshot (reuse the Clone/Duplicate brush engine's paint-from-source, offset 0);
+    snapshots + a "History Brush source" marker shown at the top of the History panel; an automatic "as opened"
+    snapshot. Undo stores steps, not pictures, so sources are snapshots, not any undo step. Maybe "New Document
+    from This State". Not wanted: non-linear history. Branch idea `feature/history-brush`.
   - [ ] Palette from a picture: Board image right-click "Make Palette" → 5–12 main colors into the quick bar palette.
   - [ ] Value check view: canvas shows 2/3/5 value steps (notan), extra step in the Grayscale View shader.
   - [ ] Silhouette check view: non-transparent pixels of the current layer/group as solid black.
@@ -498,6 +507,8 @@ Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery hom
   - GUI thread only, no paint-thread work. Krita's own `editing-time` left alone.
 
 ## Decisions log
+- 2026-12-17: Photoshop-style History: no new History panel (Krita's Undo History + Snapshot panels cover it); build
+  a History Brush + snapshots in the History panel instead. High priority, after brush import.
 - 2026-12-14: The desktop icon starts a small script that checks the libraries first and explains a broken start (Qt
   updates), instead of calling krita directly.
 - 2026-12-14: Drawing timer = a panel with Start/Stop and a details listing behind a button, not a top-bar readout.
