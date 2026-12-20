@@ -4,7 +4,7 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-12-17 (History Brush added, high priority)
+Last updated: 2026-12-20 (Layer stack view added, medium priority)
 
 ## Resume here
 - **2026-12-02: everything that was waiting in giga-test is merged** (user: "I've tested it all. you can merge it"):
@@ -486,6 +486,16 @@ Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery hom
     snapshots + a "History Brush source" marker shown at the top of the History panel; an automatic "as opened"
     snapshot. Undo stores steps, not pictures, so sources are snapshots, not any undo step. Maybe "New Document
     from This State". Not wanted: non-linear history. Branch idea `feature/history-brush`.
+  - [ ] **MEDIUM PRIORITY — Layer stack view (exploded 3D layers)** (user idea 2026-12-20, from a screenshot of another
+    app's "3D View"; not copied, imitate the workflow only). Layers panel "3D" button opens a panel where each layer is
+    a tilted plane (Qt perspective transform, no 3D engine): drag = orbit, slider = spacing, hover plane <-> Layers
+    row highlight, click plane = select layer, hidden layers faded, groups collapse/expand, cap on plane count
+    (show top N). Thumbnails made at reduced size in an idle task (like Check View), refresh ~200 ms after painting
+    stops, read-only, nothing on the paint thread. Plus **hover-to-find** (same branch): hovering a layer row flashes
+    its contents on the canvas, others dimmed. Contact-sheet grid offered, not wanted unless asked. Approach proposed
+    2026-12-20 (A + B1), files not yet confirmed; OK pending. Branch idea `feature/layer-stack-view`,
+    files: new `libs/ui/gigalayerview/`, Layers panel button row, KisMainWindow + xmlgui, GigaSelfTest (`layerstack`),
+    guide page.
   - [ ] Palette from a picture: Board image right-click "Make Palette" → 5–12 main colors into the quick bar palette.
   - [ ] Value check view: canvas shows 2/3/5 value steps (notan), extra step in the Grayscale View shader.
   - [ ] Silhouette check view: non-transparent pixels of the current layer/group as solid black.
