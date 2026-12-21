@@ -1483,3 +1483,21 @@ bottom half (`libs/ui/tool/KisAsyncColorSamplerHelper.cpp`, Preferences > Cursor
 - File: `drawing-timer.json` in the app data folder (session, today, total, per day, last 50 sessions); written by a
   one-thread pool, never while the pen is down; a damaged file is renamed, not overwritten.
 - Panel: `plugins/dockers/gigadrawingtimer/` (clock page + listing page). Self-test `drawtimer`.
+
+## Layer Stack view + hover to find (feature/layer-stack-view, built 2026-12-20)
+- Panel: `plugins/dockers/gigalayerstack/` (dock id `GigaLayerStack`, DockMinimized, Window > Dockers > Layer Stack).
+  Modeled on Check View. Planes = top-level layers (closed group = one plane, double-click opens it into its children,
+  double-click a child closes the group). Masks are not planes. At most 40 planes (top ones). 3D is plain math in
+  `layoutPlanes()` (yaw/pitch rotation, one perspective divide, fitted into the widget); each plane's picture is drawn
+  with `QTransform::quadToQuad`. Labels in a right column, pushed apart so they never overlap.
+- Pictures: refresh 200 ms after the image is quiet (image signals restart a timer; only while the panel is visible).
+  `tryBarrierLock(true)` (never waits) → copy-on-write `KisPaintDevice` copies → `QtConcurrent::run` makes 320 px
+  pictures with `createThumbnailUncached(w, h, image->bounds())` (keeps image-space mapping). Cache per layer uuid
+  keyed by `device->sequenceNumber()`. Read-only, nothing on the paint thread.
+- Hover to find: `libs/ui/GigaLayerFind.{h,cpp}` = a KisCanvasDecoration (`GigaLayerFind::of(canvas)`), 250 ms before
+  the dim appears (sliding to the next row switches at once), 100 ms before a picture is made (up to 2000 px, worker
+  thread, same COW copy under `tryBarrierLock`). Used by the Layer Stack panel and by LayerBox (`entered` signal of
+  the NodeView, viewport Leave via event filter). No preference yet.
+- "3D" button: right end of the Layers panel lock row (`gigaLayerStackButton`), toggles the dock.
+- Self-test `layerstack` (headless the node manager does not activate nodes, so the click is checked by the widget's
+  `lastClicked` property). Flaky on its own: `checkview` gray-canvas-back-to-color (framebuffer timing, fails ~1 in 3).

@@ -4,7 +4,7 @@ Loaded at the start of every session (imported from CLAUDE.md). **Keep it curren
 branches, and move things between sections as part of every merge. How the code works lives in
 `NOTES.md`; this file is only *what's done, what's next, and what's been decided*.
 
-Last updated: 2026-12-20 (Layer stack view added, medium priority)
+Last updated: 2026-12-20 (Layer stack view built, waiting for hand test in giga-test)
 
 ## Resume here
 - **2026-12-02: everything that was waiting in giga-test is merged** (user: "I've tested it all. you can merge it"):
@@ -486,16 +486,19 @@ Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery hom
     snapshots + a "History Brush source" marker shown at the top of the History panel; an automatic "as opened"
     snapshot. Undo stores steps, not pictures, so sources are snapshots, not any undo step. Maybe "New Document
     from This State". Not wanted: non-linear history. Branch idea `feature/history-brush`.
-  - [ ] **MEDIUM PRIORITY — Layer stack view (exploded 3D layers)** (user idea 2026-12-20, from a screenshot of another
-    app's "3D View"; not copied, imitate the workflow only). Layers panel "3D" button opens a panel where each layer is
-    a tilted plane (Qt perspective transform, no 3D engine): drag = orbit, slider = spacing, hover plane <-> Layers
-    row highlight, click plane = select layer, hidden layers faded, groups collapse/expand, cap on plane count
-    (show top N). Thumbnails made at reduced size in an idle task (like Check View), refresh ~200 ms after painting
-    stops, read-only, nothing on the paint thread. Plus **hover-to-find** (same branch): hovering a layer row flashes
-    its contents on the canvas, others dimmed. Contact-sheet grid offered, not wanted unless asked. Approach proposed
-    2026-12-20 (A + B1), files not yet confirmed; OK pending. Branch idea `feature/layer-stack-view`,
-    files: new `libs/ui/gigalayerview/`, Layers panel button row, KisMainWindow + xmlgui, GigaSelfTest (`layerstack`),
-    guide page.
+  - [x] **Layer stack view + hover to find** (user idea 2026-12-20 from a screenshot of another app's "3D View",
+    imitating the workflow only; user: "let's just add it now"). **Built 2026-12-20, branch
+    `feature/layer-stack-view`, in giga-test, waiting for the user's hand test.** Self-test `layerstack`, `guide`,
+    `layerbuttons` pass.
+    - Layer Stack panel (Window > Dockers > Layer Stack, or "3D" at the right end of the Layers panel's lock row): layers as
+      tilted planes, drag = turn, wheel = zoom, Spacing slider, Reset View, click plane/name = select layer,
+      double-click group = open/close, hidden layers faded, top 40 planes only, follows the Layers panel selection.
+    - Hover to find: rest the pointer on a Layers panel row or a stack plane → canvas dims except that layer + accent
+      frame; leave = back. No preference yet (add one if it annoys).
+    - Check: pointer sweep over the Layers list (dim flicker? 250 ms delay feel), big documents (picture arrives
+      late?), stack with 30+ layers and nested groups, painting while the panel is open (lag?), tabbed/floating panel in
+      all three modes, selection sync both ways, Alt+click a row still solos (hover must not interfere).
+    - Not built: contact-sheet grid, row highlight in Layers panel when hovering a plane (the plane's label highlights).
   - [ ] Palette from a picture: Board image right-click "Make Palette" → 5–12 main colors into the quick bar palette.
   - [ ] Value check view: canvas shows 2/3/5 value steps (notan), extra step in the Grayscale View shader.
   - [ ] Silhouette check view: non-transparent pixels of the current layer/group as solid black.
