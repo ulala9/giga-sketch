@@ -5,6 +5,7 @@
  */
 #include "GigaSelfTest.h"
 #include "GigaPanelTitleBar.h"
+#include "GigaSlateStyle.h"
 #include "GigaBrushEditorDock.h"
 #include "dialogs/GigaGuideDialog.h"
 #include "widgets/GigaPresetStrokeThumbnails.h"
@@ -796,6 +797,7 @@ void testSlateMode(KisMainWindow *w)
     modes->setMode(GigaInterfaceModes::Photoshop);
     pump(20);
     const QString before = w->gigaCurrentThemeName();
+    const QString styleBefore = qApp->style()->name();
     const QString shot = qEnvironmentVariable("GIGA_SHOT");
     for (int round = 0; round < 2; ++round) {
         modes->setMode(GigaInterfaceModes::Slate);
@@ -814,9 +816,25 @@ void testSlateMode(KisMainWindow *w)
                    ? rectText(color->geometry()) + " " + rectText(layers->geometry()) + " " + rectText(presets->geometry())
                    : QStringLiteral("missing panel"));
             if (!shot.isEmpty()) w->grab().save(shot + "-slate.png");
+            const int usual = GigaSlateStyle::cornerRadius();
+            for (int radius : {0, GigaSlateStyle::MAX_RADIUS}) {
+                GigaSlateStyle::setCornerRadius(radius);
+                pump(10);
+                report(GigaSlateStyle::cornerRadius() == radius, "slate-corners", QString::number(radius));
+                if (!shot.isEmpty()) w->grab().save(shot + QStringLiteral("-slate-%1.png").arg(radius));
+            }
+            GigaSlateStyle::setCornerRadius(usual);
+            {
+                KisDlgPreferences prefs(w);
+                QSlider *slider = prefs.findChild<QSlider *>(QStringLiteral("GigaCornerRadius"));
+                report(slider && slider->value() == usual && slider->maximum() == GigaSlateStyle::MAX_RADIUS,
+                       "slate-slider", slider ? QString::number(slider->value()) : QStringLiteral("missing"));
+            }
         }
         modes->setMode(GigaInterfaceModes::Photoshop);
         pump(20);
+        report(qApp->style()->name() == styleBefore && !qApp->property("gigaCornerRadius").isValid(), "slate-style-back",
+               qApp->style()->name() + QStringLiteral(" / ") + styleBefore);
         report(w->gigaCurrentThemeName() == before, "slate-theme-back",
                w->gigaCurrentThemeName() + QStringLiteral(" / ") + before);
     }

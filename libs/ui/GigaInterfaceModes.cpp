@@ -30,6 +30,7 @@
 
 #include "GigaPanelTitleBar.h"
 #include "GigaProcreateMode.h"
+#include "GigaSlateStyle.h"
 #include "KisMainWindow.h"
 #include "KisViewManager.h"
 #include "kis_floating_message.h"
@@ -74,9 +75,9 @@ const char *PHOTOSHOP_TAB_CSS =
 // The same chrome in Slate's blue-grays.
 const char *SLATE_TAB_CSS =
     "QTabBar{background:#1f2329;}"
-    "QTabBar::tab{background:#272d37;color:#9aa4b5;padding:3px 10px;margin:0;"
-    "border:0;border-right:1px solid #1b1f25;}"
-    "QTabBar::tab:selected{background:#303745;color:#f0f3f8;}"
+    "QTabBar::tab{background:transparent;color:#9aa4b5;padding:5px 10px 4px 10px;margin:0;"
+    "border:0;border-bottom:2px solid transparent;}"
+    "QTabBar::tab:selected{color:#f0f3f8;border-bottom:2px solid palette(highlight);}"
     "QTabBar::tab:hover{color:#dde3ee;}";
 
 } // namespace
@@ -276,6 +277,7 @@ void GigaInterfaceModes::switchTo(int mode, bool atStartup)
     // 2. Leave it.
     if (m_mode == Procreate) m_procreate->setActive(false);
     if (usesPanels(m_mode)) setPhotoshopPanels(false);
+    if (mode != Slate) GigaSlateStyle::apply(false);
     // Panel headers and tabs pick their colors from this.
     m_mainWindow->setProperty("gigaSlate", mode == Slate);
 
@@ -306,6 +308,7 @@ void GigaInterfaceModes::switchTo(int mode, bool atStartup)
         windowConfig.writeEntry("State", saved.toBase64()); // Procreate's own (panel-free) layout
     }
     applyModeTheme(mode);
+    if (mode == Slate) GigaSlateStyle::apply(true);
     if (!welcome) {
         syncSavedWindowSettings();
     } else {

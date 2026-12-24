@@ -26,6 +26,7 @@
 #include "GigaCanvasTags.h"
 #include <GigaBranding.h>
 #include "GigaAccent.h"
+#include "GigaSlateStyle.h"
 #include <GigaHandleLook.h>
 #include <QColorDialog>
 #include <QPainter>
@@ -528,6 +529,32 @@ GeneralTab::GeneralTab(QWidget *_parent, const char *_name)
             QFormLayout::ItemRole role;
             form->getWidgetPosition(m_chkGigaInWindowPanels, &row, &role);
             form->insertRow(row + 1, i18n("Accent color:"), m_cmbGigaAccent);
+        }
+    }
+
+    // Giga Sketch: how rounded Slate mode's corners are, right under the accent color.
+    {
+        QWidget *row = new QWidget(this);
+        QHBoxLayout *rowLayout = new QHBoxLayout(row);
+        rowLayout->setContentsMargins(0, 0, 0, 0);
+        m_sldGigaCorners = new QSlider(Qt::Horizontal, row);
+        m_sldGigaCorners->setObjectName(QStringLiteral("GigaCornerRadius"));
+        m_sldGigaCorners->setRange(0, GigaSlateStyle::MAX_RADIUS);
+        m_sldGigaCorners->setValue(GigaSlateStyle::cornerRadius());
+        m_sldGigaCorners->setToolTip(i18n("Corners of buttons, fields and sliders in the Slate interface mode. "
+                                          "0 = square."));
+        QLabel *value = new QLabel(row);
+        value->setMinimumWidth(value->fontMetrics().horizontalAdvance(QStringLiteral("00 px")));
+        auto show = [value](int v) { value->setText(i18n("%1 px", v)); };
+        show(m_sldGigaCorners->value());
+        connect(m_sldGigaCorners, &QSlider::valueChanged, value, show);
+        rowLayout->addWidget(m_sldGigaCorners, 1);
+        rowLayout->addWidget(value);
+        if (QFormLayout *form = qobject_cast<QFormLayout*>(m_chkCanvasMessages->parentWidget()->layout())) {
+            int at = -1;
+            QFormLayout::ItemRole role;
+            form->getWidgetPosition(m_cmbGigaAccent, &at, &role);
+            form->insertRow(at + 1, i18n("Slate corner rounding:"), row);
         }
     }
 
@@ -3431,6 +3458,7 @@ bool KisDlgPreferences::editPreferences(std::optional<PageDesc>page)
         cfg.setCompressKra(m_general->compressKra());
         cfg.setTrimKra(m_general->trimKra());
         GigaSliderStyle::setEnabled(m_general->m_chkGigaSliderStyle->isChecked());
+        GigaSlateStyle::setCornerRadius(m_general->m_sldGigaCorners->value());
         cfg.setTrimFramesImport(m_general->trimFramesImport());
         cfg.setExportMimeType(m_general->exportMimeType());
         cfg.setUseZip64(m_general->useZip64());
