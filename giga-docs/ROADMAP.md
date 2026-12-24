@@ -10,7 +10,7 @@ Last updated: 2026-12-20 (Layer stack view built, waiting for hand test in giga-
 - **2026-12-24: Slate mode step 1 built** (`feature/slate-mode`, in giga-test, waiting for the hand test). Fourth F9
   mode: Photoshop layout, own theme "Giga Slate", Color / Layers / Brush Presets; from a picture the user liked. Next
   Step 2 also built (underlined tabs, rounded buttons/fields, Preferences > General "Slate corner
-  rounding"). Next if wanted: (3) panels as rounded cards with gaps. Also on
+  rounding"). Step 3 also built (`GigaSlateCards`): (3) panels as rounded cards with gaps. Also on
   the branch: self-tests make no sound; default layout no longer lands in one tab stack. Self-test `slatemode`.
 - **2026-12-24: `feature/panel-collapse-arrows` merged** (user: "good, commit"): header ▾/▸ arrow left of the name;
   collapsing keeps the column's width; tabbed panels collapse together; no dotted handles between stacked panels
