@@ -178,6 +178,15 @@ void GigaPanelTitleBar::setCollapsed(bool collapsed)
 {
     if (!m_dock || collapsed == m_collapsed) return;
     m_collapsed = collapsed;
+    // Panels tabbed together fold as one: a hidden tab left open would keep
+    // the whole group tall, leaving a gap under the collapsed header.
+    if (m_mainWindow) {
+        Q_FOREACH (QDockWidget *other, m_mainWindow->tabifiedDockWidgets(m_dock)) {
+            if (auto *header = dynamic_cast<GigaPanelTitleBar *>(other->titleBarWidget())) {
+                header->setCollapsed(collapsed);
+            }
+        }
+    }
     // Floating inside the window: the floating frame does the collapsing.
     if (GigaFloatingPanel *floating = qobject_cast<GigaFloatingPanel *>(m_dock->parentWidget())) {
         floating->setCollapsed(collapsed);

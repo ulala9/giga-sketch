@@ -739,6 +739,54 @@ void testPanelCollapse(KisMainWindow *w)
     }
 }
 
+void testPanelStack(KisMainWindow *w)
+{
+    openTestDocument(w);
+    pump(20);
+    GigaInterfaceModes *modes = w->findChild<GigaInterfaceModes *>();
+    if (!modes) { report(false, "setup", QStringLiteral("no modes")); return; }
+    modes->setMode(GigaInterfaceModes::Photoshop);
+    pump(20);
+    Q_FOREACH (QDockWidget *d, w->findChildren<QDockWidget *>()) {
+        if (d->objectName() != QLatin1String("ToolBox")) d->hide();
+    }
+    const QStringList ids = {"SpecificColorSelector", "WideGamutColorSelector", "KisLayerBox", "PresetDocker",
+                             "GigaDrawingTimer", "GigaLayerStack"};
+    QList<QDockWidget *> docks;
+    Q_FOREACH (const QString &id, ids) {
+        QDockWidget *d = w->dockWidget(id);
+        if (!d) { report(false, "setup", QStringLiteral("no ") + id); return; }
+        docks << d;
+    }
+    auto settle = [] { for (int i = 0; i < 6; ++i) { pump(10); QThread::msleep(30); } };
+    Q_FOREACH (QDockWidget *d, docks) {
+        d->setFloating(false);
+        w->addDockWidget(Qt::RightDockWidgetArea, d);
+        d->show();
+    }
+    w->tabifyDockWidget(docks[0], docks[1]);
+    docks[1]->raise();
+    settle();
+    const QList<QDockWidget *> shown = docks.mid(1);
+    const QString shot = qEnvironmentVariable("GIGA_SHOT");
+    for (bool collapse : {true, false}) {
+        Q_FOREACH (QDockWidget *d, shown) {
+            auto *bar = dynamic_cast<GigaPanelTitleBar *>(d->titleBarWidget());
+            if (!bar) { report(false, "setup", QStringLiteral("no header on ") + d->objectName()); return; }
+            bar->setCollapsed(collapse);
+            settle();
+        }
+        Q_FOREACH (QDockWidget *d, shown) {
+            info(QStringLiteral("%1 %2: %3").arg(collapse ? "collapsed" : "expanded", d->objectName(), rectText(d->geometry())));
+        }
+        if (collapse) {
+            const int gap = docks[2]->geometry().top() - docks[1]->geometry().bottom();
+            report(gap <= 12, "stack-gap", QString::number(gap));
+        }
+        if (!shot.isEmpty()) w->grab().save(shot + (collapse ? "-collapsed.png" : "-expanded.png"));
+    }
+}
+
 void testPanelMove(KisMainWindow *w)
 {
     GigaFloatingPanelManager *m = w->gigaFloatingPanels();
@@ -9285,6 +9333,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("undotoast"), testUndoToast},
         {QStringLiteral("tabswitch"), testTabSwitch},
         {QStringLiteral("panelcollapse"), testPanelCollapse},
+        {QStringLiteral("panelstack"), testPanelStack},
         {QStringLiteral("panelmove"), testPanelMove},
         {QStringLiteral("panelsnap"), testPanelSnap},
         {QStringLiteral("modecrash"), testModeSwitchTabDrag},
