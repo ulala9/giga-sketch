@@ -86,6 +86,7 @@ set(kritaui_LIB_SRCS
     GigaProcreateMode.cpp
     GigaProcreateWidgets.cpp
     GigaInterfaceModes.cpp
+    GigaSlateCards.cpp
     GigaSlateStyle.cpp
     GigaFloatingPanel.cpp
     GigaMotion.cpp

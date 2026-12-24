@@ -6,6 +6,7 @@
 #include "GigaSelfTest.h"
 #include "GigaPanelTitleBar.h"
 #include "GigaSlateStyle.h"
+#include "GigaSlateCards.h"
 #include "GigaBrushEditorDock.h"
 #include "dialogs/GigaGuideDialog.h"
 #include "widgets/GigaPresetStrokeThumbnails.h"
@@ -816,6 +817,17 @@ void testSlateMode(KisMainWindow *w)
                    ? rectText(color->geometry()) + " " + rectText(layers->geometry()) + " " + rectText(presets->geometry())
                    : QStringLiteral("missing panel"));
             if (!shot.isEmpty()) w->grab().save(shot + "-slate.png");
+            // The Layers card: a gap above its tab group, rounded bottom corner.
+            {
+                const QImage img = w->grab().toImage();
+                const qreal dpr = img.devicePixelRatio();
+                auto at = [&](const QPoint &p) { return img.pixelColor(p * dpr); };
+                const QRect r = layers->geometry();
+                report(at(r.bottomLeft() + QPoint(40, 3)) == GigaSlateCards::gapColor(), "slate-gap",
+                       at(r.bottomLeft() + QPoint(40, 3)).name());
+                report(at(r.bottomLeft() + QPoint(0, 0)) == GigaSlateCards::gapColor(), "slate-card-corner",
+                       at(r.bottomLeft()).name());
+            }
             const int usual = GigaSlateStyle::cornerRadius();
             for (int radius : {0, GigaSlateStyle::MAX_RADIUS}) {
                 GigaSlateStyle::setCornerRadius(radius);
@@ -833,6 +845,7 @@ void testSlateMode(KisMainWindow *w)
         }
         modes->setMode(GigaInterfaceModes::Photoshop);
         pump(20);
+        report(w->findChildren<GigaSlateCards *>().isEmpty(), "slate-cards-gone", QStringLiteral("none left"));
         report(qApp->style()->name() == styleBefore && !qApp->property("gigaCornerRadius").isValid(), "slate-style-back",
                qApp->style()->name() + QStringLiteral(" / ") + styleBefore);
         report(w->gigaCurrentThemeName() == before, "slate-theme-back",

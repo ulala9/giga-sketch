@@ -31,6 +31,7 @@
 #include "GigaPanelTitleBar.h"
 #include "GigaProcreateMode.h"
 #include "GigaSlateStyle.h"
+#include "GigaSlateCards.h"
 #include "KisMainWindow.h"
 #include "KisViewManager.h"
 #include "kis_floating_message.h"
@@ -49,11 +50,24 @@ public:
     void drawPrimitive(PrimitiveElement element, const QStyleOption *option, QPainter *painter,
                        const QWidget *widget) const override
     {
+        // Slate: every separator is a plain gap between cards.
+        if (element == PE_IndicatorDockWidgetResizeHandle && option && widget
+            && widget->property("gigaSlate").toBool()) {
+            painter->fillRect(option->rect, GigaSlateCards::gapColor());
+            return;
+        }
         if (element == PE_IndicatorDockWidgetResizeHandle && option
             && option->rect.width() > option->rect.height()) {
             return;
         }
         QProxyStyle::drawPrimitive(element, option, painter, widget);
+    }
+    int pixelMetric(PixelMetric metric, const QStyleOption *option, const QWidget *widget) const override
+    {
+        if (metric == PM_DockWidgetSeparatorExtent && widget && widget->property("gigaSlate").toBool()) {
+            return GigaSlateCards::GAP;
+        }
+        return QProxyStyle::pixelMetric(metric, option, widget);
     }
 };
 
@@ -74,7 +88,7 @@ const char *PHOTOSHOP_TAB_CSS =
 
 // The same chrome in Slate's blue-grays.
 const char *SLATE_TAB_CSS =
-    "QTabBar{background:#1f2329;}"
+    "QTabBar{background:#272d37;}"
     "QTabBar::tab{background:transparent;color:#9aa4b5;padding:5px 10px 4px 10px;margin:0;"
     "border:0;border-bottom:2px solid transparent;}"
     "QTabBar::tab:selected{color:#f0f3f8;border-bottom:2px solid palette(highlight);}"
@@ -386,7 +400,9 @@ void GigaInterfaceModes::setPhotoshopPanels(bool on)
                                      | QMainWindow::AllowNestedDocks | QMainWindow::GroupedDragging);
         styleTabBars();
 
+        const bool cards = m_mainWindow->property("gigaSlate").toBool();
         Q_FOREACH (QDockWidget *dock, m_mainWindow->dockWidgets()) {
+            if (cards) GigaSlateCards::attach(dock, m_mainWindow);
             if (dock->objectName() == QLatin1String("ToolBox")) continue; // keep the toolbox slim
             m_originalTitleBars.insert(dock, dock->titleBarWidget());
             if (dock->isVisible()) {
@@ -422,6 +438,7 @@ void GigaInterfaceModes::setPhotoshopPanels(bool on)
         }
         m_styledTabBars.clear();
 
+        GigaSlateCards::detachAll(m_mainWindow);
         m_mainWindow->setStyle(nullptr); // back to the application's style
         m_mainWindow->setTabPosition(Qt::AllDockWidgetAreas, QTabWidget::South);
         m_mainWindow->setDockOptions(QMainWindow::DockOptions(m_originalDockOptions));
@@ -448,6 +465,7 @@ void GigaInterfaceModes::styleTabBars()
     // The panel group tab bars are direct children of the main window (the
     // document tabs live inside the canvas area and aren't touched).
     Q_FOREACH (QTabBar *bar, m_mainWindow->findChildren<QTabBar *>(QString(), Qt::FindDirectChildrenOnly)) {
+        if (m_mainWindow->property("gigaSlate").toBool()) GigaSlateCards::attach(bar, m_mainWindow);
         bool done = false;
         for (const auto &styled : m_styledTabBars) done = done || styled.first == bar;
         if (done) continue;
