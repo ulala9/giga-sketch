@@ -7,11 +7,12 @@ branches, and move things between sections as part of every merge. How the code 
 Last updated: 2026-12-20 (Layer stack view built, waiting for hand test in giga-test)
 
 ## Resume here
-- **2026-12-24: Slate mode step 1 built** (`feature/slate-mode`, in giga-test, waiting for the hand test). Fourth F9
-  mode: Photoshop layout, own theme "Giga Slate", Color / Layers / Brush Presets; from a picture the user liked. Next
-  Step 2 also built (underlined tabs, rounded buttons/fields, Preferences > General "Slate corner
-  rounding"). Step 3 also built (`GigaSlateCards`): (3) panels as rounded cards with gaps. Also on
-  the branch: self-tests make no sound; default layout no longer lands in one tab stack. Self-test `slatemode`.
+- **2026-12-24: Slate mode merged** (`feature/slate-mode`, user: "Looks good merge to main"): fourth F9 mode, Photoshop
+  layout in blue-gray (theme "Giga Slate"), rounded buttons/fields, underlined tabs, panels as cards, Preferences >
+  General "Slate corner rounding". Also: self-tests make no sound; default layout no longer lands in one tab stack.
+  Self-test `slatemode` (printed nothing once right after an install, then passed 9 times: watch it).
+  Offered, not yet answered: a "Slate color" choice (Blue-gray, Graphite, Plum, Forest...). Still pending in
+  giga-test: `feature/layer-stack-view`.
 - **2026-12-24: `feature/panel-collapse-arrows` merged** (user: "good, commit"): header ▾/▸ arrow left of the name;
   collapsing keeps the column's width; tabbed panels collapse together; no dotted handles between stacked panels
   (Photoshop/Procreate look). Self-tests `panelcollapse`, `panelstack`. The four stray dots at the column's bottom in
