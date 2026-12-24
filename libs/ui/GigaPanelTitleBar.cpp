@@ -184,8 +184,18 @@ void GigaPanelTitleBar::setCollapsed(bool collapsed)
         m_collapse->setArrowType(collapsed ? Qt::RightArrow : Qt::DownArrow);
         return;
     }
+    // Squash the content to no height rather than hiding it: a hidden content
+    // no longer counts for the column's width, so Qt would resize the whole
+    // side column when a panel collapses or expands.
     if (QWidget *content = m_dock->widget()) {
-        content->setVisible(!collapsed);
+        if (collapsed) {
+            m_contentMinHeight = content->minimumHeight();
+            m_contentMaxHeight = content->maximumHeight();
+            content->setFixedHeight(0);
+        } else {
+            content->setMinimumHeight(m_contentMinHeight);
+            content->setMaximumHeight(m_contentMaxHeight);
+        }
     }
     if (collapsed) {
         m_expandedMaxHeight = m_dock->maximumHeight();

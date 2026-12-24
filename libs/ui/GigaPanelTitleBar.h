@@ -55,6 +55,8 @@ private:
     QToolButton *m_close {nullptr};
     QMenu *m_contextMenu {nullptr};
     bool m_collapsed {false};
+    int m_contentMinHeight {0}; // the content's own limits while collapsed
+    int m_contentMaxHeight {0};
     int m_expandedMaxHeight {QWIDGETSIZE_MAX};
 };
 
