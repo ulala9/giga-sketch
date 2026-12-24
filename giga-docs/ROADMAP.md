@@ -7,9 +7,10 @@ branches, and move things between sections as part of every merge. How the code 
 Last updated: 2026-12-20 (Layer stack view built, waiting for hand test in giga-test)
 
 ## Resume here
-- **2026-12-24: `feature/panel-collapse-arrows` built, in giga-test, waiting for the user's hand test** (panel header
-  collapse button is now a ▾/▸ arrow left of the name; from a UI redesign mockup, the only part the user wanted). Also
-  still pending: `feature/layer-stack-view`.
+- **2026-12-24: `feature/panel-collapse-arrows` merged** (user: "good, commit"): header ▾/▸ arrow left of the name;
+  collapsing keeps the column's width; tabbed panels collapse together; no dotted handles between stacked panels
+  (Photoshop/Procreate look). Self-tests `panelcollapse`, `panelstack`. The four stray dots at the column's bottom in
+  the user's screenshot were never reproduced. Still pending in giga-test: `feature/layer-stack-view`.
 - **2026-12-02: everything that was waiting in giga-test is merged** (user: "I've tested it all. you can merge it"):
   `fix/gmic-preview-crash`, `fix/recorder-crashes`, `fix/notes-stay-solid`, `feature/eraser-mode-choice`,
   `feature/brush-resize-speed`, `feature/lasso-stabilizer`, `feature/selection-edge-feather`, `feature/blob-brush`,
