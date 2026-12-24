@@ -13,6 +13,7 @@
 class QAction;
 class QActionGroup;
 class QDockWidget;
+class QStyle;
 class QMenu;
 class QWidget;
 class KisMainWindow;
@@ -98,6 +99,7 @@ private:
     QList<QPair<QPointer<QWidget>, QString>> m_styledTabBars;
     int m_originalDockOptions {0};
     bool m_photoshopPanelsOn {false};
+    QStyle *m_handleStyle {nullptr}; // hides the dots between stacked panels
 };
 
 #endif // GIGA_INTERFACE_MODES_H

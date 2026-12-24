@@ -38,7 +38,7 @@ GigaPanelTitleBar::GigaPanelTitleBar(QDockWidget *dock, QMainWindow *mainWindow)
         "QToolButton:hover{background:rgba(255,255,255,30);}"
         "QToolButton::menu-indicator{image:none;}"));
     QHBoxLayout *layout = new QHBoxLayout(this);
-    layout->setContentsMargins(8, 0, 2, 0);
+    layout->setContentsMargins(2, 0, 2, 0);
     layout->setSpacing(0);
 
     m_title = new QLabel(dock->windowTitle(), this);
@@ -63,9 +63,11 @@ GigaPanelTitleBar::GigaPanelTitleBar(QDockWidget *dock, QMainWindow *mainWindow)
         return b;
     };
 
-    m_collapse = makeButton(QStringLiteral("«"), i18nc("@info:tooltip", "Collapse or expand this panel (or double-click the header)"));
+    // The collapse arrow sits left of the name: down = open, right = collapsed.
+    m_collapse = makeButton(QString(), i18nc("@info:tooltip", "Collapse or expand this panel (or double-click the header)"));
+    m_collapse->setArrowType(Qt::DownArrow);
     QObject::connect(m_collapse, &QToolButton::clicked, this, [this]() { setCollapsed(!m_collapsed); });
-    layout->addWidget(m_collapse);
+    layout->insertWidget(0, m_collapse);
 
     // Float/Dock and Close are buttons right on the header (one click),
     // not hidden in a menu. The same actions are on a right-click menu,
@@ -176,14 +178,33 @@ void GigaPanelTitleBar::setCollapsed(bool collapsed)
 {
     if (!m_dock || collapsed == m_collapsed) return;
     m_collapsed = collapsed;
+    // Panels tabbed together fold as one: a hidden tab left open would keep
+    // the whole group tall, leaving a gap under the collapsed header.
+    if (m_mainWindow) {
+        Q_FOREACH (QDockWidget *other, m_mainWindow->tabifiedDockWidgets(m_dock)) {
+            if (auto *header = dynamic_cast<GigaPanelTitleBar *>(other->titleBarWidget())) {
+                header->setCollapsed(collapsed);
+            }
+        }
+    }
     // Floating inside the window: the floating frame does the collapsing.
     if (GigaFloatingPanel *floating = qobject_cast<GigaFloatingPanel *>(m_dock->parentWidget())) {
         floating->setCollapsed(collapsed);
-        m_collapse->setText(collapsed ? QStringLiteral("»") : QStringLiteral("«"));
+        m_collapse->setArrowType(collapsed ? Qt::RightArrow : Qt::DownArrow);
         return;
     }
+    // Squash the content to no height rather than hiding it: a hidden content
+    // no longer counts for the column's width, so Qt would resize the whole
+    // side column when a panel collapses or expands.
     if (QWidget *content = m_dock->widget()) {
-        content->setVisible(!collapsed);
+        if (collapsed) {
+            m_contentMinHeight = content->minimumHeight();
+            m_contentMaxHeight = content->maximumHeight();
+            content->setFixedHeight(0);
+        } else {
+            content->setMinimumHeight(m_contentMinHeight);
+            content->setMaximumHeight(m_contentMaxHeight);
+        }
     }
     if (collapsed) {
         m_expandedMaxHeight = m_dock->maximumHeight();
@@ -191,5 +212,5 @@ void GigaPanelTitleBar::setCollapsed(bool collapsed)
     } else {
         m_dock->setMaximumHeight(m_expandedMaxHeight);
     }
-    m_collapse->setText(collapsed ? QStringLiteral("»") : QStringLiteral("«"));
+    m_collapse->setArrowType(collapsed ? Qt::RightArrow : Qt::DownArrow);
 }

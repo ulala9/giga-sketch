@@ -4,6 +4,7 @@
  *  SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "GigaSelfTest.h"
+#include "GigaPanelTitleBar.h"
 #include "GigaBrushEditorDock.h"
 #include "dialogs/GigaGuideDialog.h"
 #include "widgets/GigaPresetStrokeThumbnails.h"
@@ -686,6 +687,106 @@ void testAutosaveName(KisMainWindow *w)
 /// User report: moving a floating panel looks choppy. Times each step of a
 /// drag across the canvas: the move itself (geometry, snapping, dock-drop
 /// check) and the repaint that follows.
+void testPanelCollapse(KisMainWindow *w)
+{
+    openTestDocument(w);
+    w->applyGigaLayout();
+    pump(20);
+    GigaInterfaceModes *modes = w->findChild<GigaInterfaceModes *>();
+    if (!modes) { report(false, "setup", QStringLiteral("no modes")); return; }
+    modes->setMode(GigaInterfaceModes::Photoshop); // our panel headers
+    pump(20);
+    QDockWidget *layers = w->dockWidget(QStringLiteral("KisLayerBox"));
+    if (!layers) { report(false, "setup", QStringLiteral("no Layers panel")); return; }
+
+    // The docked panels on screen in the right column.
+    QList<QDockWidget *> column;
+    Q_FOREACH (QDockWidget *d, w->findChildren<QDockWidget *>()) {
+        const bool right = !d->isHidden() && !d->isFloating() && w->dockWidgetArea(d) == Qt::RightDockWidgetArea;
+        if (!right) continue;
+        // (tabs behind another sit off screen)
+        if (d->geometry().x() >= 0 && d->width() > 100 && dynamic_cast<GigaPanelTitleBar *>(d->titleBarWidget())) {
+            column << d;
+        }
+    }
+    if (column.isEmpty()) { report(false, "setup", QStringLiteral("no docked panels on the right")); return; }
+    auto settle = [] { for (int i = 0; i < 6; ++i) { pump(10); QThread::msleep(30); } };
+    for (int width : {300, 480}) {
+        w->resizeDocks({layers}, {width}, Qt::Horizontal);
+        settle();
+        const int before = layers->width();
+        auto check = [&](const QList<QDockWidget *> &docks, const QString &what) {
+            for (bool collapse : {true, false}) {
+                Q_FOREACH (QDockWidget *d, docks) {
+                    static_cast<GigaPanelTitleBar *>(d->titleBarWidget())->setCollapsed(collapse);
+                    settle();
+                    report(collapse ? d->height() <= 30 : d->height() > 100, "height",
+                           QStringLiteral("%1 is %2 high").arg(d->objectName()).arg(d->height()));
+                }
+                Q_FOREACH (QDockWidget *d, column) {
+                    if (d->width() == before) continue;
+                    report(false, "width", QStringLiteral("%1 %2: %3 is %4, was %5").arg(what,
+                           collapse ? QStringLiteral("collapsed") : QStringLiteral("expanded"),
+                           d->objectName()).arg(d->width()).arg(before));
+                    return;
+                }
+                report(true, "width", QStringLiteral("%1 %2 at %3").arg(what,
+                       collapse ? QStringLiteral("collapsed") : QStringLiteral("expanded")).arg(before));
+            }
+        };
+        Q_FOREACH (QDockWidget *d, column) check({d}, d->objectName());
+        check(column, QStringLiteral("whole column"));
+    }
+}
+
+void testPanelStack(KisMainWindow *w)
+{
+    openTestDocument(w);
+    pump(20);
+    GigaInterfaceModes *modes = w->findChild<GigaInterfaceModes *>();
+    if (!modes) { report(false, "setup", QStringLiteral("no modes")); return; }
+    modes->setMode(GigaInterfaceModes::Photoshop);
+    pump(20);
+    Q_FOREACH (QDockWidget *d, w->findChildren<QDockWidget *>()) {
+        if (d->objectName() != QLatin1String("ToolBox")) d->hide();
+    }
+    const QStringList ids = {"SpecificColorSelector", "WideGamutColorSelector", "KisLayerBox", "PresetDocker",
+                             "GigaDrawingTimer", "GigaLayerStack"};
+    QList<QDockWidget *> docks;
+    Q_FOREACH (const QString &id, ids) {
+        QDockWidget *d = w->dockWidget(id);
+        if (!d) { report(false, "setup", QStringLiteral("no ") + id); return; }
+        docks << d;
+    }
+    auto settle = [] { for (int i = 0; i < 6; ++i) { pump(10); QThread::msleep(30); } };
+    Q_FOREACH (QDockWidget *d, docks) {
+        d->setFloating(false);
+        w->addDockWidget(Qt::RightDockWidgetArea, d);
+        d->show();
+    }
+    w->tabifyDockWidget(docks[0], docks[1]);
+    docks[1]->raise();
+    settle();
+    const QList<QDockWidget *> shown = docks.mid(1);
+    const QString shot = qEnvironmentVariable("GIGA_SHOT");
+    for (bool collapse : {true, false}) {
+        Q_FOREACH (QDockWidget *d, shown) {
+            auto *bar = dynamic_cast<GigaPanelTitleBar *>(d->titleBarWidget());
+            if (!bar) { report(false, "setup", QStringLiteral("no header on ") + d->objectName()); return; }
+            bar->setCollapsed(collapse);
+            settle();
+        }
+        Q_FOREACH (QDockWidget *d, shown) {
+            info(QStringLiteral("%1 %2: %3").arg(collapse ? "collapsed" : "expanded", d->objectName(), rectText(d->geometry())));
+        }
+        if (collapse) {
+            const int gap = docks[2]->geometry().top() - docks[1]->geometry().bottom();
+            report(gap <= 12, "stack-gap", QString::number(gap));
+        }
+        if (!shot.isEmpty()) w->grab().save(shot + (collapse ? "-collapsed.png" : "-expanded.png"));
+    }
+}
+
 void testPanelMove(KisMainWindow *w)
 {
     GigaFloatingPanelManager *m = w->gigaFloatingPanels();
@@ -9231,6 +9332,8 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("panels"), testPanels},
         {QStringLiteral("undotoast"), testUndoToast},
         {QStringLiteral("tabswitch"), testTabSwitch},
+        {QStringLiteral("panelcollapse"), testPanelCollapse},
+        {QStringLiteral("panelstack"), testPanelStack},
         {QStringLiteral("panelmove"), testPanelMove},
         {QStringLiteral("panelsnap"), testPanelSnap},
         {QStringLiteral("modecrash"), testModeSwitchTabDrag},

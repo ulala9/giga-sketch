@@ -14,6 +14,9 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QPainter>
+#include <QProxyStyle>
+#include <QStyleFactory>
+#include <QStyleOption>
 #include <QRubberBand>
 #include <QSignalBlocker>
 #include <QStatusBar>
@@ -35,6 +38,23 @@
 #include "kis_config.h"
 
 namespace {
+// Main window only: no dotted resize handle between panels stacked in a column.
+// Between collapsed panels it can't resize anything and reads as stray dots.
+// Dragging the gap still resizes open panels (the cursor shows where).
+class GigaStackHandleStyle : public QProxyStyle
+{
+public:
+    using QProxyStyle::QProxyStyle;
+    void drawPrimitive(PrimitiveElement element, const QStyleOption *option, QPainter *painter,
+                       const QWidget *widget) const override
+    {
+        if (element == PE_IndicatorDockWidgetResizeHandle && option
+            && option->rect.width() > option->rect.height()) {
+            return;
+        }
+        QProxyStyle::drawPrimitive(element, option, painter, widget);
+    }
+};
 
 QString stateKey(int mode) { return QStringLiteral("gigaModeState%1").arg(mode); }
 QString themeKey(int mode) { return QStringLiteral("gigaModeTheme%1").arg(mode); }
@@ -325,6 +345,11 @@ void GigaInterfaceModes::setPhotoshopPanels(bool on)
 
         // Tabs on top of each group, like Photoshop; dragging a group's header
         // moves the whole group.
+        if (!m_handleStyle) {
+            m_handleStyle = new GigaStackHandleStyle(QStyleFactory::create(m_mainWindow->style()->name()));
+            m_handleStyle->setParent(this);
+        }
+        m_mainWindow->setStyle(m_handleStyle);
         m_mainWindow->setTabPosition(Qt::AllDockWidgetAreas, QTabWidget::North);
         m_mainWindow->setDockOptions(QMainWindow::AnimatedDocks | QMainWindow::AllowTabbedDocks
                                      | QMainWindow::AllowNestedDocks | QMainWindow::GroupedDragging);
@@ -366,6 +391,7 @@ void GigaInterfaceModes::setPhotoshopPanels(bool on)
         }
         m_styledTabBars.clear();
 
+        m_mainWindow->setStyle(nullptr); // back to the application's style
         m_mainWindow->setTabPosition(Qt::AllDockWidgetAreas, QTabWidget::South);
         m_mainWindow->setDockOptions(QMainWindow::DockOptions(m_originalDockOptions));
     }
