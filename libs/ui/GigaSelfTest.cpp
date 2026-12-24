@@ -787,6 +787,41 @@ void testPanelStack(KisMainWindow *w)
     }
 }
 
+void testSlateMode(KisMainWindow *w)
+{
+    openTestDocument(w);
+    pump(20);
+    GigaInterfaceModes *modes = w->findChild<GigaInterfaceModes *>();
+    if (!modes) { report(false, "setup", QStringLiteral("no modes")); return; }
+    modes->setMode(GigaInterfaceModes::Photoshop);
+    pump(20);
+    const QString before = w->gigaCurrentThemeName();
+    const QString shot = qEnvironmentVariable("GIGA_SHOT");
+    for (int round = 0; round < 2; ++round) {
+        modes->setMode(GigaInterfaceModes::Slate);
+        for (int i = 0; i < 6; ++i) { pump(10); QThread::msleep(60); }
+        report(w->gigaCurrentThemeName() == QLatin1String("Giga Slate"), "slate-theme", w->gigaCurrentThemeName());
+        QDockWidget *layers = w->dockWidget(QStringLiteral("KisLayerBox"));
+        QDockWidget *presets = w->dockWidget(QStringLiteral("PresetDocker"));
+        report(layers && dynamic_cast<GigaPanelTitleBar *>(layers->titleBarWidget()), "slate-headers",
+               QStringLiteral("Layers has our header"));
+        if (round == 0) {
+            // Three groups stacked: Color, Layers, Brush Presets, all on screen.
+            QDockWidget *color = w->dockWidget(QStringLiteral("WideGamutColorSelector"));
+            const bool stacked = color && layers && presets && color->x() > 0 && layers->x() > 0 && presets->x() > 0
+                && layers->y() > color->geometry().bottom() && presets->y() > layers->geometry().bottom();
+            report(stacked, "slate-layout", color && layers && presets
+                   ? rectText(color->geometry()) + " " + rectText(layers->geometry()) + " " + rectText(presets->geometry())
+                   : QStringLiteral("missing panel"));
+            if (!shot.isEmpty()) w->grab().save(shot + "-slate.png");
+        }
+        modes->setMode(GigaInterfaceModes::Photoshop);
+        pump(20);
+        report(w->gigaCurrentThemeName() == before, "slate-theme-back",
+               w->gigaCurrentThemeName() + QStringLiteral(" / ") + before);
+    }
+}
+
 void testPanelMove(KisMainWindow *w)
 {
     GigaFloatingPanelManager *m = w->gigaFloatingPanels();
@@ -9334,6 +9369,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("tabswitch"), testTabSwitch},
         {QStringLiteral("panelcollapse"), testPanelCollapse},
         {QStringLiteral("panelstack"), testPanelStack},
+        {QStringLiteral("slatemode"), testSlateMode},
         {QStringLiteral("panelmove"), testPanelMove},
         {QStringLiteral("panelsnap"), testPanelSnap},
         {QStringLiteral("modecrash"), testModeSwitchTabDrag},

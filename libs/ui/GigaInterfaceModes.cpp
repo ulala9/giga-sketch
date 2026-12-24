@@ -71,13 +71,21 @@ const char *PHOTOSHOP_TAB_CSS =
     "QTabBar::tab:selected{background:#3a3a3d;color:#f0f0f0;}"
     "QTabBar::tab:hover{color:#e0e0e0;}";
 
+// The same chrome in Slate's blue-grays.
+const char *SLATE_TAB_CSS =
+    "QTabBar{background:#1f2329;}"
+    "QTabBar::tab{background:#272d37;color:#9aa4b5;padding:3px 10px;margin:0;"
+    "border:0;border-right:1px solid #1b1f25;}"
+    "QTabBar::tab:selected{background:#303745;color:#f0f3f8;}"
+    "QTabBar::tab:hover{color:#dde3ee;}";
+
 } // namespace
 
 GigaInterfaceModes::GigaInterfaceModes(KisMainWindow *mainWindow)
     : QObject(mainWindow)
     , m_mainWindow(mainWindow)
 {
-    // F9 cycles Studio -> Photoshop -> Procreate. On the window itself so it
+    // F9 cycles Studio -> Photoshop -> Procreate -> Slate. On the window itself so it
     // also works in Procreate mode, where the menu bar is hidden.
     m_next = new QAction(i18nc("@action:inmenu", "Next Interface Mode"), this);
     m_next->setShortcut(QKeySequence(Qt::Key_F9));
@@ -91,6 +99,7 @@ GigaInterfaceModes::GigaInterfaceModes(KisMainWindow *mainWindow)
     m_names[Studio] = i18nc("interface mode", "Studio");
     m_names[Photoshop] = i18nc("interface mode", "Photoshop");
     m_names[Procreate] = i18nc("interface mode", "Procreate");
+    m_names[Slate] = i18nc("interface mode", "Slate");
     for (int mode = 0; mode < ModeCount; mode++) {
         QAction *action = m_menu->addAction(m_names[mode]);
         action->setCheckable(true);
@@ -131,7 +140,7 @@ bool GigaInterfaceModes::eventFilter(QObject *watched, QEvent *event)
         } else if (m_photoshopPanelsOn && qobject_cast<QTabBar *>(child)) {
             styleTabBars(); // a new panel group got its tabs
         }
-    } else if (event->type() == QEvent::Paint && m_mode == Photoshop) {
+    } else if (event->type() == QEvent::Paint && usesPanels(m_mode)) {
         // Photoshop mode: while dragging a panel, the spot where it will
         // land is drawn as a clear blue box instead of Qt's faint outline.
         QRubberBand *band = qobject_cast<QRubberBand *>(watched);
@@ -154,7 +163,7 @@ void GigaInterfaceModes::showStandardBars(int mode)
     // Status bar: each mode remembers View > Show Status Bar; off in Studio
     // by default. Krita keeps this in its own setting too (it re-applies it
     // when a document opens), so set that and the menu check mark as well.
-    const bool statusBarOn = KisConfig(true).readEntry<bool>(statusBarKey(mode), mode == Photoshop);
+    const bool statusBarOn = KisConfig(true).readEntry<bool>(statusBarKey(mode), usesPanels(mode));
     KisConfig(false).setShowStatusBar(statusBarOn);
     // (The Welcome page keeps its bars hidden; they come back with a document.)
     const bool welcome = m_mainWindow->gigaShowingWelcomePage();
@@ -250,7 +259,7 @@ void GigaInterfaceModes::switchTo(int mode, bool atStartup)
         if (!leaving.isEmpty()) {
             cfg.writeEntry<QByteArray>(stateKey(m_mode), leaving.toBase64());
         }
-        if (!oneTheme()) {
+        if (!oneTheme() && m_mode != Slate) {
             // (With one theme for all, keep each mode's own choice for later.)
             cfg.writeEntry<QString>(themeKey(m_mode), m_mainWindow->gigaCurrentThemeName());
         }
@@ -266,7 +275,9 @@ void GigaInterfaceModes::switchTo(int mode, bool atStartup)
 
     // 2. Leave it.
     if (m_mode == Procreate) m_procreate->setActive(false);
-    if (m_mode == Photoshop) setPhotoshopPanels(false);
+    if (usesPanels(m_mode)) setPhotoshopPanels(false);
+    // Panel headers and tabs pick their colors from this.
+    m_mainWindow->setProperty("gigaSlate", mode == Slate);
 
     // 3. Enter the new one. Menus and toolbars first (Studio uses Krita's,
     //    which rebuilds them), so the layout below can place the toolbars.
@@ -276,7 +287,7 @@ void GigaInterfaceModes::switchTo(int mode, bool atStartup)
     if (mode == Procreate) {
         m_procreate->setActive(true);
     } else {
-        if (mode == Photoshop) setPhotoshopPanels(true);
+        if (usesPanels(mode)) setPhotoshopPanels(true);
         if (welcome) {
             // Don't bring panels onto the Welcome page; hand the layout to
             // Krita to apply when a document opens.
@@ -285,6 +296,8 @@ void GigaInterfaceModes::switchTo(int mode, bool atStartup)
             m_mainWindow->restoreState(saved);
         } else if (mode == Photoshop && !atStartup) {
             m_mainWindow->applyGigaLayout(); // first visit: start from the Photoshop-like arrangement
+        } else if (mode == Slate && !atStartup) {
+            m_mainWindow->applyGigaLayout(true); // first visit: Color, Layers, Brush Presets
         }
         m_procreate->hideBars(); // a restored layout may not know about them
         showStandardBars(mode);
@@ -324,7 +337,22 @@ bool GigaInterfaceModes::oneTheme() const
 
 void GigaInterfaceModes::applyModeTheme(int mode)
 {
-    if (oneTheme()) return; // the theme stays as the user set it
+    // Slate always wears its own colors. With one theme for all modes, note
+    // what the others were using so leaving Slate puts it back.
+    const QString slate = QStringLiteral("Giga Slate");
+    const QString current = m_mainWindow->gigaCurrentThemeName();
+    if (mode == Slate) {
+        if (current != slate) {
+            KisConfig(false).writeEntry<QString>("gigaThemeBeforeSlate", current);
+            m_mainWindow->gigaSetTheme(slate);
+        }
+        return;
+    }
+    if (oneTheme()) { // the theme stays as the user set it
+        const QString before = KisConfig(true).readEntry<QString>("gigaThemeBeforeSlate", QString());
+        if (current == slate && !before.isEmpty()) m_mainWindow->gigaSetTheme(before);
+        return;
+    }
     // Studio keeps the classic Krita theme; the others use Giga Dark. Pick
     // another theme while in a mode and that mode remembers it.
     KisConfig cfg(true);
@@ -421,6 +449,7 @@ void GigaInterfaceModes::styleTabBars()
         for (const auto &styled : m_styledTabBars) done = done || styled.first == bar;
         if (done) continue;
         m_styledTabBars.append({QPointer<QWidget>(bar), bar->styleSheet()});
-        bar->setStyleSheet(QString::fromLatin1(PHOTOSHOP_TAB_CSS));
+        bar->setStyleSheet(QString::fromLatin1(
+            m_mainWindow->property("gigaSlate").toBool() ? SLATE_TAB_CSS : PHOTOSHOP_TAB_CSS));
     }
 }

@@ -438,7 +438,7 @@ private Q_SLOTS:
      */
 
 public:
-    void applyGigaLayout();
+    void applyGigaLayout(bool slate = false);
 
     /// Giga Sketch: show a hidden panel as a flyout over the canvas (a
     /// popup next to @p anchor); it closes when you click elsewhere.

@@ -11,6 +11,7 @@ endif()
 
 install(FILES
 GigaDark.colors
+        GigaSlate.colors
 KritaNeutral.colors
 KritaBlender.colors
 KritaBright.colors
