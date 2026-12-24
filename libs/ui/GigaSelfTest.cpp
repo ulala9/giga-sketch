@@ -5,6 +5,8 @@
  */
 #include "GigaSelfTest.h"
 #include "GigaPanelTitleBar.h"
+#include "GigaSlateStyle.h"
+#include "GigaSlateCards.h"
 #include "GigaBrushEditorDock.h"
 #include "dialogs/GigaGuideDialog.h"
 #include "widgets/GigaPresetStrokeThumbnails.h"
@@ -784,6 +786,70 @@ void testPanelStack(KisMainWindow *w)
             report(gap <= 12, "stack-gap", QString::number(gap));
         }
         if (!shot.isEmpty()) w->grab().save(shot + (collapse ? "-collapsed.png" : "-expanded.png"));
+    }
+}
+
+void testSlateMode(KisMainWindow *w)
+{
+    openTestDocument(w);
+    pump(20);
+    GigaInterfaceModes *modes = w->findChild<GigaInterfaceModes *>();
+    if (!modes) { report(false, "setup", QStringLiteral("no modes")); return; }
+    modes->setMode(GigaInterfaceModes::Photoshop);
+    pump(20);
+    const QString before = w->gigaCurrentThemeName();
+    const QString styleBefore = qApp->style()->name();
+    const QString shot = qEnvironmentVariable("GIGA_SHOT");
+    for (int round = 0; round < 2; ++round) {
+        modes->setMode(GigaInterfaceModes::Slate);
+        for (int i = 0; i < 6; ++i) { pump(10); QThread::msleep(60); }
+        report(w->gigaCurrentThemeName() == QLatin1String("Giga Slate"), "slate-theme", w->gigaCurrentThemeName());
+        QDockWidget *layers = w->dockWidget(QStringLiteral("KisLayerBox"));
+        QDockWidget *presets = w->dockWidget(QStringLiteral("PresetDocker"));
+        report(layers && dynamic_cast<GigaPanelTitleBar *>(layers->titleBarWidget()), "slate-headers",
+               QStringLiteral("Layers has our header"));
+        if (round == 0) {
+            // Three groups stacked: Color, Layers, Brush Presets, all on screen.
+            QDockWidget *color = w->dockWidget(QStringLiteral("WideGamutColorSelector"));
+            const bool stacked = color && layers && presets && color->x() > 0 && layers->x() > 0 && presets->x() > 0
+                && layers->y() > color->geometry().bottom() && presets->y() > layers->geometry().bottom();
+            report(stacked, "slate-layout", color && layers && presets
+                   ? rectText(color->geometry()) + " " + rectText(layers->geometry()) + " " + rectText(presets->geometry())
+                   : QStringLiteral("missing panel"));
+            if (!shot.isEmpty()) w->grab().save(shot + "-slate.png");
+            // The Layers card: a gap above its tab group, rounded bottom corner.
+            {
+                const QImage img = w->grab().toImage();
+                const qreal dpr = img.devicePixelRatio();
+                auto at = [&](const QPoint &p) { return img.pixelColor(p * dpr); };
+                const QRect r = layers->geometry();
+                report(at(r.bottomLeft() + QPoint(40, 3)) == GigaSlateCards::gapColor(), "slate-gap",
+                       at(r.bottomLeft() + QPoint(40, 3)).name());
+                report(at(r.bottomLeft() + QPoint(0, 0)) == GigaSlateCards::gapColor(), "slate-card-corner",
+                       at(r.bottomLeft()).name());
+            }
+            const int usual = GigaSlateStyle::cornerRadius();
+            for (int radius : {0, GigaSlateStyle::MAX_RADIUS}) {
+                GigaSlateStyle::setCornerRadius(radius);
+                pump(10);
+                report(GigaSlateStyle::cornerRadius() == radius, "slate-corners", QString::number(radius));
+                if (!shot.isEmpty()) w->grab().save(shot + QStringLiteral("-slate-%1.png").arg(radius));
+            }
+            GigaSlateStyle::setCornerRadius(usual);
+            {
+                KisDlgPreferences prefs(w);
+                QSlider *slider = prefs.findChild<QSlider *>(QStringLiteral("GigaCornerRadius"));
+                report(slider && slider->value() == usual && slider->maximum() == GigaSlateStyle::MAX_RADIUS,
+                       "slate-slider", slider ? QString::number(slider->value()) : QStringLiteral("missing"));
+            }
+        }
+        modes->setMode(GigaInterfaceModes::Photoshop);
+        pump(20);
+        report(w->findChildren<GigaSlateCards *>().isEmpty(), "slate-cards-gone", QStringLiteral("none left"));
+        report(qApp->style()->name() == styleBefore && !qApp->property("gigaCornerRadius").isValid(), "slate-style-back",
+               qApp->style()->name() + QStringLiteral(" / ") + styleBefore);
+        report(w->gigaCurrentThemeName() == before, "slate-theme-back",
+               w->gigaCurrentThemeName() + QStringLiteral(" / ") + before);
     }
 }
 
@@ -9334,6 +9400,7 @@ bool runNamed(const QString &name, KisMainWindow *w)
         {QStringLiteral("tabswitch"), testTabSwitch},
         {QStringLiteral("panelcollapse"), testPanelCollapse},
         {QStringLiteral("panelstack"), testPanelStack},
+        {QStringLiteral("slatemode"), testSlateMode},
         {QStringLiteral("panelmove"), testPanelMove},
         {QStringLiteral("panelsnap"), testPanelSnap},
         {QStringLiteral("modecrash"), testModeSwitchTabDrag},

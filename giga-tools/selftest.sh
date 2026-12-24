@@ -16,8 +16,10 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p "$SCRATCH/home" "$SCRATCH/cfg"
+# The test copy gets no audio server, so it can't play sounds.
 HOME="$SCRATCH/home" XDG_CONFIG_HOME="$SCRATCH/cfg" GIGA_SELFTEST="$NAME" \
     GIGA_BLENDER_SOCKET="$SCRATCH/blender.sock" \
+    CANBERRA_DRIVER=null PULSE_SERVER=unix:/nonexistent PIPEWIRE_REMOTE=/nonexistent \
     timeout 180 "$ROOT/install/bin/krita" > "$SCRATCH/log" 2>&1
 CODE=$?
 grep '^GIGA_SELFTEST' "$SCRATCH/log" || { echo "no self-test output (exit $CODE); last log lines:"; tail -20 "$SCRATCH/log"; }

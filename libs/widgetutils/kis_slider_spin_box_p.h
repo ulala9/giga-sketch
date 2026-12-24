@@ -640,7 +640,9 @@ public:
         const QColor base = m_q->palette().base().color();
         const QColor fill = KisPaintingTweaks::blendColors(accent, base, 0.55);
         const QColor softFill = KisPaintingTweaks::blendColors(accent, base, 0.25);
-        const qreal radius = 3.0;
+        // Slate mode sets its corner rounding on the application.
+        const QVariant rounding = qApp->property("gigaCornerRadius");
+        const qreal radius = rounding.isValid() ? qMin<qreal>(rounding.toInt(), rect.height() / 2.0) : 3.0;
 
         // Clip to a rounded field so the fill's left end gets the same corners.
         QPainterPath field;

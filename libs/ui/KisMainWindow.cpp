@@ -1534,17 +1534,19 @@ void KisMainWindow::gigaToggleCollapseAll()
     }
 }
 
-void KisMainWindow::applyGigaLayout()
+void KisMainWindow::applyGigaLayout(bool slate)
 {
     // Each inner list becomes one tabbed group, stacked top to bottom on the
     // right. The first docker of a group is the tab shown in front.
-    const QList<QStringList> rightGroups = {
+    QList<QStringList> rightGroups = {
         // Color square + hue (Wide Gamut selector), color sliders/hex, swatches.
         {QStringLiteral("WideGamutColorSelector"), QStringLiteral("SpecificColorSelector"), QStringLiteral("PaletteDocker")},
         {QStringLiteral("sharedtooldocker"), QStringLiteral("PresetDocker"), QStringLiteral("GigaCharacter"),
          QStringLiteral("GigaParagraph"), QStringLiteral("TextProperties")},
         {QStringLiteral("KisLayerBox"), QStringLiteral("ChannelDocker"), QStringLiteral("History")},
     };
+    // Slate: Color, then Layers, then Brush Presets underneath.
+    if (slate) rightGroups.move(1, 2);
 
     // Start clean: everything docked and hidden.
     if (d->gigaFloating) d->gigaFloating->dockAll(false);
@@ -1559,29 +1561,31 @@ void KisMainWindow::applyGigaLayout()
         toolBox->show();
     }
 
+    // Stack the groups' front panels first, then add their tabs: Qt adds a
+    // panel split off a tabbed one as just another tab.
     QList<QDockWidget *> groupHeads;
-    QDockWidget *previousHead = nullptr;
+    QList<QList<QDockWidget *>> tabs;
     Q_FOREACH (const QStringList &group, rightGroups) {
-        QDockWidget *head = nullptr;
+        QList<QDockWidget *> docks;
         Q_FOREACH (const QString &id, group) {
-            QDockWidget *dock = dockWidget(id);
-            if (!dock) continue;
-            if (!head) {
-                head = dock;
-                addDockWidget(Qt::RightDockWidgetArea, head);
-                if (previousHead) {
-                    splitDockWidget(previousHead, head, Qt::Vertical);
-                }
-            } else {
-                tabifyDockWidget(head, dock);
-            }
+            if (QDockWidget *dock = dockWidget(id)) docks << dock;
+        }
+        if (docks.isEmpty()) continue;
+        QDockWidget *head = docks.takeFirst();
+        addDockWidget(Qt::RightDockWidgetArea, head);
+        if (!groupHeads.isEmpty()) {
+            splitDockWidget(groupHeads.last(), head, Qt::Vertical);
+        }
+        head->show();
+        groupHeads << head;
+        tabs << docks;
+    }
+    for (int i = 0; i < groupHeads.size(); ++i) {
+        Q_FOREACH (QDockWidget *dock, tabs[i]) {
+            tabifyDockWidget(groupHeads[i], dock);
             dock->show();
         }
-        if (head) {
-            head->raise(); // first docker of the group in front
-            groupHeads << head;
-            previousHead = head;
-        }
+        groupHeads[i]->raise(); // first docker of the group in front
     }
 
     // Slim toolbox, comfortable panel column; Layers gets the most height.
@@ -1592,7 +1596,7 @@ void KisMainWindow::applyGigaLayout()
         resizeDocks({groupHeads.first()}, {320}, Qt::Horizontal);
     }
     if (groupHeads.size() == 3) {
-        resizeDocks(groupHeads, {260, 280, 420}, Qt::Vertical);
+        resizeDocks(groupHeads, slate ? QList<int>{260, 420, 200} : QList<int>{260, 280, 420}, Qt::Vertical);
     }
 }
 

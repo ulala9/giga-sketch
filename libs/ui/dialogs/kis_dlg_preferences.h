@@ -10,6 +10,7 @@
 #ifndef _KIS_DLG_PREFERENCES_H_
 #define _KIS_DLG_PREFERENCES_H_
 
+#include <QSlider>
 #include <QWidget>
 #include <QButtonGroup>
 #include <QMap>
@@ -190,6 +191,7 @@ public:
     KisCumulativeUndoData m_cumulativeUndoData;
     // Giga Sketch: softer slider look (GigaSliderStyle), added in code
     QCheckBox *m_chkGigaSliderStyle {nullptr};
+    QSlider *m_sldGigaCorners {nullptr};
     // Giga Sketch: document tab look (GigaDocumentTabs), added in code
     QCheckBox *m_chkGigaDocumentTabs {nullptr};
 

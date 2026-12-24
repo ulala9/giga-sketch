@@ -161,8 +161,9 @@ void GigaPanelTitleBar::paintEvent(QPaintEvent *)
     // new parent): keep the Float/Dock tooltip in step. Only a string compare.
     updateFloatButton();
     QPainter p(this);
-    p.fillRect(rect(), QColor(35, 35, 37));
-    p.setPen(QColor(24, 24, 26));
+    const bool slate = m_mainWindow && m_mainWindow->property("gigaSlate").toBool();
+    p.fillRect(rect(), slate ? QColor(31, 35, 43) : QColor(35, 35, 37));
+    p.setPen(slate ? QColor(22, 25, 31) : QColor(24, 24, 26));
     p.drawLine(rect().bottomLeft(), rect().bottomRight());
 }
 

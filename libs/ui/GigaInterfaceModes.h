@@ -20,13 +20,14 @@ class KisMainWindow;
 class GigaProcreateMode;
 
 /**
- * Giga Sketch: three interface modes, cycled with F9 or picked from
+ * Giga Sketch: four interface modes, cycled with F9 or picked from
  * View > Interface Mode.
  *  - Studio: classic Krita look: Krita's own menus and toolbars (with the
  *    user's customizations), Krita wording, its own theme and layout.
  *  - Photoshop: Photoshop-style panels (tabs on top, panel headers with
  *    collapse and a panel menu, whole tab groups drag together).
  *  - Procreate: the minimal Procreate-style layout (GigaProcreateMode).
+ *  - Slate: the Photoshop layout in a blue-gray look of its own.
  * Each mode remembers its own window layout; the current mode is
  * remembered across restarts.
  */
@@ -34,7 +35,9 @@ class GigaInterfaceModes : public QObject
 {
     Q_OBJECT
 public:
-    enum Mode { Studio = 0, Photoshop = 1, Procreate = 2, ModeCount = 3 };
+    enum Mode { Studio = 0, Photoshop = 1, Procreate = 2, Slate = 3, ModeCount = 4 };
+    /// Modes that use our Photoshop-style panels and headers.
+    static bool usesPanels(int mode) { return mode == Photoshop || mode == Slate; }
 
     explicit GigaInterfaceModes(KisMainWindow *mainWindow);
 
