@@ -7,6 +7,11 @@ branches, and move things between sections as part of every merge. How the code 
 Last updated: 2026-12-20 (Layer stack view built, waiting for hand test in giga-test)
 
 ## Resume here
+- **2026-12-26: `fix/slate-theme` built, in giga-test, waiting for the user's test** (user report: Slate forgets the
+  theme, panel tops stay dark blue). Slate now keeps its own theme (`gigaModeTheme3`, default Giga Slate) instead of
+  forcing Giga Slate at every start; headers, tabs and gaps are shades of the theme's window color. Also: the panel
+  strip's icons reload on a theme change (all modes). Self-test `slatemode`. Check: pick a theme in Slate, restart,
+  F9 around and back.
 - **2026-12-26: app icon + last tool icons built, in giga-test, waiting for the user's look:** `feature/cat-app-icon`
   (user's cat photo; `krita/pics/branding/GigaSketch/logo-photo.png` + `generate.sh`) and `feature/giga-tool-icons-3`
   (24 icons: batches 3 + 4; user liked the mockups). Self-tests `icons`, `boardtoggle`, `panels` pass. Check: taskbar,
