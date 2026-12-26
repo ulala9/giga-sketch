@@ -7,6 +7,11 @@ branches, and move things between sections as part of every merge. How the code 
 Last updated: 2026-12-20 (Layer stack view built, waiting for hand test in giga-test)
 
 ## Resume here
+- **2026-12-26: app icon + last tool icons built, in giga-test, waiting for the user's look:** `feature/cat-app-icon`
+  (user's cat photo; `krita/pics/branding/GigaSketch/logo-photo.png` + `generate.sh`) and `feature/giga-tool-icons-3`
+  (24 icons: batches 3 + 4; user liked the mockups). Self-tests `icons`, `boardtoggle`, `panels` pass. Check: taskbar,
+  splash and About picture; toolbox groups, panel strip in dark/light themes, F9 modes. **Before pushing the cat
+  icon** (public repo): confirm the user may publish the photo. Mockups: `GigaSketch/mockups/icons/`.
 - **2026-12-24: Slate mode merged** (`feature/slate-mode`, user: "Looks good merge to main"): fourth F9 mode, Photoshop
   layout in blue-gray (theme "Giga Slate"), rounded buttons/fields, underlined tabs, panels as cards, Preferences >
   General "Slate corner rounding". Also: self-tests make no sound; default layout no longer lands in one tab stack.
@@ -249,7 +254,7 @@ Last updated: 2026-12-20 (Layer stack view built, waiting for hand test in giga-
   - [x] Softer slider look, Preferences > General "Softer sliders" (`feature/slider-look`)
   - [x] Soft shadow around the canvas, Preferences > Display (`feature/canvas-shadow`)
   - [x] Interface motion: panel/flyout/tool-menu fades, mode-switch cross-fade, "Interface animations" (`feature/ui-motion`). Self-test `motion`.
-  - [ ] Original line-art tool icons (`feature/giga-tool-icons`): **batch 1 (paint/fill) merged, style OK'd**; batch 2 (8 selection tools, move, transform, crop, sampler, measure) merged 2026-12-02; batches 3–4 **extreme low priority** (user, 2026-11-16): 3 (vector/text/shapes), 4 (hand/zoom + panel strip). Self-test `icons`.
+  - [ ] Original line-art tool icons (`feature/giga-tool-icons`): **batch 1 (paint/fill) merged, style OK'd**; batch 2 (8 selection tools, move, transform, crop, sampler, measure) merged 2026-12-02; batches 3 (vector/text/shapes/hand/zoom/assistants/references) and 4 (panel strip) built 2026-12-26 (`feature/giga-tool-icons-3`), waiting for the user's look. Self-test `icons`.
 
 ## Phase 5 — Feature blueprints (doc "Giga Sketch Feature Blueprints")
 - [x] Reference Board (`feature/reference-board`, merged 2026-11-14, hand-tested): Normalize, Arrange (5 styles,
@@ -530,6 +535,8 @@ Not picked (offered 2026-11-30): perspective guide setup, sketchbook gallery hom
   - GUI thread only, no paint-thread work. Krita's own `editing-time` left alone.
 
 ## Decisions log
+- 2026-12-26: App icon = the user's cat photo (chosen over six drawn ideas). Panel strip icons have their own names
+  (`giga_panel_*`, `giga_tool_reference_images`): Krita reuses the old names for Undo and pin buttons.
 - 2026-12-17: Photoshop-style History: no new History panel (Krita's Undo History + Snapshot panels cover it); build
   a History Brush + snapshots in the History panel instead. High priority, after brush import.
 - 2026-12-14: The desktop icon starts a small script that checks the libraries first and explains a broken start (Qt

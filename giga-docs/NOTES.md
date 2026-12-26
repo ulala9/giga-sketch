@@ -654,6 +654,8 @@ Judge text work by "no new failures": `ctest -R "[Tt]ext|[Ff]ont|[Ss]vg"`.
   include the OpenGL canvas (checked via GIGA_MOTION_DUMP). Key gigaUiAnimations.
 - **Tool icons** (`feature/giga-tool-icons`): edit `giga-tools/make_tool_icons.py` (ICONS dict: icon name → SVG parts on
   a 16 px grid, `{c}` = color) and run it; it writes `krita/pics/giga-icons/{light,dark}_<name>.svg` + qrc.
+  Before adding a name, `git grep` it: Krita shares icon names between buttons (edit-undo = Undo and History), so
+  panel icons use `giga_panel_*` with Krita's as fallback (`gigaPanelIcon()` in KisMainWindow.cpp).
   `KisIconUtils::loadIcon()` tries `:/giga-icons/<variant>_<name>.svg` first (key gigaToolIcons, read once → restart).
   Preview: `magick -background '#2b2b2b' -density 600 x.svg -resize 64x64 x.png` + `montage`.
 - Preferences rows for all of these are added in code; each branch uses a different anchor line so they merge cleanly.
