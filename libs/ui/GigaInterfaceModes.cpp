@@ -10,6 +10,7 @@
 
 #include <QAction>
 #include <QActionGroup>
+#include <QApplication>
 #include <QDockWidget>
 #include <QMenu>
 #include <QMenuBar>
@@ -86,13 +87,25 @@ const char *PHOTOSHOP_TAB_CSS =
     "QTabBar::tab:selected{background:#3a3a3d;color:#f0f0f0;}"
     "QTabBar::tab:hover{color:#e0e0e0;}";
 
-// The same chrome in Slate's blue-grays.
-const char *SLATE_TAB_CSS =
-    "QTabBar{background:#272d37;}"
-    "QTabBar::tab{background:transparent;color:#9aa4b5;padding:5px 10px 4px 10px;margin:0;"
-    "border:0;border-bottom:2px solid transparent;}"
-    "QTabBar::tab:selected{color:#f0f3f8;border-bottom:2px solid palette(highlight);}"
-    "QTabBar::tab:hover{color:#dde3ee;}";
+// The same chrome for Slate, in the current theme's colors.
+QString slateTabCss()
+{
+    const QPalette palette = QApplication::palette();
+    const QColor window = palette.color(QPalette::Window);
+    const QColor text = palette.color(QPalette::WindowText);
+    auto faded = [&](qreal amount) { // the text color, part of the way to the background
+        return QColor::fromRgbF(text.redF() + (window.redF() - text.redF()) * amount,
+                                text.greenF() + (window.greenF() - text.greenF()) * amount,
+                                text.blueF() + (window.blueF() - text.blueF()) * amount).name();
+    };
+    return QStringLiteral(
+        "QTabBar{background:%1;}"
+        "QTabBar::tab{background:transparent;color:%2;padding:5px 10px 4px 10px;margin:0;"
+        "border:0;border-bottom:2px solid transparent;}"
+        "QTabBar::tab:selected{color:%3;border-bottom:2px solid %4;}"
+        "QTabBar::tab:hover{color:%5;}")
+        .arg(window.name(), faded(0.35), text.name(), palette.color(QPalette::Highlight).name(), faded(0.12));
+}
 
 } // namespace
 
@@ -155,6 +168,8 @@ bool GigaInterfaceModes::eventFilter(QObject *watched, QEvent *event)
         } else if (m_photoshopPanelsOn && qobject_cast<QTabBar *>(child)) {
             styleTabBars(); // a new panel group got its tabs
         }
+    } else if (watched == m_mainWindow && event->type() == QEvent::PaletteChange) {
+        restyleSlatePanels(); // another theme or accent color
     } else if (event->type() == QEvent::Paint && usesPanels(m_mode)) {
         // Photoshop mode: while dragging a panel, the spot where it will
         // land is drawn as a clear blue box instead of Qt's faint outline.
@@ -274,8 +289,9 @@ void GigaInterfaceModes::switchTo(int mode, bool atStartup)
         if (!leaving.isEmpty()) {
             cfg.writeEntry<QByteArray>(stateKey(m_mode), leaving.toBase64());
         }
-        if (!oneTheme() && m_mode != Slate) {
-            // (With one theme for all, keep each mode's own choice for later.)
+        if (!oneTheme() || m_mode == Slate) {
+            // (With one theme for all, keep each mode's own choice for later.
+            // Slate always has its own.)
             cfg.writeEntry<QString>(themeKey(m_mode), m_mainWindow->gigaCurrentThemeName());
         }
         if (m_mode != Procreate) {
@@ -354,20 +370,22 @@ bool GigaInterfaceModes::oneTheme() const
 
 void GigaInterfaceModes::applyModeTheme(int mode)
 {
-    // Slate always wears its own colors. With one theme for all modes, note
-    // what the others were using so leaving Slate puts it back.
-    const QString slate = QStringLiteral("Giga Slate");
+    // Slate always has a theme of its own, Giga Slate until another one is
+    // picked there. With one theme for all modes, note what the others were
+    // using so leaving Slate puts it back.
     const QString current = m_mainWindow->gigaCurrentThemeName();
     if (mode == Slate) {
-        if (current != slate) {
-            KisConfig(false).writeEntry<QString>("gigaThemeBeforeSlate", current);
-            m_mainWindow->gigaSetTheme(slate);
-        }
+        // Already in Slate, or started in it: the theme on screen is Slate's own.
+        if (m_mode < 0 || m_mode == Slate) return;
+        KisConfig cfg(false);
+        cfg.writeEntry<QString>("gigaThemeBeforeSlate", current);
+        const QString own = cfg.readEntry<QString>(themeKey(Slate), QStringLiteral("Giga Slate"));
+        if (!own.isEmpty() && own != current) m_mainWindow->gigaSetTheme(own);
         return;
     }
     if (oneTheme()) { // the theme stays as the user set it
         const QString before = KisConfig(true).readEntry<QString>("gigaThemeBeforeSlate", QString());
-        if (current == slate && !before.isEmpty()) m_mainWindow->gigaSetTheme(before);
+        if (m_mode == Slate && !before.isEmpty() && before != current) m_mainWindow->gigaSetTheme(before);
         return;
     }
     // Studio keeps the classic Krita theme; the others use Giga Dark. Pick
@@ -470,7 +488,20 @@ void GigaInterfaceModes::styleTabBars()
         for (const auto &styled : m_styledTabBars) done = done || styled.first == bar;
         if (done) continue;
         m_styledTabBars.append({QPointer<QWidget>(bar), bar->styleSheet()});
-        bar->setStyleSheet(QString::fromLatin1(
-            m_mainWindow->property("gigaSlate").toBool() ? SLATE_TAB_CSS : PHOTOSHOP_TAB_CSS));
+        bar->setStyleSheet(m_mainWindow->property("gigaSlate").toBool() ? slateTabCss()
+                                                                        : QString::fromLatin1(PHOTOSHOP_TAB_CSS));
+    }
+}
+
+void GigaInterfaceModes::restyleSlatePanels()
+{
+    if (!m_photoshopPanelsOn || !m_mainWindow->property("gigaSlate").toBool()) return;
+    const QString css = slateTabCss();
+    for (const auto &styled : m_styledTabBars) {
+        if (styled.first && styled.first->styleSheet() != css) styled.first->setStyleSheet(css);
+    }
+    // (A header has colors of its own, so Qt doesn't tell it about the theme's.)
+    Q_FOREACH (const QPointer<QWidget> &header, m_ourTitleBars) {
+        if (header) static_cast<GigaPanelTitleBar *>(header.data())->updateTextColors();
     }
 }

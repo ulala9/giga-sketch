@@ -7,6 +7,7 @@
 
 #include "GigaFloatingPanel.h"
 #include "GigaFloatingPanelManager.h"
+#include "GigaSlateCards.h"
 #include "KisMainWindow.h"
 
 #include <QContextMenuEvent>
@@ -32,11 +33,6 @@ GigaPanelTitleBar::GigaPanelTitleBar(QDockWidget *dock, QMainWindow *mainWindow)
     , m_dock(dock)
     , m_mainWindow(mainWindow)
 {
-    // One style sheet for the header's buttons (cheaper than one each).
-    setStyleSheet(QStringLiteral(
-        "QToolButton{color:#bdbdbd;border:0;border-radius:3px;font-size:11px;}"
-        "QToolButton:hover{background:rgba(255,255,255,30);}"
-        "QToolButton::menu-indicator{image:none;}"));
     QHBoxLayout *layout = new QHBoxLayout(this);
     layout->setContentsMargins(2, 0, 2, 0);
     layout->setSpacing(0);
@@ -46,9 +42,6 @@ GigaPanelTitleBar::GigaPanelTitleBar(QDockWidget *dock, QMainWindow *mainWindow)
     f.setPointSizeF(f.pointSizeF() * 0.92);
     f.setBold(true);
     m_title->setFont(f);
-    QPalette titlePalette = m_title->palette();
-    titlePalette.setColor(QPalette::WindowText, QColor(0xd6, 0xd6, 0xd6));
-    m_title->setPalette(titlePalette); // (a palette is cheaper than a style sheet)
     m_title->setAttribute(Qt::WA_TransparentForMouseEvents); // drags reach the dock
     layout->addWidget(m_title);
     layout->addStretch(1);
@@ -122,6 +115,35 @@ GigaPanelTitleBar::GigaPanelTitleBar(QDockWidget *dock, QMainWindow *mainWindow)
                      &QAction::triggered, this, closeGroup);
     setContextMenuPolicy(Qt::DefaultContextMenu);
     updateFloatButton();
+    updateTextColors();
+}
+
+void GigaPanelTitleBar::updateTextColors()
+{
+    // Slate's header follows the theme, so its text does too. Photoshop
+    // mode's header is always dark, with light text.
+    const bool slate = m_mainWindow && m_mainWindow->property("gigaSlate").toBool();
+    const QColor title = slate ? QApplication::palette().color(QPalette::WindowText) : QColor(0xd6, 0xd6, 0xd6);
+    if (title == m_titleColor) return;
+    m_titleColor = title;
+
+    // One style sheet for the header's buttons (cheaper than one each).
+    setStyleSheet(QStringLiteral(
+        "QToolButton{color:%1;border:0;border-radius:3px;font-size:11px;}"
+        "QToolButton:hover{background:rgba(%2,%2,%2,30);}"
+        "QToolButton::menu-indicator{image:none;}")
+        .arg(slate ? title.name() : QStringLiteral("#bdbdbd"))
+        .arg(title.lightness() > 127 ? 255 : 0));
+    QPalette titlePalette = m_title->palette();
+    titlePalette.setColor(QPalette::WindowText, title);
+    m_title->setPalette(titlePalette); // (a palette is cheaper than a style sheet)
+}
+
+void GigaPanelTitleBar::showEvent(QShowEvent *event)
+{
+    // The same header is reused by Photoshop and Slate mode.
+    updateTextColors();
+    QWidget::showEvent(event);
 }
 
 bool GigaPanelTitleBar::isFloatingHere() const
@@ -162,8 +184,8 @@ void GigaPanelTitleBar::paintEvent(QPaintEvent *)
     updateFloatButton();
     QPainter p(this);
     const bool slate = m_mainWindow && m_mainWindow->property("gigaSlate").toBool();
-    p.fillRect(rect(), slate ? QColor(31, 35, 43) : QColor(35, 35, 37));
-    p.setPen(slate ? QColor(22, 25, 31) : QColor(24, 24, 26));
+    p.fillRect(rect(), slate ? GigaSlateCards::headerColor() : QColor(35, 35, 37));
+    p.setPen(slate ? GigaSlateCards::headerLineColor() : QColor(24, 24, 26));
     p.drawLine(rect().bottomLeft(), rect().bottomRight());
 }
 

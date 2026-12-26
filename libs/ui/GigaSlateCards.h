@@ -6,7 +6,9 @@
 #ifndef GIGA_SLATE_CARDS_H
 #define GIGA_SLATE_CARDS_H
 
+#include <QApplication>
 #include <QColor>
+#include <QPalette>
 #include <QWidget>
 
 class QMainWindow;
@@ -22,7 +24,11 @@ class GigaSlateCards : public QWidget
 {
     Q_OBJECT
 public:
-    static QColor gapColor() { return QColor(20, 23, 29); }
+    // Slate's surfaces are shades of the theme's window color, so they follow
+    // whichever theme is picked.
+    static QColor headerColor() { return shade(125); }
+    static QColor headerLineColor() { return shade(175); }
+    static QColor gapColor() { return shade(190); }
     static constexpr int GAP = 6;
 
     /// Round @p target (a dock or a dock tab bar). Safe to call again.
@@ -34,6 +40,11 @@ protected:
     void paintEvent(QPaintEvent *event) override;
 
 private:
+    /// The window color darkened, as a plain 8-bit color (what ends up on screen).
+    static QColor shade(int factor)
+    {
+        return QColor(QApplication::palette().color(QPalette::Window).darker(factor).rgb());
+    }
     GigaSlateCards(QWidget *target, QMainWindow *mainWindow);
     void fit();
 

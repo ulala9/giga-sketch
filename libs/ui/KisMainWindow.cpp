@@ -1805,6 +1805,10 @@ void KisMainWindow::updateTheme()
     Q_FOREACH (QAction *action, actionCollection()->actions()) {
         KisIconUtils::updateIcon(action);
     }
+    // Giga Sketch: the panel strip's actions aren't in the action collection.
+    if (d->gigaPanelStrip) {
+        Q_FOREACH (QAction *action, d->gigaPanelStrip->actions()) KisIconUtils::updateIcon(action);
+    }
     if (d->mdiArea) {
         d->mdiArea->setPalette(qApp->palette());
         for (int i=0; i<d->mdiArea->subWindowList().size(); i++) {
