@@ -66,6 +66,8 @@ private:
     /// Photoshop mode: style the panel group tab bars (not the whole window,
     /// which would make Qt restyle every widget).
     void styleTabBars();
+    /// Slate's tab bars and headers again, after the theme's colors changed.
+    void restyleSlatePanels();
     /// Switch modes. @p atStartup: the window already shows this mode's
     /// layout (Krita restored it), so don't save or restore layouts.
     void switchTo(int mode, bool atStartup);

@@ -36,10 +36,14 @@ public:
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
 
+    /// Text colors for the current mode and theme.
+    void updateTextColors();
+
 protected:
     void paintEvent(QPaintEvent *event) override;
     void mouseDoubleClickEvent(QMouseEvent *event) override;
     void contextMenuEvent(QContextMenuEvent *event) override;
+    void showEvent(QShowEvent *event) override;
 
 private:
     /// Floating (inside the window, or as Qt's own floating window)?
@@ -50,6 +54,7 @@ private:
     QPointer<QDockWidget> m_dock;
     QPointer<QMainWindow> m_mainWindow;
     QLabel *m_title {nullptr};
+    QColor m_titleColor;
     QToolButton *m_collapse {nullptr};
     QToolButton *m_float {nullptr};
     QToolButton *m_close {nullptr};

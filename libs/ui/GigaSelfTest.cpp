@@ -851,6 +851,71 @@ void testSlateMode(KisMainWindow *w)
         report(w->gigaCurrentThemeName() == before, "slate-theme-back",
                w->gigaCurrentThemeName() + QStringLiteral(" / ") + before);
     }
+
+    // Another theme picked in Slate: headers, tabs and gaps follow it, and
+    // Slate still has it after leaving and coming back, and after a restart.
+    auto settle = []() { for (int i = 0; i < 6; ++i) { pump(10); QThread::msleep(60); } };
+    const QString picked = QStringLiteral("Krita dark orange");
+    modes->setMode(GigaInterfaceModes::Slate);
+    settle();
+    w->gigaSetTheme(picked);
+    settle();
+    report(w->gigaCurrentThemeName() == picked, "slate-pick-theme", w->gigaCurrentThemeName());
+    const QColor window = qApp->palette().color(QPalette::Window);
+    if (QDockWidget *layers = w->dockWidget(QStringLiteral("KisLayerBox"))) {
+        QWidget *header = layers->titleBarWidget();
+        const QImage img = header->grab().toImage();
+        const QColor seen = img.pixelColor(img.width() / 2, img.height() / 3);
+        report(seen == GigaSlateCards::headerColor() && seen.rgb() == window.darker(125).rgb(), "slate-header-follows-theme",
+               seen.name() + QStringLiteral(" window ") + window.name());
+    }
+    int tabBars = 0, tabBarsRight = 0;
+    Q_FOREACH (QTabBar *bar, w->findChildren<QTabBar *>(QString(), Qt::FindDirectChildrenOnly)) {
+        ++tabBars;
+        if (bar->styleSheet().contains(window.name())) ++tabBarsRight;
+    }
+    report(tabBars > 0 && tabBars == tabBarsRight, "slate-tabs-follow-theme",
+           QStringLiteral("%1 of %2").arg(tabBarsRight).arg(tabBars));
+    if (!shot.isEmpty()) w->grab().save(shot + "-slate-picked.png");
+    // A light theme: dark names on the headers, dark icons on the panel strip.
+    w->gigaSetTheme(QStringLiteral("Krita bright"));
+    settle();
+    if (QDockWidget *layers = w->dockWidget(QStringLiteral("KisLayerBox"))) {
+        QLabel *title = layers->titleBarWidget()->findChild<QLabel *>();
+        const QColor text = title ? title->palette().color(QPalette::WindowText) : QColor(Qt::white);
+        report(text.lightness() < 100, "slate-light-header-text", text.name());
+    }
+    if (QToolBar *strip = w->findChild<QToolBar *>(QStringLiteral("GigaPanelStrip"))) {
+        const QImage icon = strip->actions().first()->icon().pixmap(22, 22).toImage();
+        int solid = 0, light = 0;
+        for (int y = 0; y < icon.height(); ++y) {
+            for (int x = 0; x < icon.width(); ++x) {
+                const QColor c = icon.pixelColor(x, y);
+                if (c.alpha() < 200) continue;
+                ++solid;
+                if (c.lightness() > 127) ++light;
+            }
+        }
+        report(solid > 0 && light == 0, "strip-icons-follow-theme", QStringLiteral("%1 light of %2").arg(light).arg(solid));
+    }
+    if (!shot.isEmpty()) w->grab().save(shot + "-slate-bright.png");
+    w->gigaSetTheme(picked);
+    settle();
+    modes->setMode(GigaInterfaceModes::Photoshop);
+    settle();
+    report(w->gigaCurrentThemeName() == before, "slate-picked-theme-back", w->gigaCurrentThemeName());
+    modes->setMode(GigaInterfaceModes::Slate);
+    settle();
+    report(w->gigaCurrentThemeName() == picked, "slate-remembers-theme", w->gigaCurrentThemeName());
+    // What a new window does at startup.
+    modes->restoreSavedMode();
+    settle();
+    report(w->gigaCurrentThemeName() == picked
+               && KSharedConfig::openConfig()->group(QStringLiteral("theme")).readEntry("Theme", QString()) == picked,
+           "slate-theme-after-start", w->gigaCurrentThemeName());
+    modes->setMode(GigaInterfaceModes::Photoshop);
+    settle();
+    report(w->gigaCurrentThemeName() == before, "slate-theme-back-after-start", w->gigaCurrentThemeName());
 }
 
 void testPanelMove(KisMainWindow *w)
